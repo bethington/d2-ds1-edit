@@ -45,6 +45,7 @@ October 30 2011 :
 #include "core/animdata.h"
 #include "ui/interface.h"
 #include "render/preview.h"
+#include "ai/export.h"
 
 
 WRKSPC_DATAS_S glb_wrkspc_datas[WRKSPC_MAX] = // workspace datas saved in .ds1
@@ -446,6 +447,10 @@ void ds1edit_init(void)
    glb_ds1edit.cmd_line.list_files = FALSE;
    glb_ds1edit.cmd_line.list_files_filter = NULL;
    glb_ds1edit.cmd_line.file_path = NULL;
+   glb_ds1edit.cmd_line.export_grids = FALSE;
+   glb_ds1edit.cmd_line.export_tiles = FALSE;
+   glb_ds1edit.cmd_line.export_source_dir = NULL;
+   glb_ds1edit.cmd_line.export_output_dir = NULL;
    for (i=0; i < DT1_IN_DS1_MAX; i++)
       glb_ds1edit.cmd_line.dt1_list_filename[i] = NULL;
 
@@ -1095,6 +1100,20 @@ int main(int argc, char * argv[])
          area_browser_list();
       exit(0);
    }
+   else if (glb_ds1edit.cmd_line.export_grids == TRUE)
+   {
+      // --export-grids <ds1_dir> <output_dir> : batch export floor grids and exit
+      int ret = ai_export_grids(glb_ds1edit.cmd_line.export_source_dir,
+                                glb_ds1edit.cmd_line.export_output_dir);
+      exit(ret == 0 ? 0 : 1);
+   }
+   else if (glb_ds1edit.cmd_line.export_tiles == TRUE)
+   {
+      // --export-tiles <dt1_dir> <output_dir> : export tile catalog and exit
+      int ret = ai_export_tile_catalog(glb_ds1edit.cmd_line.export_source_dir,
+                                       glb_ds1edit.cmd_line.export_output_dir);
+      exit(ret == 0 ? 0 : 1);
+   }
    else if (glb_ds1edit.cmd_line.file_path != NULL)
    {
       // --file "path/to/file.ds1" : load single DS1 from Excel data
@@ -1146,6 +1165,8 @@ int main(int argc, char * argv[])
             glb_ds1edit.cmd_line.list_areas_ext == TRUE ||
             glb_ds1edit.cmd_line.list_files == TRUE ||
             glb_ds1edit.cmd_line.file_path != NULL ||
+            glb_ds1edit.cmd_line.export_grids == TRUE ||
+            glb_ds1edit.cmd_line.export_tiles == TRUE ||
             argc == 1) /* no args = GUI browser mode */
    {
    }

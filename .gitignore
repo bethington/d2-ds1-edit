@@ -59,5 +59,8 @@ Thumbs.db
 .mcp.json
 CMakeUserPresets.json
 
+# API keys
+tools/ai/.env
+
 # Generated version file
 data/version

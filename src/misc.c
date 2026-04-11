@@ -1349,6 +1349,30 @@ int misc_cmd_line_parse(int argc, char ** argv)
             glb_ds1edit.cmd_line.list_files_filter = argv[i];
          }
       }
+      else if (i == 1 && stricmp(argv[i], "--export-grids") == 0)
+      {
+         // --export-grids <ds1_dir> <output_dir>
+         if (i + 2 >= argc)
+         {
+            printf("misc_cmd_line_parse(), error : --export-grids requires <ds1_dir> <output_dir>\n");
+            return -1;
+         }
+         glb_ds1edit.cmd_line.export_grids = TRUE;
+         glb_ds1edit.cmd_line.export_source_dir = argv[++i];
+         glb_ds1edit.cmd_line.export_output_dir = argv[++i];
+      }
+      else if (i == 1 && stricmp(argv[i], "--export-tiles") == 0)
+      {
+         // --export-tiles <dt1_dir> <output_dir>
+         if (i + 2 >= argc)
+         {
+            printf("misc_cmd_line_parse(), error : --export-tiles requires <dt1_dir> <output_dir>\n");
+            return -1;
+         }
+         glb_ds1edit.cmd_line.export_tiles = TRUE;
+         glb_ds1edit.cmd_line.export_source_dir = argv[++i];
+         glb_ds1edit.cmd_line.export_output_dir = argv[++i];
+      }
       else if (i == 1 && stricmp(argv[i], "--file") == 0)
       {
          i++;

@@ -469,6 +469,12 @@ typedef struct CMD_LINE_S
 
    // --file : load a single DS1 by path
    char * file_path;
+
+   // --export-grids / --export-tiles : AI training data export (headless)
+   int    export_grids;       // flag
+   int    export_tiles;       // flag
+   char * export_source_dir;  // DS1 or DT1 source directory
+   char * export_output_dir;  // output directory
 } CMD_LINE_S;
 
 /* ---- Area Browser data structures ---- */

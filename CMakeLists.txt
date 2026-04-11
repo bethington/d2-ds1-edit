@@ -66,6 +66,8 @@ set(SOURCES
     src/ui/bits_window.c
     src/ui/props_panel.c
     src/ui/tile_picker.c
+    # ai/
+    src/ai/export.c
     # mpq/
     src/mpq/Dcl_tbl.c
     src/mpq/Explode.c
