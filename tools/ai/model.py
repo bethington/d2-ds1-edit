@@ -131,9 +131,10 @@ class MaskedDiffusion:
     Generation: start fully masked, iteratively unmask most-confident predictions.
     """
 
-    def __init__(self, model, mask_token_id):
+    def __init__(self, model, mask_token_id, class_weights=None):
         self.model = model
         self.mask_token_id = mask_token_id
+        self.class_weights = class_weights  # (vocab_size,) tensor or None
 
     def training_step(self, grid, mask_ratio=None):
         """
@@ -186,6 +187,7 @@ class MaskedDiffusion:
         loss = F.cross_entropy(
             mask_logits.reshape(-1, mask_logits.size(-1)),
             mask_targets.reshape(-1),
+            weight=self.class_weights,
         )
 
         # Accuracy
@@ -197,7 +199,7 @@ class MaskedDiffusion:
 
     @torch.no_grad()
     def generate(self, batch_size=1, h=8, w=8, num_steps=16, temperature=1.0,
-                 device="cuda"):
+                 device="cuda", seed_grid=None):
         """
         Generate tile grids by iterative unmasking.
 
@@ -207,6 +209,9 @@ class MaskedDiffusion:
             num_steps: number of unmasking steps
             temperature: sampling temperature (lower = more deterministic)
             device: torch device
+            seed_grid: optional (batch_size, h, w) LongTensor with some tiles
+                       already placed. Positions with mask_token_id will be generated.
+                       Non-mask positions are kept fixed throughout generation.
 
         Returns:
             grid: (batch_size, h, w) LongTensor of generated tile IDs
@@ -214,11 +219,17 @@ class MaskedDiffusion:
         self.model.eval()
         num_tokens = h * w
 
-        # Start fully masked
-        grid = torch.full(
-            (batch_size, h, w), self.mask_token_id,
-            dtype=torch.long, device=device
-        )
+        if seed_grid is not None:
+            grid = seed_grid.clone().to(device)
+            # Track which positions were seeded (fixed, never overwrite)
+            fixed_mask = (grid != self.mask_token_id)
+        else:
+            # Start fully masked
+            grid = torch.full(
+                (batch_size, h, w), self.mask_token_id,
+                dtype=torch.long, device=device
+            )
+            fixed_mask = torch.zeros(batch_size, h, w, dtype=torch.bool, device=device)
 
         # Cosine schedule: unmask more tokens in later steps
         for step in range(num_steps):
@@ -228,8 +239,10 @@ class MaskedDiffusion:
             target_unmasked = int(num_tokens * (1 - math.cos(ratio * math.pi * 0.5)))
             target_unmasked = min(target_unmasked, num_tokens)
 
-            # Current mask
+            # Current mask (excluding fixed/seeded positions)
             is_masked = (grid.view(batch_size, -1) == self.mask_token_id)  # (batch, num_tokens)
+            is_fixed = fixed_mask.view(batch_size, -1)  # (batch, num_tokens)
+            is_masked = is_masked & ~is_fixed  # don't touch fixed positions
             num_currently_masked = is_masked.sum(dim=-1)  # (batch,)
 
             if num_currently_masked.max() == 0:
@@ -291,10 +304,51 @@ class MaskedDiffusion:
         return grid
 
 
-def create_model(vocab_size, device="cuda"):
-    """Create model with good defaults for RTX 3090 + our data."""
+def compute_class_weights(chunks_encoded, vocab_size, smoothing=0.1, max_weight=10.0):
+    """
+    Compute inverse-frequency class weights for cross-entropy loss.
+    Rare tiles get higher weight, common tiles (like floor 0,0) get lower weight.
+
+    Args:
+        chunks_encoded: numpy array (N, h, w) of vocab-encoded tile IDs
+        vocab_size: number of classes in the output
+        smoothing: Laplace smoothing to prevent division by zero
+        max_weight: cap to prevent extreme weights on very rare tiles
+
+    Returns:
+        weights: (vocab_size,) tensor
+    """
+    import numpy as np
+    from collections import Counter
+
+    flat = chunks_encoded.flatten()
+    counts = Counter(flat.tolist())
+
+    total = len(flat)
+    weights = torch.ones(vocab_size)
+
+    for vid, count in counts.items():
+        if vid < vocab_size:
+            # Inverse frequency with smoothing
+            freq = count / total
+            weights[vid] = 1.0 / (freq + smoothing)
+
+    # Normalize so mean weight = 1.0
+    weights = weights / weights.mean()
+
+    # Cap extreme weights
+    weights = weights.clamp(max=max_weight)
+
+    return weights
+
+
+def create_model(vocab_size, device="cuda", class_weights=None):
+    """Create model with good defaults for RTX 3090 + our data.
+    vocab_size is the number of distinct tile IDs in the data.
+    IDs range from 0 to vocab_size inclusive, so we need vocab_size+1 output classes."""
+    actual_vocab = vocab_size + 1  # IDs are 1-indexed, range [0, vocab_size]
     model = TileTransformer(
-        vocab_size=vocab_size,
+        vocab_size=actual_vocab,
         d_model=256,
         nhead=8,
         num_layers=6,
@@ -302,7 +356,17 @@ def create_model(vocab_size, device="cuda"):
         dropout=0.1,
     ).to(device)
 
-    diffusion = MaskedDiffusion(model, mask_token_id=vocab_size)
+    # Move class weights to device if provided
+    if class_weights is not None:
+        # Pad weights to match actual_vocab size
+        if len(class_weights) < actual_vocab:
+            padded = torch.ones(actual_vocab)
+            padded[:len(class_weights)] = class_weights
+            class_weights = padded
+        class_weights = class_weights.to(device)
+
+    diffusion = MaskedDiffusion(model, mask_token_id=actual_vocab,
+                                class_weights=class_weights)
 
     # Print model size
     num_params = sum(p.numel() for p in model.parameters())

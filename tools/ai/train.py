@@ -19,7 +19,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, random_split
 
 from dataset import D2TileDataset, collate_fn
-from model import create_model
+from model import create_model, compute_class_weights
 
 
 def train_epoch(model, diffusion, loader, optimizer, device, epoch):
@@ -107,7 +107,7 @@ def main():
     print(f"Device: {device}")
     if device.type == "cuda":
         print(f"GPU: {torch.cuda.get_device_name()}")
-        print(f"VRAM: {torch.cuda.get_device_properties(0).total_mem / 1024**3:.1f} GB")
+        print(f"VRAM: {torch.cuda.get_device_properties(0).total_memory / 1024**3:.1f} GB")
 
     # Load dataset
     print(f"\nLoading dataset from {args.training_dir}...")
@@ -135,9 +135,23 @@ def main():
         collate_fn=collate_fn, num_workers=0, pin_memory=True,
     )
 
+    # Compute class weights from training data
+    print("\nComputing class weights...")
+    import numpy as np
+    chunks_data = np.load(os.path.join(args.training_dir, "chunks.npz"))
+    class_weights = compute_class_weights(
+        chunks_data["chunks_encoded"],
+        dataset.vocab_size + 1,  # +1 for 1-indexed IDs
+        smoothing=0.1,
+        max_weight=10.0,
+    )
+    top_weight = class_weights[1]  # vocab_id=1 is the dominant floor tile
+    print(f"  Floor tile (vocab_id=1) weight: {top_weight:.3f}")
+    print(f"  Weight range: [{class_weights.min():.3f}, {class_weights.max():.3f}]")
+
     # Create model
     print("\nCreating model...")
-    model, diffusion = create_model(dataset.vocab_size, device)
+    model, diffusion = create_model(dataset.vocab_size, device, class_weights=class_weights)
 
     # Optimizer + scheduler
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.lr, weight_decay=0.01)
@@ -211,12 +225,18 @@ def main():
                 "vocab_size": dataset.vocab_size,
                 "chunk_size": dataset.chunk_size,
             }
-            ckpt_path = os.path.join(ckpt_dir, f"epoch_{epoch:04d}.pt")
-            torch.save(ckpt, ckpt_path)
             if is_best:
                 best_path = os.path.join(ckpt_dir, "best.pt")
                 torch.save(ckpt, best_path)
                 print(f"  >> New best model saved (val_loss={val_loss:.4f})")
+            if (epoch + 1) % args.save_every == 0:
+                # Remove previous periodic checkpoint to save disk space
+                prev_epoch = epoch + 1 - args.save_every
+                prev_path = os.path.join(ckpt_dir, f"epoch_{prev_epoch:04d}.pt")
+                if os.path.exists(prev_path):
+                    os.remove(prev_path)
+                ckpt_path = os.path.join(ckpt_dir, f"epoch_{epoch:04d}.pt")
+                torch.save(ckpt, ckpt_path)
 
         # Generate samples
         if (epoch + 1) % args.sample_every == 0:

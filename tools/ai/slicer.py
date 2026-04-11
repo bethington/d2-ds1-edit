@@ -63,13 +63,22 @@ def extract_chunks(grid_data, chunk_size, stride, min_unique_tiles):
         for x in range(0, width - chunk_size + 1, stride):
             chunk = tile_array[y:y + chunk_size, x:x + chunk_size]
 
-            # Filter: skip chunks that are all one tile (boring/empty)
-            unique_pairs = len(set(
+            # Filter: skip chunks with too little diversity
+            pairs = [
                 (int(chunk[cy, cx, 0]), int(chunk[cy, cx, 1]))
                 for cy in range(chunk_size)
                 for cx in range(chunk_size)
-            ))
+            ]
+            unique_pairs = len(set(pairs))
             if unique_pairs < min_unique_tiles:
+                continue
+
+            # Additional filter: skip chunks where dominant tile > 90%
+            from collections import Counter
+            pair_counts = Counter(pairs)
+            most_common_count = pair_counts.most_common(1)[0][1]
+            total_tiles = chunk_size * chunk_size
+            if most_common_count > total_tiles * 0.90 and unique_pairs < 4:
                 continue
 
             chunks.append((chunk, x, y))
