@@ -250,6 +250,18 @@ static void test_parse_rejects_null_inputs(void)
    TEST_ASSERT_EQUAL_INT(0, compose_cof_parse(buf, 0, &cof));
 }
 
+static void test_duplicate_empty_weapon_class_keeps_first_component_metadata(void)
+{
+   unsigned char bytes[49] = {0}; COMPOSE_COF_S cof;
+   bytes[0]=2; bytes[1]=1; bytes[2]=1;
+   bytes[28]=0; bytes[29]=17; /* first HD: empty class is valid */
+   bytes[37]=0; bytes[38]=99; memcpy(bytes+42,"HTH",3);
+   TEST_ASSERT_EQUAL_INT(1,compose_cof_parse(bytes,sizeof bytes,&cof));
+   TEST_ASSERT_EQUAL_INT(17,cof.layers[0].shadow_a);
+   TEST_ASSERT_EQUAL_STRING("",cof.layers[0].weapon_class);
+   compose_cof_free(&cof);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -261,5 +273,6 @@ int main(void)
    RUN_TEST(test_parse_rejects_bad_composit_index);
    RUN_TEST(test_parse_rejects_null_inputs);
    RUN_TEST(test_parse_real_d2_dimensions);
+   RUN_TEST(test_duplicate_empty_weapon_class_keeps_first_component_metadata);
    return UNITY_END();
 }

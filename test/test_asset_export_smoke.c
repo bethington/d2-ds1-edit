@@ -54,7 +54,6 @@ static const unsigned char tiny_dc6_fixture[] = {
    0x00, 0x00, 0x00, 0x00,
    0x00, 0x00, 0x00, 0x00,
    0x03, 0x00, 0x00, 0x00,
-   0x00, 0x00, 0x00, 0x00,
    0x01, 0x2a, 0x80
 };
 
@@ -102,12 +101,19 @@ static void ensure_dir(const char *path)
 static void init_allegro_once(void)
 {
    static int initialized = 0;
+   static RGBA_PALETTE palette;
+   int i;
 
    if (initialized)
       return;
 
    TEST_ASSERT_TRUE(al_init());
    TEST_ASSERT_TRUE(al_init_image_addon());
+   for(i=1;i<256;++i) {
+      palette.colors[i].r=palette.colors[i].g=palette.colors[i].b=(unsigned char)i;
+      palette.colors[i].a=255;
+   }
+   a5_current_palette=&palette;
    initialized = 1;
 }
 
@@ -143,6 +149,59 @@ static void test_dc6_fixture_exports_png(void)
    snprintf(out_path, sizeof(out_path),
             "%s" T_SEP "Data" T_SEP "Test" T_SEP "tiny.png", out_root);
    TEST_ASSERT_TRUE(file_exists_nonempty(out_path));
+   {
+      ALLEGRO_BITMAP *image=al_load_bitmap(out_path); unsigned char r,g,b,a;
+      TEST_ASSERT_NOT_NULL(image);
+      TEST_ASSERT_EQUAL_INT(1,al_get_bitmap_width(image));
+      TEST_ASSERT_EQUAL_INT(1,al_get_bitmap_height(image));
+      al_unmap_rgba(al_get_pixel(image,0,0),&r,&g,&b,&a); al_destroy_bitmap(image);
+      TEST_ASSERT_EQUAL_UINT8(42,r); TEST_ASSERT_EQUAL_UINT8(42,g);
+      TEST_ASSERT_EQUAL_UINT8(42,b); TEST_ASSERT_EQUAL_UINT8(255,a);
+   }
+}
+static void test_dc6_invalid_run_cannot_report_an_exported_frame(void)
+{
+   unsigned char bytes[sizeof tiny_dc6_fixture]; char directory[512];
+   init_allegro_once(); memcpy(bytes,tiny_dc6_fixture,sizeof bytes);
+   bytes[sizeof bytes-3]=2;
+   snprintf(directory,sizeof directory,"%s" T_SEP "asset_export_invalid_run",TEST_BUILD_DIR);
+   TEST_ASSERT_EQUAL_INT(0,asset_export_dc6_buffer_png("Data\\Test\\bad.dc6",bytes,sizeof bytes,directory));
+}
+static void test_dc6_partial_frame_write_failure_cannot_report_success(void)
+{
+   unsigned char bytes[102]={0}; char root[512],path[768];
+   init_allegro_once(); memcpy(bytes,tiny_dc6_fixture,24);
+   bytes[20]=2; bytes[24]=32; bytes[28]=67;
+   memcpy(bytes+32,tiny_dc6_fixture+28,35); memcpy(bytes+67,tiny_dc6_fixture+28,35);
+   snprintf(root,sizeof root,"%s" T_SEP "asset_export_partial",TEST_BUILD_DIR); ensure_dir(root);
+   snprintf(path,sizeof path,"%s" T_SEP "Data",root); ensure_dir(path);
+   snprintf(path,sizeof path,"%s" T_SEP "Data" T_SEP "Test",root); ensure_dir(path);
+   snprintf(path,sizeof path,"%s" T_SEP "Data" T_SEP "Test" T_SEP "two_1.png",root);
+   remove(path); ensure_dir(path); /* only the second frame's destination is blocked */
+   TEST_ASSERT_EQUAL_INT(0,asset_export_dc6_buffer_png("Data\\Test\\two.dc6",bytes,sizeof bytes,root));
+}
+static void test_bare_multiframe_asset_keeps_its_basename(void)
+{
+   unsigned char bytes[102]={0}; char root[512],path[768];
+   init_allegro_once(); memcpy(bytes,tiny_dc6_fixture,24);
+   bytes[20]=2; bytes[24]=32; bytes[28]=67;
+   memcpy(bytes+32,tiny_dc6_fixture+28,35); memcpy(bytes+67,tiny_dc6_fixture+28,35);
+   snprintf(root,sizeof root,"%s" T_SEP "asset_export_bare",TEST_BUILD_DIR); ensure_dir(root);
+   TEST_ASSERT_EQUAL_INT(2,asset_export_dc6_buffer_png("bare.dc6",bytes,sizeof bytes,root));
+   snprintf(path,sizeof path,"%s" T_SEP "bare_0.png",root); TEST_ASSERT_TRUE(file_exists_nonempty(path));
+   snprintf(path,sizeof path,"%s" T_SEP "bare_1.png",root); TEST_ASSERT_TRUE(file_exists_nonempty(path));
+}
+static void test_dcc_partial_frame_write_failure_cannot_report_success(void)
+{
+   unsigned char bytes[256]; size_t size; FILE *input; char root[512],path[768];
+   init_allegro_once(); input=fopen(DCC_DELTA_FIXTURE_PATH,"rb"); TEST_ASSERT_NOT_NULL(input);
+   size=fread(bytes,1,sizeof bytes,input); TEST_ASSERT_TRUE(size>19 && size<sizeof bytes);
+   TEST_ASSERT_EQUAL_INT(0,fclose(input));
+   snprintf(root,sizeof root,"%s" T_SEP "asset_export_dcc_partial",TEST_BUILD_DIR); ensure_dir(root);
+   snprintf(path,sizeof path,"%s" T_SEP "delta",root); ensure_dir(path);
+   snprintf(path,sizeof path,"%s" T_SEP "delta" T_SEP "frame_001.png",root);
+   remove(path); ensure_dir(path);
+   TEST_ASSERT_EQUAL_INT(0,asset_export_dcc_buffer_png("delta.dcc",bytes,(long)size,root));
 }
 
 static void test_dcc_cli_smoke_if_configured(void)
@@ -293,6 +352,10 @@ int main(void)
    RUN_TEST(test_dt1_header_bounds_validation);
    RUN_TEST(test_invalid_dt1_discovery_is_rejected_and_cached);
    RUN_TEST(test_dc6_fixture_exports_png);
+   RUN_TEST(test_dc6_invalid_run_cannot_report_an_exported_frame);
+   RUN_TEST(test_dc6_partial_frame_write_failure_cannot_report_success);
+   RUN_TEST(test_bare_multiframe_asset_keeps_its_basename);
+   RUN_TEST(test_dcc_partial_frame_write_failure_cannot_report_success);
    RUN_TEST(test_dcc_cli_smoke_if_configured);
    return UNITY_END();
 }

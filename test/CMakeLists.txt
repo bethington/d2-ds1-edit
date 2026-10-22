@@ -134,12 +134,44 @@ target_include_directories(test_dc6_header PRIVATE
 add_test(NAME dc6_header COMMAND test_dc6_header)
 
 # APNG writer (used by character composition exports)
-add_executable(test_apng_writer test_apng_writer.c ../src/core/apng_writer.c)
+add_executable(test_apng_writer test_apng_writer.c support/apng_writer_test_unit.c)
 target_link_libraries(test_apng_writer PRIVATE unity ZLIB::ZLIB)
 target_include_directories(test_apng_writer PRIVATE
     ${CMAKE_SOURCE_DIR}/src
 )
 add_test(NAME apng_writer COMMAND test_apng_writer)
+add_executable(test_export_image_probe test_export_image_probe.c ../src/core/apng_writer.c
+    test_asset_export_stubs.c ../src/core/asset_export.c ../src/core/dc6.c ../src/core/dcc.c
+    ../src/core/index_frame.c ../src/core/dc6_header.c ../src/core/glob_match.c ../src/platform.c)
+target_link_libraries(test_export_image_probe PRIVATE ZLIB::ZLIB ds1edit_allegro)
+target_include_directories(test_export_image_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/export-probe-sources.json" _export_sources)
+string(JSON _export_source_count LENGTH "${_export_sources}")
+math(EXPR _export_source_last "${_export_source_count} - 1")
+set(_export_source_state "")
+foreach(_index RANGE 0 ${_export_source_last})
+    string(JSON _source GET "${_export_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _export_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _export_source_digest "${_export_source_state}")
+target_compile_definitions(test_export_image_probe PRIVATE
+    DC6_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/fixtures/visual/dc6-multi.dc6"
+    DCC_DELTA_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/fixtures/visual/dcc-flat-delta.dcc"
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}"
+    PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>" PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}"
+    PROBE_SOURCE_DIGEST="${_export_source_digest}")
+if(Python3_Interpreter_FOUND)
+    add_test(NAME export_authored_replay
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.export_cases
+            --profile "${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/export-authored.json"
+            --probe "$<TARGET_FILE:test_export_image_probe>"
+            --out-dir "${CMAKE_BINARY_DIR}/test-results/export-authored")
+    set_tests_properties(export_authored_replay PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 60)
+endif()
 
 # animdata speed -> frame delay converter (pure math, no globals)
 add_executable(test_animdata_speed test_animdata_speed.c ../src/core/animdata_math.c)
@@ -214,6 +246,17 @@ target_include_directories(test_compose_blit PRIVATE
     ${CMAKE_SOURCE_DIR}/src
 )
 add_test(NAME compose_blit COMMAND test_compose_blit)
+add_executable(test_compose_render test_compose_render.c ../src/core/compose_render.c
+    ../src/core/compose_cof.c ../src/core/compose_cof_path.c ../src/core/compose_dcc_path.c
+    ../src/core/compose_bbox.c ../src/core/compose_blit.c ../src/core/dcc.c ../src/core/dc6.c
+    ../src/core/index_frame.c ../src/globals.c)
+target_link_libraries(test_compose_render PRIVATE unity ds1edit_allegro)
+target_include_directories(test_compose_render PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME compose_render COMMAND test_compose_render)
+add_executable(test_export_progress test_export_progress.c ../src/core/export_progress.c ../src/globals.c)
+target_link_libraries(test_export_progress PRIVATE unity ds1edit_allegro)
+target_include_directories(test_export_progress PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME export_progress COMMAND test_export_progress)
 
 # Compose palette resolution. v2 joins via compose_index (for the
 # Code -> MonStatsEx mapping) and compose_palette_index (for the
@@ -290,6 +333,9 @@ add_executable(test_asset_export_smoke
     test_asset_export_smoke.c
     test_asset_export_stubs.c
     ../src/core/asset_export.c
+    ../src/core/dc6.c
+    ../src/core/dcc.c
+    ../src/core/index_frame.c
     ../src/core/dc6_header.c
     ../src/core/glob_match.c
     ../src/platform.c
@@ -301,6 +347,7 @@ target_include_directories(test_asset_export_smoke PRIVATE
     ${ALLEGRO5_INCLUDE_DIR}
 )
 target_compile_definitions(test_asset_export_smoke PRIVATE
+    DCC_DELTA_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/fixtures/visual/dcc-flat-delta.dcc"
     TEST_BUILD_DIR="$<TARGET_FILE_DIR:test_asset_export_smoke>"
     DS1EDIT_BIN_EXE="$<TARGET_FILE:ds1edit>"
 )
@@ -524,7 +571,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
             test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup test_dc6_decode test_dcc_decode test_dt1_load
-            test_visual_reference_probe)
+            test_visual_reference_probe test_compose_render test_export_progress test_export_image_probe)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

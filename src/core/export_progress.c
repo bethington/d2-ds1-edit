@@ -1,5 +1,7 @@
 #include <stdio.h>
 #include <string.h>
+#include <stdint.h>
+#include <limits.h>
 
 #include <allegro5/allegro.h>
 #include <allegro5/allegro_font.h>
@@ -109,11 +111,12 @@ void export_progress_set_stage(EXPORT_STAGE_E stage,
 
 void export_progress_advance(int delta)
 {
+   int limit;
    if (!s_state.active || delta <= 0)
       return;
-   s_state.items_done += delta;
-   if (s_state.items_total > 0 && s_state.items_done > s_state.items_total)
-      s_state.items_done = s_state.items_total;
+   limit = s_state.items_total > 0 ? s_state.items_total : INT_MAX;
+   if (delta >= limit-s_state.items_done) s_state.items_done = limit;
+   else s_state.items_done += delta;
 }
 
 void export_progress_set_current_item(const char *path)
@@ -201,7 +204,7 @@ int export_progress_percent(int include_remote_stages)
    {
       int sw = stage_weight(s_state.stage);
       if (s_state.items_total > 0)
-         within = (sw * s_state.items_done) / s_state.items_total;
+         within = (int)(((int64_t)sw * s_state.items_done) / s_state.items_total);
       else
          within = 0;
    }

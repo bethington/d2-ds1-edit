@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 45 of 46
+**Hold release.** The isolated `release/113c-testing` worktree passes 48 of 49
 CTest suites on both Windows x86 and Ubuntu x86_64, including recorded
 original-game palette replay and authored decoder replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
@@ -21,7 +21,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 174 Python tests on both platforms; source-line coverage remains
+run passed 184 Python tests on both platforms; source-line coverage remains
 unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -94,6 +94,21 @@ older-format `barracks.dt1` was rejected; its use by the 1.13c game remains
 unestablished. Recovered original DCC routines consume hidden EAX/ESI inputs,
 and the direction routine requires allocator/critical-section state. No original
 decoder output comparison has been captured. See [decoder evidence](../test/equivalence/decoder-cases.md).
+
+D3 adds six actual composition cases, a duplicate-component regression, five
+progress-state cases and APNG write/close failure tests. Ten generated PNG/APNG
+files (twelve frames) are independently checked by Pillow for pixels, alpha,
+dimensions, order and timing, including both DC6 directions and DCC delta reuse.
+An actual native underfilled animation must fail and its file must be rejected.
+The checks reproduced and fixed malformed components reporting success,
+undeclared COF components being fetched, duplicate empty-class metadata loss,
+LP64 PNG size errors, bare output-name loss, partial PNG exports reporting
+success, APNG close losing an earlier error and progress arithmetic overflow.
+Linux ASan/UBSan passes the exercised composition, progress, APNG and PNG paths;
+the optional live DCC CLI case remains explicitly ignored without its configured
+game asset. Original composition/blend observations, DT1 PNG coverage, native
+UI cancellation and macOS qualification remain open. See
+[export evidence and scope](../test/equivalence/export-cases.md).
 
 ## Implementation progress
 

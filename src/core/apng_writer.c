@@ -197,10 +197,13 @@ int apng_writer_write_frame(APNG_WRITER_S *w,
    size_t comp_len = 0;
    uint32_t fctl_seq;
 
-   if (w == NULL || w->fp == NULL || pixels == NULL || w->had_error)
+   if (w == NULL || w->fp == NULL || w->had_error)
       return 0;
-   if (w->frames_written >= w->num_frames)
+   if (pixels == NULL || w->frames_written >= w->num_frames)
+   {
+      w->had_error = 1;
       return 0;
+   }
    if (delay_num < 0)
       delay_num = 0;
    if (delay_den < 0)

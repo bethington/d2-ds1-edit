@@ -13,8 +13,8 @@
 //   offset 1  : 1 byte   frames per direction
 //   offset 2  : 1 byte   direction count
 //   offset 3  : 1 byte   version
-//   offset 4..28      : 25 unknown bytes (skipped)
-//   offset 29..       : per-layer info (lay_count entries of 9 bytes each):
+//   offset 4..27      : 24 bytes of bounds/animation metadata (skipped)
+//   offset 28..       : per-layer info (lay_count entries of 9 bytes each):
 //                       1 byte  composit_index (0..15: HD,TR,LG,RA,LA,RH,LH,SH,S1..S8)
 //                       1 byte  shadow A
 //                       1 byte  shadow B
@@ -43,6 +43,7 @@ typedef struct COMPOSE_COF_S
    int                 frames_per_dir;
    int                 direction_count;
    int                 version;
+   unsigned int        present_mask; /* declared component IDs, including empty weapon classes */
    COMPOSE_COF_LAYER_S layers[COMPOSE_COF_MAX_LAYERS];
    /* priority is a 1-D array of length (direction_count * frames_per_dir
     * * layer_count). priority[((d * fpd) + f) * layer_count + n] gives

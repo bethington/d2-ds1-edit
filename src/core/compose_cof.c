@@ -76,10 +76,11 @@ int compose_cof_parse(const void *bytes, long len, COMPOSE_COF_S *out)
        * front layer of the same body part with different z-order in
        * the priority table. Our per-layer storage is keyed by
        * composit_index, so duplicates would otherwise stomp the
-       * first entry's metadata. Keep first-wins: if this slot
-       * already has a non-empty weapon_class, skip overwriting. */
-      if (lay->weapon_class[0] != 0)
+       * first entry's metadata. Presence is independent of weapon_class,
+       * which can legitimately be empty. */
+      if (out->present_mask & (1u << idx))
          continue;
+      out->present_mask |= 1u << idx;
 
       lay->composit_index = idx;
       lay->shadow_a       = q[1];

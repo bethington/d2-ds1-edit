@@ -2,6 +2,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include <allegro5/allegro.h>
 
@@ -81,125 +82,53 @@ static int load_dc6_layer_for_direction(const char *dc6_path,
                                         int direction,
                                         LAYER_DATA_S *lay)
 {
-   char *buf = NULL;
-   long buf_len = 0;
-   /* 32-bit on-disk fields: `long` is 64-bit under LP64. */
-   const int32_t *lp;
-   long dc6_ver, dc6_unk1, dc6_unk2, dc6_dir, dc6_fpd;
-   const int32_t *dc6_fptr;
-   int box_x1, box_y1, box_x2, box_y2;
-   int box_w, box_h;
-   int f;
-
-   if (lay == NULL) return 0;
-   memset(lay, 0, sizeof(*lay));
-
-   if (misc_load_mpq_file((char *) dc6_path, &buf, &buf_len, 0) == -1)
-      return 0;
-   if (buf == NULL || buf_len < 24) { if (buf) free(buf); return 0; }
-
-   lp = (const int32_t *) buf;
-   dc6_ver  = lp[0];
-   dc6_unk1 = lp[1];
-   dc6_unk2 = lp[2];
-   /* lp[3] unknown */
-   dc6_dir  = lp[4];
-   dc6_fpd  = lp[5];
-   dc6_fptr = &lp[6];
-
-   if (dc6_ver != 6 || dc6_unk1 != 1 || dc6_unk2 != 0
-       || dc6_dir <= 0 || dc6_fpd <= 0
-       || direction < 0 || direction >= dc6_dir)
-   {
-      free(buf);
-      return 0;
+   char *bytes = NULL, error[256];
+   long length = 0;
+   DS1EDIT_INDEX_FRAME *frames = NULL;
+   size_t count = 0, f;
+   int64_t xmin = INT64_MAX, ymin = INT64_MAX, xmax = INT64_MIN, ymax = INT64_MIN;
+   int64_t width, height;
+   int success = 0;
+   if (!lay) return 0;
+   memset(lay,0,sizeof *lay);
+   if (misc_load_mpq_file((char *)dc6_path,&bytes,&length,0) == -1) return 0;
+   if (length <= 0 || !dc6_decode_indices(bytes,(size_t)length,direction,
+          &frames,&count,error,sizeof error)) goto done;
+   for (f = 0; f < count; ++f) {
+      int64_t right = (int64_t)frames[f].origin_x+frames[f].width;
+      int64_t bottom = (int64_t)frames[f].origin_y+frames[f].height;
+      if (frames[f].origin_x < xmin) xmin = frames[f].origin_x;
+      if (frames[f].origin_y < ymin) ymin = frames[f].origin_y;
+      if (right > xmax) xmax = right;
+      if (bottom > ymax) ymax = bottom;
    }
-
-   /* Bounding box across all frames in the requested direction. */
-   box_x1 = box_y1 = 0x7FFFFFFF;
-   box_x2 = box_y2 = -0x7FFFFFFF;
-   for (f = 0; f < dc6_fpd; f++)
-   {
-      long off = dc6_fptr[direction * dc6_fpd + f];
-      const int32_t *fh;
-      long fw, fh_, fox, foy, fx1, fy1, fx2, fy2;
-      if (off < 0 || off >= buf_len - 24) { free(buf); return 0; }
-      fh = (const int32_t *) (buf + off);
-      fw  = fh[1]; fh_ = fh[2]; fox = fh[3]; foy = fh[4];
-      fx1 = fox; fx2 = fx1 + fw - 1;
-      fy2 = foy; fy1 = fy2 - fh_ + 1;
-      if (fx1 < box_x1) box_x1 = (int) fx1;
-      if (fx2 > box_x2) box_x2 = (int) fx2;
-      if (fy1 < box_y1) box_y1 = (int) fy1;
-      if (fy2 > box_y2) box_y2 = (int) fy2;
-   }
-   box_w = box_x2 - box_x1 + 1;
-   box_h = box_y2 - box_y1 + 1;
-   if (box_w <= 0 || box_h <= 0) { free(buf); return 0; }
-
-   lay->frames = (unsigned char **) calloc((size_t) dc6_fpd,
-                                            sizeof(unsigned char *));
-   if (lay->frames == NULL) { free(buf); return 0; }
-
-   for (f = 0; f < dc6_fpd; f++)
-   {
-      long off = dc6_fptr[direction * dc6_fpd + f];
-      /* A DC6 frame header is eight 32-bit fields followed by the RLE data.
-         `fh` was declared `long *` while being assigned an int32_t cast, so on
-         a 64-bit host every field was read 8 bytes wide at twice its offset --
-         fh[1] picked up fields 2 and 3 rather than the width. The data pointer
-         had the same fault from a different direction: 8 * sizeof(long) is 64
-         here, and the header is 32 bytes, so it started half a header past the
-         pixels. dc6.c reads the identical layout correctly; this now matches
-         it. */
-      const int32_t *fh = (const int32_t *) (buf + off);
-      long fox = fh[3], foy = fh[4];
-      long flen = fh[7];  /* RLE-compressed length */
-      unsigned char *fdata = (unsigned char *) (fh + 8);
-      ALLEGRO_BITMAP *frame_bmp;
-      ALLEGRO_LOCKED_REGION *lock;
-      int x0, y0, y;
-
-      lay->frames[f] = (unsigned char *) calloc((size_t) box_w * box_h * 4, 1);
-      if (lay->frames[f] == NULL) { layer_data_free(lay); free(buf); return 0; }
-
-      frame_bmp = al_create_bitmap(box_w, box_h);
-      if (frame_bmp == NULL) continue;
-      a5_clear(frame_bmp);
-
-      /* Decode RLE into the bitmap at the frame's offset within the
-       * layer's bounding box. dc6_decomp_norm starts at (x0, y0) and
-       * decodes downward (D2's bottom-up coordinate convention). */
-      x0 = (int) (fox - box_x1);
-      y0 = (int) (foy - box_y1);
-      dc6_decomp_norm(fdata, frame_bmp, flen, x0, y0);
-
-      /* Copy bitmap pixels into RGBA. */
-      lock = al_lock_bitmap(frame_bmp,
-                            ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE,
-                            ALLEGRO_LOCK_READONLY);
-      if (lock != NULL)
-      {
-         for (y = 0; y < box_h; y++)
-         {
-            unsigned char *src = (unsigned char *) lock->data + y * lock->pitch;
-            unsigned char *dst = lay->frames[f] + (size_t) y * box_w * 4;
-            memcpy(dst, src, (size_t) box_w * 4);
-         }
-         al_unlock_bitmap(frame_bmp);
+   width = xmax-xmin; height = ymax-ymin;
+   if (width <= 0 || height <= 0 || width > INT_MAX || height > INT_MAX ||
+       (uint64_t)width*height > (UINT64_C(64)*1024*1024)/count) goto done;
+   lay->width = (int)width; lay->height = (int)height;
+   lay->off_x = (int)xmin; lay->off_y = (int)ymin;
+   lay->frame_count = (int)count; lay->loaded = 1;
+   lay->frames = calloc(count,sizeof *lay->frames);
+   if (!lay->frames) goto done;
+   for (f = 0; f < count; ++f) {
+      ALLEGRO_BITMAP *bitmap;
+      lay->frames[f] = calloc((size_t)width*(size_t)height,4);
+      if (!lay->frames[f]) goto done;
+      bitmap = al_create_bitmap((int)width,(int)height);
+      if (!bitmap) goto done;
+      a5_clear(bitmap);
+      if (!dc6_draw_index_frame(&frames[f],bitmap,(int)(frames[f].origin_x-xmin),
+             (int)(frames[f].origin_y-ymin),NULL) ||
+          !copy_bitmap_to_rgba(bitmap,(int)width,(int)height,lay->frames[f])) {
+         al_destroy_bitmap(bitmap); goto done;
       }
-      al_destroy_bitmap(frame_bmp);
+      al_destroy_bitmap(bitmap);
    }
-
-   lay->loaded      = 1;
-   lay->width       = box_w;
-   lay->height      = box_h;
-   lay->off_x       = box_x1;
-   lay->off_y       = box_y1;
-   lay->frame_count = (int) dc6_fpd;
-
-   free(buf);
-   return 1;
+   success = 1;
+done:
+   if (!success) layer_data_free(lay);
+   ds1edit_index_frames_free(frames,count); free(bytes);
+   return success;
 }
 
 /* Load one layer's DCC for the given direction. On success, populates
@@ -369,6 +298,8 @@ int compose_render(const COMPOSE_RENDER_PARAMS_S *params,
       const char *layer_wclass;
       char dc6_path[COMPOSE_PATH_BUF];
       int loaded;
+
+      if (!(cof.present_mask & (1u << slot))) continue;
 
       if (slot < COMPOSE_RENDER_LAYER_COUNT
           && params->skin_per_layer[slot][0] != 0)

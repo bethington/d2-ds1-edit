@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+void test_apng_failures(int writes,int fail_close);
 
 #include "unity/unity.h"
 
@@ -11,6 +12,7 @@ static const char *TEST_OUT = "test_apng_writer_out.png";
 
 void setUp(void)
 {
+   test_apng_failures(-1,0);
    remove(TEST_OUT);
 }
 
@@ -187,7 +189,25 @@ static void test_write_frame_after_count_fails(void)
    TEST_ASSERT_NOT_NULL(w);
    TEST_ASSERT_EQUAL_INT(1, apng_writer_write_frame(w, frame, 1, 25));
    TEST_ASSERT_EQUAL_INT(0, apng_writer_write_frame(w, frame, 1, 25));
-   apng_writer_close(w);
+   TEST_ASSERT_EQUAL_INT(0, apng_writer_close(w));
+}
+
+static void test_partial_write_and_close_failure_propagate_and_next_writer_works(void)
+{
+   unsigned char frame[4]={1,2,3,255}; APNG_WRITER_S *w;
+   test_apng_failures(-1,0);
+   w=apng_writer_open(TEST_OUT,1,1,1,0); TEST_ASSERT_NOT_NULL(w);
+   test_apng_failures(1,0);
+   TEST_ASSERT_EQUAL_INT(0,apng_writer_write_frame(w,frame,1,25));
+   TEST_ASSERT_EQUAL_INT(0,apng_writer_close(w));
+   test_apng_failures(-1,0);
+   w=apng_writer_open(TEST_OUT,1,1,1,0); TEST_ASSERT_NOT_NULL(w);
+   TEST_ASSERT_EQUAL_INT(1,apng_writer_write_frame(w,frame,1,25));
+   test_apng_failures(-1,1); TEST_ASSERT_EQUAL_INT(0,apng_writer_close(w));
+   test_apng_failures(-1,0);
+   w=apng_writer_open(TEST_OUT,1,1,1,0); TEST_ASSERT_NOT_NULL(w);
+   TEST_ASSERT_EQUAL_INT(1,apng_writer_write_frame(w,frame,1,25));
+   TEST_ASSERT_EQUAL_INT(1,apng_writer_close(w));
 }
 
 static void test_close_fails_if_underfilled(void)
@@ -240,5 +260,6 @@ int main(void)
    RUN_TEST(test_write_frame_after_count_fails);
    RUN_TEST(test_close_fails_if_underfilled);
    RUN_TEST(test_file_grows_with_frame_count);
+   RUN_TEST(test_partial_write_and_close_failure_propagate_and_next_writer_works);
    return UNITY_END();
 }

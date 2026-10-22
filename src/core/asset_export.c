@@ -84,7 +84,7 @@ static int make_output_path(char *out, int out_cap,
    }
    else
    {
-      base = stem_parent;
+      base = stem; /* stem_parent is cleared below; keep the name alive. */
       stem_parent[0] = 0;
    }
 
@@ -168,7 +168,7 @@ static int make_flat_frame_output(char *out, int out_cap,
    }
    else
    {
-      base = stem_parent;
+      base = stem; /* stem_parent is cleared below; keep the name alive. */
       stem_parent[0] = 0;
    }
 
@@ -1195,13 +1195,13 @@ static int export_dt1_png(const char *asset_path, const char *output_dir)
 int asset_export_dcc_buffer_png(const char *asset_path, const void *buffer,
                                 long len, const char *output_dir)
 {
-   long bitfield = 0;
+   uint32_t bitfield = 0;
    DCC_S *dcc;
    int d, f, exported = 0;
    char out_path[1024];
    char leaf[64];
 
-   if (asset_path == NULL || buffer == NULL || output_dir == NULL || len <= 0)
+   if (asset_path == NULL || buffer == NULL || output_dir == NULL || len <= 0 || len > INT_MAX)
       return 0;
 
    dcc = dcc_mem_load((void *) buffer, (int) len);
@@ -1215,9 +1215,9 @@ int asset_export_dcc_buffer_png(const char *asset_path, const void *buffer,
    }
 
    for (d = 0; d < dcc->header.directions; d++)
-      bitfield |= (1L << d);
+      bitfield |= (UINT32_C(1) << d);
 
-   if (dcc_decode(dcc, bitfield) != 0)
+   if (dcc_decode(dcc, (long)bitfield) != 0)
    {
       dcc_destroy(dcc);
       return 0;
@@ -1228,20 +1228,24 @@ int asset_export_dcc_buffer_png(const char *asset_path, const void *buffer,
       for (f = 0; f < dcc->header.frames_per_dir; f++)
       {
          if (dcc->frame[d][f].bmp == NULL)
-            continue;
+            goto incomplete;
 
          make_anim_leaf(asset_path, leaf, sizeof(leaf), dcc->header.directions,
             dcc->header.frames_per_dir, d, f);
          if (!make_output_path(out_path, sizeof(out_path), output_dir, asset_path, leaf))
-            continue;
+            goto incomplete;
 
          if (save_bitmap_png(out_path, dcc->frame[d][f].bmp))
             exported++;
+         else goto incomplete;
       }
    }
 
    dcc_destroy(dcc);
    return exported;
+incomplete:
+   dcc_destroy(dcc);
+   return 0;
 }
 
 static int export_dcc_png(const char *asset_path, const char *output_dir)
@@ -1261,113 +1265,66 @@ static int export_dcc_png(const char *asset_path, const char *output_dir)
 int asset_export_dc6_buffer_png(const char *asset_path, const void *buffer,
                                 long len, const char *output_dir)
 {
-   const int32_t *lptr, *dc6_fptr;
-   long offset;
-   long dc6_ver, dc6_unk1, dc6_unk2, dc6_dir, dc6_fpd;
-   long f_w, f_h, f_offx, f_offy, f_x1, f_x2, f_y1, f_y2, f_len;
-   UBYTE *f_data;
-   int d, f, exported = 0, w, h, x1, y1, x2, y2;
-   ALLEGRO_BITMAP *bmp;
-   char out_path[1024];
-   char leaf[64];
-
-   if (asset_path == NULL || buffer == NULL || output_dir == NULL || len <= 0)
-      return 0;
-
-   lptr     = (const int32_t *) buffer;
-   dc6_ver  = lptr[0];
-   dc6_unk1 = lptr[1];
-   dc6_unk2 = lptr[2];
-   dc6_dir  = lptr[4];
-   dc6_fpd  = lptr[5];
-   dc6_fptr = &lptr[6];
-   if ((dc6_ver != 6) || (dc6_unk1 != 1) || (dc6_unk2 != 0))
-      return 0;
-
-   for (d = 0; d < dc6_dir; d++)
-   {
-      x1 = y1 = LONG_MAX;
-      x2 = y2 = LONG_MIN;
-      for (f = 0; f < dc6_fpd; f++)
-      {
-         offset = dc6_fptr[d * dc6_fpd + f];
-         if (offset >= len)
-            continue;
-
-         lptr = (const int32_t *) (((const UBYTE *) buffer) + offset);
-         f_w    = lptr[1];
-         f_h    = lptr[2];
-         f_offx = lptr[3];
-         f_offy = lptr[4];
-         f_x1 = f_offx;
-         f_x2 = f_x1 + f_w - 1;
-         f_y2 = f_offy;
-         f_y1 = f_y2 - f_h + 1;
-
-         if (f_x1 < x1) x1 = (int) f_x1;
-         if (f_x2 > x2) x2 = (int) f_x2;
-         if (f_y1 < y1) y1 = (int) f_y1;
-         if (f_y2 > y2) y2 = (int) f_y2;
+   DS1EDIT_INDEX_FRAME *frames[32] = {0};
+   size_t counts[32] = {0};
+   int widths[32], heights[32], left[32], top[32];
+   int d, f, directions = 0, exported = 0, complete = 0;
+   uint64_t total_pixels = 0;
+   char error[256], out_path[1024], leaf[64];
+   if (!asset_path || !buffer || !output_dir || len <= 0) return 0;
+   /* Validate every direction before writing any file. The shared parser owns
+    * all wire/header/RLE checks; the exporter only computes normalized canvases. */
+   if (!dc6_decode_indices(buffer,(size_t)len,0,&frames[0],&counts[0],error,sizeof error)) goto done;
+   directions = ((const unsigned char *)buffer)[16]; /* validated 1..32 dword */
+   for (d = 0; d < directions; ++d) {
+      int64_t xmin = INT64_MAX, ymin = INT64_MAX, xmax = INT64_MIN, ymax = INT64_MIN;
+      int64_t width, height;
+      if (d && !dc6_decode_indices(buffer,(size_t)len,d,&frames[d],&counts[d],error,sizeof error)) goto done;
+      for (f = 0; f < (int)counts[d]; ++f) {
+         DS1EDIT_INDEX_FRAME *frame = &frames[d][f];
+         int64_t right = (int64_t)frame->origin_x+frame->width;
+         int64_t bottom = (int64_t)frame->origin_y+frame->height;
+         if (frame->origin_x < xmin) xmin = frame->origin_x;
+         if (frame->origin_y < ymin) ymin = frame->origin_y;
+         if (right > xmax) xmax = right;
+         if (bottom > ymax) ymax = bottom;
       }
-
-      w = x2 - x1 + 1;
-      h = y2 - y1 + 1;
-      if (w <= 0 || h <= 0)
-         continue;
-
-      for (f = 0; f < dc6_fpd; f++)
-      {
-         offset = dc6_fptr[d * dc6_fpd + f];
-         if (offset >= len)
-            continue;
-
-         lptr = (const int32_t *) (((const UBYTE *) buffer) + offset);
-         f_offx = lptr[3];
-         f_offy = lptr[4];
-         f_len  = lptr[7];
-         f_data = (UBYTE *) (&lptr[8]);
-
-         bmp = al_create_bitmap(w, h);
-         if (bmp == NULL)
-            continue;
-
-         a5_clear(bmp);
-         dc6_decomp_norm(
-            f_data,
-            bmp,
-            f_len,
-            (int) (f_offx - x1),
-            h - 1 + (int) (f_offy - y2)
-         );
-
-         /* For single-direction multi-frame DC6 (UI spritesheets like
-          * inv1x1, inv2x3, etc.) emit a flat <basename>_NN.png in the
-          * stem parent. For multi-direction or single-frame DC6, fall
-          * back to the legacy nested make_anim_leaf + make_output_path
-          * pair. */
-         if (dc6_dir == 1 && dc6_fpd > 1)
-         {
-            if (make_flat_frame_output(out_path, sizeof(out_path),
-                                       output_dir, asset_path,
-                                       f, (int) dc6_fpd) &&
-                save_bitmap_png(out_path, bmp))
-               exported++;
+      width = xmax-xmin; height = ymax-ymin;
+      if (width <= 0 || height <= 0 || width > INT_MAX || height > INT_MAX ||
+          (uint64_t)width*height > (UINT64_C(64)*1024*1024)/counts[d]) goto done;
+      total_pixels += (uint64_t)width*height*counts[d];
+      if (total_pixels > UINT64_C(64)*1024*1024) goto done;
+      widths[d] = (int)width; heights[d] = (int)height;
+      left[d] = (int)xmin; top[d] = (int)ymin;
+   }
+   for (d = 0; d < directions; ++d) {
+      for (f = 0; f < (int)counts[d]; ++f) {
+         DS1EDIT_INDEX_FRAME *frame = &frames[d][f];
+         ALLEGRO_BITMAP *bitmap = al_create_bitmap(widths[d],heights[d]);
+         int saved = 0;
+         if (!bitmap) goto done;
+         a5_clear(bitmap);
+         if (dc6_draw_index_frame(frame,bitmap,frame->origin_x-left[d],frame->origin_y-top[d],NULL)) {
+            if (directions == 1 && counts[d] > 1) {
+               if (make_flat_frame_output(out_path,sizeof out_path,output_dir,asset_path,f,(int)counts[d]))
+                  saved = save_bitmap_png(out_path,bitmap);
+            } else {
+               make_anim_leaf(asset_path,leaf,sizeof leaf,directions,(int)counts[d],d,f);
+               if (make_output_path(out_path,sizeof out_path,output_dir,asset_path,leaf))
+                  saved = save_bitmap_png(out_path,bitmap);
+            }
          }
-         else
-         {
-            make_anim_leaf(asset_path, leaf, sizeof(leaf), (int) dc6_dir,
-               (int) dc6_fpd, d, f);
-            if (make_output_path(out_path, sizeof(out_path), output_dir,
-                                 asset_path, leaf) &&
-                save_bitmap_png(out_path, bmp))
-               exported++;
-         }
-
-         al_destroy_bitmap(bmp);
+         al_destroy_bitmap(bitmap);
+         if (!saved) goto done;
+         ++exported;
       }
    }
-
-   return exported;
+   complete = 1;
+done:
+   for (d = 0; d < 32; ++d) ds1edit_index_frames_free(frames[d],counts[d]);
+   /* Completed earlier files remain recoverable on an I/O failure, but a
+    * partial asset must not become a successful CLI/batch export. */
+   return complete ? exported : 0;
 }
 
 static int export_dc6_png(const char *asset_path, const char *output_dir)

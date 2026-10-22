@@ -162,6 +162,9 @@ On Linux/macOS, use the matching `linux`/`macos` build and test presets.
 - `ds1_objects` - Real object-capacity growth and maps with more than 100 objects
 - `resource_resolution`, `d2install`, `project` - Archive/overlay order, actual TXT fallback, installation and safe project paths
 - `tile_properties`, `animdata_lookup` - All finite tile keys, legacy orientations, and actual authored AnimData loading/lookup
+- `dc6_decode`, `dcc_decode`, `dt1_load`, `decoder_authored_replay` - Actual indexed decoders, signed frame metadata, delta reuse and malformed streams
+- `compose_render`, `compose_cof`, `export_progress` - Actual layered composition, declared components and export lifecycle/counter checks
+- `apng_writer`, `export_authored_replay` - Write/close failures and independently decoded PNG/APNG pixels, frame order, alpha and exact timing fields
 
 The authored cases need no game installation. Version 2/3 maps can be opened,
 but saving and autosaving them is blocked until their tag-layer conversion is
@@ -174,6 +177,9 @@ keep parsing/dependency evidence separate from original-game equivalence.
 The original-loader calling interface is unverified and cannot produce a pass.
 The separate [resource byte/owner profile](test/equivalence/resource-corpus.md)
 compares actual native MPQ extraction with the identified independent reader.
+The [decoder](test/equivalence/decoder-cases.md) and
+[export](test/equivalence/export-cases.md) lanes distinguish authored regression
+results from original-game observations and retain unavailable qualification.
 
 ### Golden Screenshot Tests
 Renders maps in headless mode and compares against reference PNGs in `test/golden/`.

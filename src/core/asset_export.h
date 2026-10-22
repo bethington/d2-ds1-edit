@@ -57,8 +57,11 @@ int asset_export_area_group_png(const AREA_GROUP_S *group, const char *output_di
 int asset_export_prefix_png(const char *asset_prefix, const char *type_filter,
 	const char *output_dir);
 int asset_export_all_png(const char *type_filter, const char *output_dir);
+/* DCC: a partial asset returns zero, preserving already completed files. */
 int asset_export_dcc_buffer_png(const char *asset_path, const void *buffer,
 	long len, const char *output_dir);
+/* DC6: positive count only when every requested frame is written. Failure
+ * returns zero; earlier completed output files remain available for recovery. */
 int asset_export_dc6_buffer_png(const char *asset_path, const void *buffer,
 	long len, const char *output_dir);
 int asset_export_dt1_header_looks_valid(const void *buffer, long len);
