@@ -50,3 +50,8 @@ ds1edit_visual_test(test_render_spritecache_fixtures ALLEGRO SOURCES
     ${_core}/dcc.c ${_core}/index_frame.c ${_core}/dt1_decode.c
     ${_vsup} ${_vglobals})
 ds1edit_sw_add_test(render_spritecache_fixtures test_render_spritecache_fixtures)
+
+# --- Task 5: D2CMP colour tables --------------------------------------------
+ds1edit_sw_pure_test(test_render_sw_tables test_render_sw_tables.c
+    ${_sw}/sw_tables.c ${_core}/palette.c)
+ds1edit_sw_add_test(render_sw_tables test_render_sw_tables)
