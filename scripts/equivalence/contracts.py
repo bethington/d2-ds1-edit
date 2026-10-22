@@ -170,5 +170,9 @@ def validate_capture(capture: dict, contract: dict, baseline: dict) -> None:
     except (TypeError, ValueError) as error:
         raise ValueError("invalid UTC capture timestamp") from error
     validate_payloads(capture)
+    if "vector_count" in contract["domain"]:
+        count = contract["domain"]["vector_count"]
+        require(count, type(count) is int and count > 0 and len(capture["vectors"]) == count,
+                "capture vector count differs from declared domain")
     for vector in capture["vectors"]:
         require(vector, all(k in vector["output"] for k in contract["outputs"]), "missing reference output")

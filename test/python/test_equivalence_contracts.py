@@ -125,6 +125,14 @@ class ContractTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_capture(self.capture, self.contract, self.baseline)
 
+    def test_declared_vector_count_cannot_be_truncated(self):
+        self.contract["domain"]["vector_count"] = 2
+        sealed(self.contract)
+        self.capture["contract_digest"] = self.contract["digest"]
+        sealed(self.capture)
+        with self.assertRaises(ValueError):
+            validate_capture(self.capture, self.contract, self.baseline)
+
     def test_missing_metadata_is_refused(self):
         for field in ("evidence", "captured_at", "limitations"):
             capture = copy.deepcopy(self.capture)

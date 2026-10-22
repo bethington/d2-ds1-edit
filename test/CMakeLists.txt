@@ -228,6 +228,9 @@ target_compile_definitions(test_asset_export_smoke PRIVATE
 add_test(NAME asset_export_smoke COMMAND test_asset_export_smoke)
 
 # Phase 1: Palette abstraction layer tests
+add_executable(test_palette_reference_probe test_palette_reference_probe.c ../src/core/palette.c)
+target_include_directories(test_palette_reference_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 add_executable(test_palette test_palette.c ../src/core/palette.c)
 target_link_libraries(test_palette PRIVATE unity)
 target_include_directories(test_palette PRIVATE

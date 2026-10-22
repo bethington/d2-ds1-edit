@@ -1,0 +1,58 @@
+{
+  "schema": "ds1edit.baseline/1",
+  "build": "vanilla-113c",
+  "binaries": {
+    "Game.exe": "74fe9c092a521f7710392548c82f81544e531107db2358617e83818874db40a2",
+    "D2Common.dll": "59fa5928522f566f2bf99675571206ad70df889c89d3d07fa87edf5083e06e10",
+    "D2CMP.dll": "2ee205f484161c5ed854f30aed12565a7ac3e97fd1a838e697aaefe4dc349756",
+    "D2Client.dll": "dd8bc6025de921216a97c17f97cd1a50fbb85926e838ec60e13451448836d906",
+    "D2Game.dll": "24b293b86f95bea0228826c502ea04737ba21b91ca9832e52aac4b11fef14f53",
+    "Storm.dll": "4b5fcaf87c98676e6be94f980b06b893c50f1505343cbbf038c5b331a2da2d5b"
+  },
+  "archives": [
+    {
+      "name": "patch_d2.mpq",
+      "sha256": "b976e7847dda696f54198a9477819f96579c4894f54381c72afb4937e919e0a9",
+      "priority": 0
+    },
+    {
+      "name": "d2exp.mpq",
+      "sha256": "04e35bffeae8d9959042832055702f8b5b4567ca5505ff1df0cf3fd6d5beb6c2",
+      "priority": 1
+    },
+    {
+      "name": "d2data.mpq",
+      "sha256": "99e53768ddb87ca70b54529ff15043aaa71353cc250e757ae20e9c3d002ca431",
+      "priority": 2
+    },
+    {
+      "name": "d2char.mpq",
+      "sha256": "4eaaf370aa3fc598b7f32dd69295acb2f598ea4981d94aa12f08849b1b4abcfa",
+      "priority": 3
+    }
+  ],
+  "identification": {
+    "catalogue": "d2-fleet lod-113c, exact Game.exe hash checked",
+    "scope": "authored palette contract; no MPQ payload consumed"
+  },
+  "enumeration": {
+    "sources": [
+      "explicit palette contract input domain"
+    ],
+    "complete": true,
+    "limitations": [
+      "Scoped identity fixture, not a corpus enumeration."
+    ]
+  },
+  "assets": {},
+  "render": {
+    "overlays": false,
+    "preferences": false,
+    "gamma": 1,
+    "palette": "authored only",
+    "zoom": "1:4",
+    "frame": 0,
+    "seed": 0
+  },
+  "digest": "e80cec47089a4567166bfe34a8eb6f18e984553e40dee46696194dda24870279"
+}
