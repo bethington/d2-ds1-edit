@@ -1,0 +1,28 @@
+# Software 8-bit renderer (docs/superpowers/specs/2026-10-22-software-renderer-design.md).
+#
+# Pure units link no Allegro and no editor globals. Units that read the editor's
+# structs or call Allegro go through ds1edit_visual_test(... ALLEGRO ...) from
+# visuals.cmake, which also appends them to DS1EDIT_ALLEGRO_TESTS so the DLL
+# copy covers them. Every test here is portable (authored bytes, no game data)
+# unless its label says otherwise.
+
+set(_sw ${CMAKE_SOURCE_DIR}/src/render)
+set(_core ${CMAKE_SOURCE_DIR}/src/core)
+
+function(ds1edit_sw_pure_test name)
+    add_executable(${name} ${ARGN})
+    target_link_libraries(${name} PRIVATE unity)
+    target_include_directories(${name} PRIVATE ${CMAKE_SOURCE_DIR}/src)
+    if(NOT MSVC)
+        target_link_libraries(${name} PRIVATE m)
+    endif()
+endfunction()
+
+macro(ds1edit_sw_add_test test_name target)
+    add_test(NAME ${test_name} COMMAND ${target})
+    set_tests_properties(${test_name} PROPERTIES LABELS portable TIMEOUT 120)
+endmacro()
+
+# --- Task 1: canvas primitives ---------------------------------------------
+ds1edit_sw_pure_test(test_render_canvas test_render_canvas.c ${_sw}/canvas.c)
+ds1edit_sw_add_test(render_canvas test_render_canvas)

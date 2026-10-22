@@ -1,0 +1,237 @@
+/* Canvas primitives (src/render/canvas.c).
+ *
+ * The canvas under test is a view into a larger buffer whose border is
+ * poisoned with 0xAA, in both the pixel and the tag plane, so any write
+ * outside the canvas -- the bug a clipped primitive must never have -- shows
+ * up as a changed border byte. */
+
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "unity/unity.h"
+#include "render/canvas.h"
+
+#define W      16
+#define H      12
+#define PAD    8
+#define STRIDE (W + 2 * PAD)
+#define POISON 0xAA
+
+static uint8_t    s_buf[(H + 2 * PAD) * STRIDE];
+static uint8_t    s_tag[(H + 2 * PAD) * STRIDE];
+static DS1_CANVAS s_cv;
+
+void setUp(void)
+{
+   memset(s_buf, POISON, sizeof(s_buf));
+   memset(s_tag, POISON, sizeof(s_tag));
+   canvas_init_view(&s_cv, s_buf + PAD * STRIDE + PAD, s_tag + PAD * STRIDE + PAD,
+                    W, H, STRIDE);
+   canvas_fill(&s_cv, 0);
+}
+
+void tearDown(void) {}
+
+static uint8_t px(int x, int y) { return s_cv.pixels[y * STRIDE + x]; }
+static uint8_t tg(int x, int y) { return s_cv.tags[y * STRIDE + x]; }
+
+static int count_index(uint8_t c)
+{
+   int x, y, n = 0;
+   for (y = 0; y < H; y++)
+      for (x = 0; x < W; x++)
+         if (px(x, y) == c)
+            n++;
+   return n;
+}
+
+static void assert_borders_intact(void)
+{
+   int x, y;
+   char msg[64];
+
+   for (y = 0; y < H + 2 * PAD; y++)
+      for (x = 0; x < STRIDE; x++)
+      {
+         int inside = (y >= PAD) && (y < PAD + H) && (x >= PAD) && (x < PAD + W);
+         if (inside)
+            continue;
+         snprintf(msg, sizeof(msg), "border byte (%d,%d) overwritten", x, y);
+         TEST_ASSERT_EQUAL_HEX8_MESSAGE(POISON, s_buf[y * STRIDE + x], msg);
+         TEST_ASSERT_EQUAL_HEX8_MESSAGE(POISON, s_tag[y * STRIDE + x], msg);
+      }
+}
+
+void test_fill_covers_the_canvas_and_nothing_else(void)
+{
+   canvas_fill(&s_cv, 5);
+   TEST_ASSERT_EQUAL_INT(W * H, count_index(5));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(W - 1, H - 1));
+   assert_borders_intact();
+}
+
+void test_putpixel_outside_is_ignored(void)
+{
+   canvas_putpixel(&s_cv, -1, 0, 9);
+   canvas_putpixel(&s_cv, W, 0, 9);
+   canvas_putpixel(&s_cv, 0, -1, 9);
+   canvas_putpixel(&s_cv, 0, H, 9);
+   canvas_putpixel(&s_cv, INT32_MIN, INT32_MAX, 9);
+   TEST_ASSERT_EQUAL_INT(0, count_index(9));
+   canvas_putpixel(&s_cv, 3, 4, 9);
+   TEST_ASSERT_EQUAL_HEX8(9, px(3, 4));
+   assert_borders_intact();
+}
+
+void test_hline_clips_left_and_right(void)
+{
+   canvas_hline(&s_cv, -5, W + 5, 2, 7);
+   TEST_ASSERT_EQUAL_INT(W, count_index(7));
+   TEST_ASSERT_EQUAL_HEX8(7, px(0, 2));
+   TEST_ASSERT_EQUAL_HEX8(7, px(W - 1, 2));
+   assert_borders_intact();
+}
+
+void test_hline_accepts_reversed_endpoints(void)
+{
+   canvas_hline(&s_cv, 5, 2, 1, 3);
+   TEST_ASSERT_EQUAL_INT(4, count_index(3));
+   TEST_ASSERT_EQUAL_HEX8(3, px(2, 1));
+   TEST_ASSERT_EQUAL_HEX8(3, px(5, 1));
+}
+
+void test_vline_clips_top_and_bottom(void)
+{
+   canvas_vline(&s_cv, 3, -10, H + 10, 4);
+   TEST_ASSERT_EQUAL_INT(H, count_index(4));
+   assert_borders_intact();
+}
+
+void test_line_is_bresenham_and_tagged(void)
+{
+   int i;
+   canvas_line(&s_cv, 0, 0, 5, 5, 6);
+   TEST_ASSERT_EQUAL_INT(6, count_index(6));
+   for (i = 0; i <= 5; i++)
+   {
+      TEST_ASSERT_EQUAL_HEX8(6, px(i, i));
+      TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_LINE, tg(i, i));
+   }
+}
+
+void test_line_crossing_the_canvas_is_clipped(void)
+{
+   canvas_line(&s_cv, -8, 3, W + 8, 3, 6);
+   TEST_ASSERT_EQUAL_INT(W, count_index(6));
+   assert_borders_intact();
+}
+
+void test_absurd_lines_write_nothing_outside(void)
+{
+   canvas_line(&s_cv, -100, -100, -50, -1, 6);
+   TEST_ASSERT_EQUAL_INT(0, count_index(6));
+   canvas_line(&s_cv, INT32_MIN / 2, 0, INT32_MAX / 2, 0, 6);
+   canvas_line(&s_cv, INT32_MIN, INT32_MIN, INT32_MAX, INT32_MAX, 6);
+   assert_borders_intact();
+}
+
+void test_rect_outline_is_inclusive(void)
+{
+   canvas_rect(&s_cv, 1, 1, 4, 3, 8);
+   TEST_ASSERT_EQUAL_INT(10, count_index(8));
+   TEST_ASSERT_EQUAL_HEX8(8, px(4, 3));
+   TEST_ASSERT_EQUAL_HEX8(0, px(2, 2));
+}
+
+void test_rectfill_clips_all_four_edges(void)
+{
+   canvas_rectfill(&s_cv, -3, -3, W + 3, H + 3, 2);
+   TEST_ASSERT_EQUAL_INT(W * H, count_index(2));
+   assert_borders_intact();
+}
+
+void test_clip_rect_limits_every_primitive(void)
+{
+   canvas_set_clip(&s_cv, 4, 4, 8, 8);
+   canvas_fill(&s_cv, 1);
+   TEST_ASSERT_EQUAL_INT(16, count_index(1));
+   canvas_rectfill(&s_cv, 0, 0, W - 1, H - 1, 3);
+   TEST_ASSERT_EQUAL_INT(16, count_index(3));
+   canvas_line(&s_cv, 0, 0, W - 1, H - 1, 6);
+   TEST_ASSERT_EQUAL_INT(3, count_index(6));
+   canvas_reset_clip(&s_cv);
+   TEST_ASSERT_EQUAL_INT32(W, s_cv.clip.x1);
+}
+
+void test_set_clip_is_clamped_to_the_buffer(void)
+{
+   canvas_set_clip(&s_cv, -10, -10, W + 10, H + 10);
+   TEST_ASSERT_EQUAL_INT32(0, s_cv.clip.x0);
+   TEST_ASSERT_EQUAL_INT32(0, s_cv.clip.y0);
+   TEST_ASSERT_EQUAL_INT32(W, s_cv.clip.x1);
+   TEST_ASSERT_EQUAL_INT32(H, s_cv.clip.y1);
+   canvas_set_clip(&s_cv, 10, 10, 2, 2);
+   TEST_ASSERT_EQUAL_INT32(s_cv.clip.x0, s_cv.clip.x1);
+   canvas_fill(&s_cv, 4);
+   TEST_ASSERT_EQUAL_INT(0, count_index(4));
+}
+
+void test_create_rejects_bad_sizes(void)
+{
+   DS1_CANVAS cv;
+   TEST_ASSERT_EQUAL_INT(0, canvas_create(&cv, 0, 5, 0));
+   TEST_ASSERT_EQUAL_INT(0, canvas_create(&cv, 5, -1, 0));
+   TEST_ASSERT_NULL(cv.pixels);
+}
+
+void test_dump_round_trips_header_indices_and_tags(void)
+{
+   DS1_CANVAS cv;
+   uint8_t    got[17 + 6 + 6];
+   FILE      *f;
+   size_t     n;
+
+   TEST_ASSERT_EQUAL_INT(1, canvas_create(&cv, 3, 2, 1));
+   canvas_putpixel(&cv, 2, 1, 77);
+   canvas_line(&cv, 0, 0, 0, 0, 5);
+   TEST_ASSERT_EQUAL_INT(1, canvas_write_dump(&cv, "test_render_canvas_dump.bin"));
+   canvas_destroy(&cv);
+
+   f = fopen("test_render_canvas_dump.bin", "rb");
+   TEST_ASSERT_NOT_NULL(f);
+   n = fread(got, 1, sizeof(got), f);
+   fclose(f);
+   remove("test_render_canvas_dump.bin");
+
+   TEST_ASSERT_EQUAL_size_t(sizeof(got), n);
+   TEST_ASSERT_EQUAL_MEMORY("DS1IDX1", got, 8);
+   TEST_ASSERT_EQUAL_HEX8(3, got[8]);
+   TEST_ASSERT_EQUAL_HEX8(0, got[9]);
+   TEST_ASSERT_EQUAL_HEX8(2, got[12]);
+   TEST_ASSERT_EQUAL_HEX8(1, got[16]);
+   TEST_ASSERT_EQUAL_HEX8(5, got[17 + 0]);          /* (0,0) index */
+   TEST_ASSERT_EQUAL_HEX8(77, got[17 + 5]);         /* (2,1) index */
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_LINE, got[23 + 0]);
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, got[23 + 5]);
+}
+
+int main(void)
+{
+   UNITY_BEGIN();
+   RUN_TEST(test_fill_covers_the_canvas_and_nothing_else);
+   RUN_TEST(test_putpixel_outside_is_ignored);
+   RUN_TEST(test_hline_clips_left_and_right);
+   RUN_TEST(test_hline_accepts_reversed_endpoints);
+   RUN_TEST(test_vline_clips_top_and_bottom);
+   RUN_TEST(test_line_is_bresenham_and_tagged);
+   RUN_TEST(test_line_crossing_the_canvas_is_clipped);
+   RUN_TEST(test_absurd_lines_write_nothing_outside);
+   RUN_TEST(test_rect_outline_is_inclusive);
+   RUN_TEST(test_rectfill_clips_all_four_edges);
+   RUN_TEST(test_clip_rect_limits_every_primitive);
+   RUN_TEST(test_set_clip_is_clamped_to_the_buffer);
+   RUN_TEST(test_create_rejects_bad_sizes);
+   RUN_TEST(test_dump_round_trips_header_indices_and_tags);
+   return UNITY_END();
+}
