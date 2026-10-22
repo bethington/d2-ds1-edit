@@ -40,6 +40,8 @@ jobs:
         run: ctest --preset ci
       - name: Verify portable CTest registration
         run: ctest --preset ci -R '^golden_runner_unit$' --no-tests=error
+      - name: Recorded 1.13c palette replay
+        run: ctest --preset ci -R '^equivalence_palette_replay$' --no-tests=error
 
   linux:
     runs-on: ubuntu-latest
@@ -68,6 +70,8 @@ jobs:
         run: ctest --preset linux --output-on-failure
       - name: Verify portable CTest registration
         run: ctest --preset linux -R '^golden_runner_unit$' --no-tests=error
+      - name: Recorded 1.13c palette replay
+        run: ctest --preset linux -R '^equivalence_palette_replay$' --no-tests=error
 
   macos:
     runs-on: macos-latest
@@ -91,3 +95,5 @@ jobs:
         run: ctest --preset macos --output-on-failure
       - name: Verify portable CTest registration
         run: ctest --preset macos -R '^golden_runner_unit$' --no-tests=error
+      - name: Recorded 1.13c palette replay
+        run: ctest --preset macos -R '^equivalence_palette_replay$' --no-tests=error

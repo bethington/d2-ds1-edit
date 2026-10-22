@@ -1,0 +1,23 @@
+# Release testing behavior ledger
+
+Scope: vanilla 1.13c. Passing counts describe the cases actually run, not line or
+branch coverage. Native Linux/macOS evidence remains pending; CI configuration
+alone does not establish those platforms passed.
+
+| Feature / contract | Package | Required lanes / platforms | Inputs and measured evidence | Status / limits |
+| --- | --- | --- | --- | --- |
+| Golden runner result integrity | A | Portable; Windows, Linux, macOS | 27 authored tests: process exit, timeout, stale/corrupt output, missing selected cases, arguments, artifacts, atomic updates | Windows passed; other native platforms pending. No game image expected values changed. |
+| Contract / capture / comparison identity | B | Portable; all three | 22 authored tests: digest/schema/original identities, outputs and memory writes, declared vector count, explicit address mask, marginal axes, duplicate inputs | Passed locally; finite axes never imply all combinations. |
+| Original corpus manifest | B | Local corpus | Ordered four-archive resolution; fake archive tests; actual corrected-reader selfcheck over eight known-good tables; full original resource scan | Enumeration limitations and unresolved paths block corpus qualification. Final regenerated manifest pending. |
+| `palette-nearest-113c` | B | Portable and live; all three editor platforms | 284 distinct authored tuples: 255 exact colours, 27 grid points, duplicate and equidistant cases; original DLL/file/routine/ABI checks; two live captures | Windows candidate agrees on 284/284. Constant control: 281 differences; channel swap: 235. Only nearest-colour lookup, not PL2 decoding or full rendering. |
+| Recorded palette replay | B | Portable; all three | 10 authored orchestration tests plus real compiled C probe replay; source/executable/build identity, absent dependencies, failed process with output, query ordering/cardinality | Windows passed; Linux/macOS CI configured, execution pending. |
+| Real DS1 read/save/version matrix | C | Portable, corpus, selected live feature comparisons | Approved plan; initial source review only | Not run; release-required. |
+| Real editing / undo / map isolation | C | Portable; all three | Existing selection tests do not replace real undo checks | Not run; release-required. |
+| Visual decoders / composition / exports | D | Portable, corpus, live contracts | Existing native tests; six core screenshots initially compared | Five core image mismatches unresolved; release-required. |
+| Malformed inputs / resources / sanitizers / performance | E | Portable and supported sanitizer host | Approved plan; no measured production line/branch coverage yet | Not run; release-required. |
+| Native packages / GUI workflows / combined qualification | F | Windows x86, Linux x86_64, macOS arm64 | Initial Windows ZIP/help/GUI smoke only | Clean-environment, other platforms, source/artifact-bound qualification pending. |
+
+Local logs and raw artifacts are in the isolated worktree's ignored
+`.superpowers/sdd/2026-10-21-testing-*/` and `tmp/equivalence/`. The tracked
+[palette pilot](../../test/equivalence/palette-pilot.md) includes its original
+evidence, bounds, and exact reproduction commands. No release was published.

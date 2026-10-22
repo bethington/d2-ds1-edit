@@ -56,3 +56,30 @@ have been named. The Game.exe version marker is identification metadata; exact
 file hashes and live identity checks bind the baseline rather than the directory
 label. The separate palette baseline below is scoped to authored inputs and is
 not the full corpus manifest.
+
+## Recorded palette replay
+
+```bash
+cmake --build --preset release --target test_palette_reference_probe
+ctest --preset default -R 'equivalence_palette_replay|palette' --output-on-failure --no-tests=error
+python -m scripts.equivalence.replay --contract test/equivalence/contracts/palette-nearest-113c.json --baseline test/equivalence/fixtures/palette-nearest-baseline.json --capture test/equivalence/fixtures/palette-nearest-reference.json --probe tmp/build-vs2022/test/Release/test_palette_reference_probe.exe --out-dir tmp/equivalence/replay
+```
+
+Use the corresponding build/test presets on Linux/macOS. CTest resolves the probe
+path on each platform. This lane imports neither fleet nor MPQ code and needs
+only authored inputs and recorded scalar answers. [Pilot evidence](palette-pilot.md)
+describes the independently executed reference, its finite domain, and effective
+wrong-model controls.
+
+Every invocation owns a new artifact directory and retains child logs, authored
+binary inputs, actual values, and `result.json`. The result records the candidate
+executable hash, compiled source digest, compiler/configuration, and platform.
+`--build-info` exposes the probe's embedded metadata; CMake hashes the ordered
+`path:SHA256\n` records for the source files listed in `replay.SOURCE_FILES`,
+including dirty contents and the relevant CMake files. Replay independently
+recomputes that digest and requires a rebuild after relevant source changes.
+This scope describes the palette probe, not a full editor distribution build.
+
+Replay rejects changed fixtures/captures, changed vector ID ordering, incomplete
+provenance, missing/failed probes, invalid output counts, and stale compiled
+source. A portable replay remains separate from fresh live release revalidation.

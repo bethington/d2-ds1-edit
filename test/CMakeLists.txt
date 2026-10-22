@@ -230,6 +230,32 @@ add_test(NAME asset_export_smoke COMMAND test_asset_export_smoke)
 # Phase 1: Palette abstraction layer tests
 add_executable(test_palette_reference_probe test_palette_reference_probe.c ../src/core/palette.c)
 target_include_directories(test_palette_reference_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+# Embed the exact relevant source state, including dirty changes, into the probe.
+# Keep this ordered list synchronized with scripts/equivalence/replay.py.
+set(_probe_source_state "")
+foreach(_source src/core/palette.c src/core/palette.h test/test_palette_reference_probe.c CMakeLists.txt test/CMakeLists.txt)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _probe_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _probe_source_digest "${_probe_source_state}")
+target_compile_definitions(test_palette_reference_probe PRIVATE
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}"
+    PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>"
+    PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}"
+    PROBE_SOURCE_DIGEST="${_probe_source_digest}")
+if(Python3_Interpreter_FOUND)
+    add_test(NAME equivalence_palette_replay
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.replay
+            --contract "${CMAKE_SOURCE_DIR}/test/equivalence/contracts/palette-nearest-113c.json"
+            --baseline "${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/palette-nearest-baseline.json"
+            --capture "${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/palette-nearest-reference.json"
+            --probe "$<TARGET_FILE:test_palette_reference_probe>"
+            --out-dir "${CMAKE_BINARY_DIR}/equivalence-results")
+    set_tests_properties(equivalence_palette_replay PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 60)
+endif()
 
 add_executable(test_palette test_palette.c ../src/core/palette.c)
 target_link_libraries(test_palette PRIVATE unity)

@@ -4,6 +4,16 @@
 #include <string.h>
 #include "core/palette.h"
 
+#if defined(_M_IX86) || defined(__i386__)
+#define PROBE_ARCH "x86"
+#elif defined(_M_ARM64) || defined(__aarch64__)
+#define PROBE_ARCH "arm64"
+#elif defined(_M_X64) || defined(__x86_64__)
+#define PROBE_ARCH "x86_64"
+#else
+#define PROBE_ARCH "unknown"
+#endif
+
 int main(int argc, char **argv)
 {
     FILE *palette_file, *queries, *out;
@@ -11,6 +21,13 @@ int main(int argc, char **argv)
     RGBA_PALETTE palette;
     long query_size;
     int i, first = 1, failed = 0;
+    if (argc == 2 && strcmp(argv[1], "--build-info") == 0)
+    {
+        return printf("{\"compiler\":\"%s %s\",\"configuration\":\"%s\","
+                      "\"platform\":\"%s-%s\",\"source_digest\":\"%s\"}\n",
+                      PROBE_COMPILER_ID, PROBE_COMPILER_VERSION, PROBE_CONFIG,
+                      PROBE_SYSTEM, PROBE_ARCH, PROBE_SOURCE_DIGEST) < 0 ? 1 : 0;
+    }
     if (argc != 7 || strcmp(argv[1], "--palette") ||
         strcmp(argv[3], "--queries") || strcmp(argv[5], "--out"))
     {

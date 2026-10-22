@@ -7,10 +7,34 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The Windows Release build and all 29 CTest suites pass, but
-five of six core golden screenshots fail at the documented tolerance. Important
-map-integrity paths also lack automated coverage, and the screenshot runner
-has reproduced false-success conditions.
+**Hold release.** The isolated `release/113c-testing` branch now passes 31 Windows
+CTest suites, including recorded original-game palette replay. The runner's two
+reproduced false-success paths are fixed and covered by regression tests.
+Five of six existing core screenshots remain unexplained mismatches. Map/edit/
+save integrity, the remaining reference contracts, and native distribution
+qualification still require the approved work packages.
+
+## Implementation progress
+
+Package A adds 27 authored runner tests, strict process/image checks, complete
+selected-suite accounting, persistent diagnostic artifacts, and atomic explicit
+reference updates. All three platform CI jobs install its dependencies and
+require its CTest registration. Linux/macOS jobs have been configured, not
+executed in this local session.
+
+Package B's first live pilot compares the real production palette lookup with
+original 1.13c D2CMP over 284 distinct authored inputs: all agree. A constant
+result fails 281 cases; swapped query channels fail 235. A second fresh original
+capture also agrees. Portable replay records the compiled source/compiler and
+executable identity and needs no game install. These are finite nearest-colour
+results; they do not validate PL2 decoding or full screenshots.
+
+The corpus builder hashes explicit original binaries/archives and effective
+resources through the corrected MPQ reader. The initial scan catalogued 2,276
+DS1 files; final manifest verification is in progress. Enumeration limitations
+and unresolved dependencies remain visible rather than being treated as a pass.
+See the [behavior ledger](testing/behavior-ledger.md) and
+[pilot evidence](../test/equivalence/palette-pilot.md).
 
 ## Verification performed
 
@@ -54,20 +78,20 @@ tolerance.
 
 ## Findings
 
-### High: screenshot checks can report success without successful rendering
+### Resolved in package A: screenshot checks reported false success
 
-`scripts/run_golden_tests.py` returns zero whenever `failed == 0`, even if every
+At the audit baseline, `scripts/run_golden_tests.py` returned zero whenever `failed == 0`, even if every
 selected map was skipped. An isolated invocation with a missing fixture printed
 `0 passed, 0 failed, 1 skipped` and returned zero.
 
-`render_headless()` ignores the renderer's process status and accepts any
+At that baseline, `render_headless()` ignored the renderer's process status and accepted any
 nonempty output file. With a mocked renderer returning exit 1 and an existing
-nonempty output file, it returned `True`. The current comment deliberately
-tolerates teardown failures; that makes this unsuitable as a strict release gate.
+nonempty output file, it returned `True`. That implementation deliberately
+tolerated teardown failures and was unsuitable as a strict release gate.
 
-Add regression tests for missing references and INIs, empty map selection,
-nonzero renderer exits, timeouts, and absent/invalid output. Define strict
-release behavior explicitly and preserve diagnostic output on failure.
+Package A added regression tests for missing references and INIs, empty map selection,
+nonzero renderer exits, timeouts, and absent/invalid output. It defines strict
+release behavior explicitly and preserves diagnostic output on failure.
 
 ### High: map loading and saving lack integrity tests
 
