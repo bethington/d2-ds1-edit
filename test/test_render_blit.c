@@ -289,6 +289,56 @@ void test_null_inputs_write_nothing(void)
    rle_free(&r);
 }
 
+/* Per-pixel darkness, the game's Gouraud tile path: the row is interpolated
+   bilinearly between the four corner rows over the sprite's box. */
+static uint8_t s_dark[33][256];
+
+static void fill_dark_markers(void)
+{
+   int r;
+   for (r = 0; r < 33; r++)
+      memset(s_dark[r], 100 + r, 256);
+}
+
+void test_gouraud_interpolates_the_row_between_the_corners(void)
+{
+   static const uint8_t solid[9] = { 5, 5, 5, 5, 5, 5, 5, 0, 5 };
+   DS1_RLE r = make_sprite(solid, 3, 3);
+
+   fill_dark_markers();
+   canvas_blit_rle_gouraud(&s_cv, &r, 2, 1, s_dark, 1, 9, 17, 9);
+   TEST_ASSERT_EQUAL_HEX8(101, px(2, 1));          /* top-left corner row      */
+   TEST_ASSERT_EQUAL_HEX8(109, px(4, 1));          /* top-right                */
+   TEST_ASSERT_EQUAL_HEX8(117, px(4, 3));          /* bottom-right             */
+   TEST_ASSERT_EQUAL_HEX8(109, px(2, 3));          /* bottom-left              */
+   TEST_ASSERT_EQUAL_HEX8(105, px(3, 1));          /* (1*2 + 9*2) / 4          */
+   TEST_ASSERT_EQUAL_HEX8(109, px(3, 2));          /* (1 + 9 + 17 + 9) / 4     */
+   TEST_ASSERT_EQUAL_HEX8(BG, px(3, 3));           /* transparent stays        */
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, tg(3, 2));
+   rle_free(&r);
+}
+
+void test_gouraud_clips_and_clamps_rows(void)
+{
+   static uint8_t solid[W * H];
+   DS1_RLE r;
+
+   memset(solid, 7, sizeof(solid));
+   r = make_sprite(solid, 3, 3);
+   fill_dark_markers();
+   /* corner rows outside 1..32 are clamped: 0 -> 1, 99 -> 32 */
+   canvas_blit_rle_gouraud(&s_cv, &r, -1, -1, s_dark, 0, 99, 99, 0);
+   TEST_ASSERT_EQUAL_HEX8(100 + 17, px(0, 0));     /* sprite (1,1): (1+32+32+1)/4 rounded */
+   TEST_ASSERT_EQUAL_HEX8(100 + 32, px(1, 1));     /* sprite (2,2): bottom-right */
+   canvas_blit_rle_gouraud(&s_cv, &r, W - 1, H - 1, s_dark, 1, 1, 1, 1);
+   TEST_ASSERT_EQUAL_HEX8(101, px(W - 1, H - 1));
+   canvas_blit_rle_gouraud(&s_cv, &r, -100000, 3, s_dark, 1, 1, 1, 1);
+   canvas_blit_rle_gouraud(&s_cv, &r, 3, 2000000000, s_dark, 1, 1, 1, 1);
+   canvas_blit_rle_gouraud(&s_cv, &r, 0, 0, NULL, 1, 1, 1, 1);
+   assert_borders_intact();
+   rle_free(&r);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -304,5 +354,7 @@ int main(void)
    RUN_TEST(test_shade_blit_maps_the_destination_under_opaque_pixels_only);
    RUN_TEST(test_clip_rect_is_respected);
    RUN_TEST(test_null_inputs_write_nothing);
+   RUN_TEST(test_gouraud_interpolates_the_row_between_the_corners);
+   RUN_TEST(test_gouraud_clips_and_clamps_rows);
    return UNITY_END();
 }

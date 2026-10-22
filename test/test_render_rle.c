@@ -279,6 +279,34 @@ void test_zoom_scales_origin_with_floor_division(void)
    free(z.pixels);
 }
 
+/* Masked opaque: every pixel the mask marks is a copy pixel, index 0
+   included; everything else is skipped. For floor tiles, whose iso blocks the
+   game writes opaque but whose box corners lie outside every block. */
+void test_rle_masked_copies_marked_pixels_including_zero(void)
+{
+   uint8_t row[8]  = { 3, 0, 0, 6, 0, 7, 0, 4 };
+   uint8_t mask[8] = { 0, 1, 1, 1, 0, 1, 1, 0 };
+   uint8_t expect[10] = { 1, 3, 0, 0, 6, 1, 2, 7, 0 };
+   DS1EDIT_INDEX_FRAME f = frame_view(row, 8, 1, 8), m = frame_view(mask, 8, 1, 8);
+   DS1_RLE r;
+
+   TEST_ASSERT_EQUAL_INT(1, rle_encode_masked(&f, &m, &r));
+   TEST_ASSERT_EQUAL_size_t(9, r.data_len);
+   TEST_ASSERT_EQUAL_HEX8_ARRAY(expect, r.data, 9);
+   TEST_ASSERT_EQUAL_INT32(5, r.opaque_count);
+   rle_free(&r);
+}
+
+void test_rle_masked_rejects_a_mask_of_another_size(void)
+{
+   uint8_t row[8] = { 0 }, mask[8] = { 1 };
+   DS1EDIT_INDEX_FRAME f = frame_view(row, 8, 1, 8), m = frame_view(mask, 4, 2, 4);
+   DS1_RLE r;
+
+   TEST_ASSERT_EQUAL_INT(0, rle_encode_masked(&f, &m, &r));
+   TEST_ASSERT_EQUAL_INT(0, rle_encode_masked(&f, NULL, &r));
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -297,5 +325,7 @@ int main(void)
    RUN_TEST(test_zoom_out_levels_match_reference_decimation);
    RUN_TEST(test_zoom_that_decimates_to_nothing_is_refused);
    RUN_TEST(test_zoom_scales_origin_with_floor_division);
+   RUN_TEST(test_rle_masked_copies_marked_pixels_including_zero);
+   RUN_TEST(test_rle_masked_rejects_a_mask_of_another_size);
    return UNITY_END();
 }

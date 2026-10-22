@@ -48,6 +48,13 @@ int  rle_encode(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out);
    opaque_count is then w * h. */
 int  rle_encode_opaque(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out);
 
+/* Opaque inside a mask: every pixel whose mask byte is non-zero is a copy
+   pixel, index 0 included; every other pixel is skipped. The mask is a frame of
+   the same width and height. For floor tiles, whose isometric blocks the game
+   writes opaque (D2Gfx 0x6fa893e0) but whose box corners lie outside every
+   block. 0 for a missing or mismatched mask. */
+int  rle_encode_masked(const DS1EDIT_INDEX_FRAME *f, const DS1EDIT_INDEX_FRAME *mask, DS1_RLE *out);
+
 void rle_free(DS1_RLE *r);
 
 /* Expand into dst (w x h at dst_stride); index 0 where the sprite is
@@ -74,6 +81,17 @@ const DS1_RLE *spritecache_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1
    isometric floor blocks. A separate entry from spritecache_get's for the same
    key and zoom. */
 const DS1_RLE *spritecache_get_opaque(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom);
+
+/* spritecache_get_opaque's entry, built with rle_encode_masked: only the
+   pixels the mask marks are drawn. The mask's zoom copy is decimated by the
+   same rule as the pixels. Shares the opaque slot of (key, zoom): whichever
+   of the two builds it first, both return that copy. NULL for a NULL mask. */
+const DS1_RLE *spritecache_get_opaque_masked(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1,
+                                             const DS1EDIT_INDEX_FRAME *mask_1x1, int zoom);
+
+/* The opaque copy of (key, zoom) when it is already cached, else NULL; builds
+   nothing. Lets a caller skip preparing a mask on a cache hit. */
+const DS1_RLE *spritecache_find_opaque(const void *key, int zoom);
 
 /* A w x h box filled with `index` (the magenta placeholder for a sprite that
    failed to decode). Built once per (w, h, index). NULL for index 0. */

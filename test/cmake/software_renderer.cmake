@@ -79,3 +79,10 @@ ds1edit_sw_add_test(render_select test_render_select)
 ds1edit_visual_test(test_render_view_geom ALLEGRO SOURCES test_render_view_geom.c
     ${_sw}/view_geom.c ${_vsup} ${_vglobals})
 ds1edit_sw_add_test(render_view_geom test_render_view_geom)
+
+# --- Tasks 9-10: the map compositor ------------------------------------------
+set(_map_sw_sources ${_sw}/map_sw.c ${_sw}/view_geom.c ${_sw}/canvas.c
+    ${_sw}/spritecache.c ${_sw}/sw_tables.c ${_core}/palette.c ${_core}/dt1_decode.c
+    ${_vsup} ${_vglobals})
+ds1edit_visual_test(test_render_map_sw ALLEGRO SOURCES test_render_map_sw.c ${_map_sw_sources})
+ds1edit_sw_add_test(render_map_sw test_render_map_sw)

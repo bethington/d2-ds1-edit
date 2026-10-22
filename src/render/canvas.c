@@ -497,3 +497,74 @@ void canvas_blit_rle_cmap_lit(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int
    t.t2 = dark;
    blit_rle(cv, spr, x, y, flip, run_cmap_lit, &t, tag);
 }
+
+static int clamp_row(int r)
+{
+   return (r < 1) ? 1 : (r > 32) ? 32 : r;
+}
+
+void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
+                             const uint8_t (*dark)[256], int tl, int tr, int br, int bl)
+{
+   int32_t sy;
+   int64_t wd, ht, area;
+
+   if ((cv == NULL) || (cv->pixels == NULL) || (spr == NULL) || (dark == NULL) ||
+       (spr->row == NULL) || (spr->data == NULL) || (spr->w <= 0) || (spr->h <= 0))
+      return;
+   tl = clamp_row(tl);
+   tr = clamp_row(tr);
+   br = clamp_row(br);
+   bl = clamp_row(bl);
+   wd   = (spr->w > 1) ? spr->w - 1 : 1;
+   ht   = (spr->h > 1) ? spr->h - 1 : 1;
+   area = wd * ht;
+
+   for (sy = 0; sy < spr->h; sy++)
+   {
+      int64_t        dy = (int64_t) y + sy;
+      int64_t        left, right, sx = 0;
+      const uint8_t *p, *end;
+      uint8_t       *drow, *trow;
+
+      if (dy < cv->clip.y0)
+         continue;
+      if (dy >= cv->clip.y1)
+         break;
+      /* the row's end values, scaled by ht: the pixel loop divides once */
+      left  = (int64_t) tl * (ht - sy) + (int64_t) bl * sy;
+      right = (int64_t) tr * (ht - sy) + (int64_t) br * sy;
+      drow = cv->pixels + (size_t) dy * (size_t) cv->stride;
+      trow = (cv->tags != NULL) ? cv->tags + (size_t) dy * (size_t) cv->stride : NULL;
+      p    = spr->data + spr->row[sy];
+      end  = spr->data + spr->row[sy + 1];
+
+      while (p + 2 <= end)
+      {
+         int64_t n, d0, lo, hi, k;
+
+         sx += p[0];
+         n = p[1];
+         p += 2;
+         if (n > end - p)
+            n = end - p;
+         d0 = (int64_t) x + sx;
+         lo = cv->clip.x0 - d0;
+         hi = cv->clip.x1 - d0;
+         if (lo < 0)
+            lo = 0;
+         if (hi > n)
+            hi = n;
+         for (k = lo; k < hi; k++)
+         {
+            int64_t i   = sx + k;
+            int     row = (int) ((left * (wd - i) + right * i + area / 2) / area);
+            drow[d0 + k] = dark[clamp_row(row)][p[k]];
+         }
+         if ((trow != NULL) && (hi > lo))
+            memset(trow + d0 + lo, CANVAS_TAG_TABLE, (size_t) (hi - lo));
+         p += n;
+         sx += n;
+      }
+   }
+}

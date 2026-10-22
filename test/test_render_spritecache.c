@@ -157,6 +157,36 @@ void test_opaque_is_a_separate_entry_without_skip_runs(void)
    TEST_ASSERT_EQUAL_UINT32(2, st.hits);
 }
 
+/* The masked opaque copy shares the opaque slot: find_opaque sees it, and a
+   later spritecache_get_opaque returns the same copy. Zoom copies decimate the
+   mask with the pixels. */
+void test_masked_opaque_fills_the_opaque_slot(void)
+{
+   uint8_t z[4 * 2]    = { 0, 5, 0, 7, 9, 0, 0, 1 };
+   uint8_t mask[4 * 2] = { 1, 1, 0, 0, 1, 1, 0, 0 };
+   uint8_t back[4 * 2];
+   uint8_t expect[4 * 2] = { 0, 5, 0, 0, 9, 0, 0, 0 };
+   DS1EDIT_INDEX_FRAME f, m;
+   const DS1_RLE *o, *h;
+
+   memset(&f, 0, sizeof(f));
+   f.width = 4; f.height = 2; f.stride = 4; f.pixels = z; f.pixels_len = sizeof(z);
+   m = f;
+   m.pixels = mask;
+   TEST_ASSERT_NULL(spritecache_find_opaque(z, SC_ZOOM_11));
+   o = spritecache_get_opaque_masked(z, &f, &m, SC_ZOOM_11);
+   TEST_ASSERT_NOT_NULL(o);
+   TEST_ASSERT_EQUAL_PTR(o, spritecache_find_opaque(z, SC_ZOOM_11));
+   TEST_ASSERT_EQUAL_PTR(o, spritecache_get_opaque(z, &f, SC_ZOOM_11));
+   TEST_ASSERT_EQUAL_INT32(4, o->opaque_count);
+   TEST_ASSERT_EQUAL_INT(1, rle_decode(o, back, 4));
+   TEST_ASSERT_EQUAL_HEX8_ARRAY(expect, back, 8);
+   h = spritecache_get_opaque_masked(z, &f, &m, SC_ZOOM_12);   /* 2x1: (0,0) (2,0) */
+   TEST_ASSERT_NOT_NULL(h);
+   TEST_ASSERT_EQUAL_INT32(1, h->opaque_count);
+   TEST_ASSERT_NULL(spritecache_find_opaque(NULL, SC_ZOOM_11));
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -169,5 +199,6 @@ int main(void)
    RUN_TEST(test_placeholder_is_a_filled_box_and_reused);
    RUN_TEST(test_failures_are_logged_once_per_key);
    RUN_TEST(test_opaque_is_a_separate_entry_without_skip_runs);
+   RUN_TEST(test_masked_opaque_fills_the_opaque_slot);
    return UNITY_END();
 }

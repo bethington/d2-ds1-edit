@@ -106,7 +106,10 @@ int sc_zoom_frame(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME 
    return 1;
 }
 
-static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaque)
+/* opaque: index 0 is a copy pixel. mask (with opaque): only pixels whose mask
+   byte is non-zero are copy pixels, index 0 included; the rest are skipped. */
+static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, const DS1EDIT_INDEX_FRAME *mask,
+                           DS1_RLE *out, int opaque)
 {
    size_t   cap;
    uint8_t *p, *data;
@@ -116,6 +119,9 @@ static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaqu
       return 0;
    memset(out, 0, sizeof(*out));
    if (!frame_ok(f))
+      return 0;
+   if ((mask != NULL) && (!frame_ok(mask) || (mask->width != f->width) ||
+                          (mask->height != f->height)))
       return 0;
 
    /* Worst case per row: alternating pixels cost 3 bytes per 2 pixels, a long
@@ -135,6 +141,7 @@ static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaqu
    for (y = 0; y < f->height; y++)
    {
       const uint8_t *src = f->pixels + (size_t) y * f->stride;
+      const uint8_t *msk = (mask != NULL) ? mask->pixels + (size_t) y * mask->stride : NULL;
 
       out->row[y] = (uint32_t) (p - data);
       x = 0;
@@ -142,7 +149,7 @@ static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaqu
       {
          int32_t skip = 0, run = 0, start, first = 1;
 
-         while (!opaque && (x < f->width) && (src[x] == 0))
+         while ((x < f->width) && (msk != NULL ? (msk[x] == 0) : (!opaque && (src[x] == 0))))
          {
             x++;
             skip++;
@@ -150,7 +157,7 @@ static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaqu
          if (x >= f->width)
             break;                          /* trailing transparency: implicit */
          start = x;
-         while ((x < f->width) && (opaque || (src[x] != 0)))
+         while ((x < f->width) && (msk != NULL ? (msk[x] != 0) : (opaque || (src[x] != 0))))
          {
             x++;
             run++;
@@ -190,12 +197,23 @@ static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out, int opaqu
 
 int rle_encode(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out)
 {
-   return rle_encode_impl(f, out, 0);
+   return rle_encode_impl(f, NULL, out, 0);
 }
 
 int rle_encode_opaque(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out)
 {
-   return rle_encode_impl(f, out, 1);
+   return rle_encode_impl(f, NULL, out, 1);
+}
+
+int rle_encode_masked(const DS1EDIT_INDEX_FRAME *f, const DS1EDIT_INDEX_FRAME *mask, DS1_RLE *out)
+{
+   if (mask == NULL)
+   {
+      if (out != NULL)
+         memset(out, 0, sizeof(*out));
+      return 0;
+   }
+   return rle_encode_impl(f, mask, out, 1);
 }
 
 void rle_free(DS1_RLE *r)
@@ -321,11 +339,20 @@ static size_t rle_bytes(const DS1_RLE *r)
 /* The opaque copy of a sprite is its own entry: the zoom field carries a flag. */
 #define SC_OPAQUE_FLAG 0x100
 
-static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom, int opaque)
+static int sc_encode(const DS1EDIT_INDEX_FRAME *f, const DS1EDIT_INDEX_FRAME *mask,
+                     DS1_RLE *r, int opaque)
+{
+   if (mask != NULL)
+      return rle_encode_masked(f, mask, r);
+   return opaque ? rle_encode_opaque(f, r) : rle_encode(f, r);
+}
+
+static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1,
+                             const DS1EDIT_INDEX_FRAME *mask_1x1, int zoom, int opaque)
 {
    SC_ENTRY            *e;
    DS1_RLE             *r;
-   DS1EDIT_INDEX_FRAME  zf;
+   DS1EDIT_INDEX_FRAME  zf, zm;
    int                  ok, mul, div, tag;
    size_t               j;
 
@@ -343,13 +370,24 @@ static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1
    if (r == NULL)
       return NULL;
    if (zoom == SC_ZOOM_11)
-      ok = opaque ? rle_encode_opaque(src_1x1, r) : rle_encode(src_1x1, r);
+      ok = sc_encode(src_1x1, mask_1x1, r, opaque);
    else
    {
       ok = sc_zoom_frame(src_1x1, zoom, &zf);
-      if (ok)
+      if (ok && (mask_1x1 != NULL))
       {
-         ok = opaque ? rle_encode_opaque(&zf, r) : rle_encode(&zf, r);
+         /* the mask decimates by the same rule, so it stays on its pixels */
+         ok = sc_zoom_frame(mask_1x1, zoom, &zm);
+         if (ok)
+         {
+            ok = sc_encode(&zf, &zm, r, opaque);
+            free(zm.pixels);
+         }
+         free(zf.pixels);
+      }
+      else if (ok)
+      {
+         ok = sc_encode(&zf, NULL, r, opaque);
          free(zf.pixels);
       }
    }
@@ -379,12 +417,33 @@ static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1
 
 const DS1_RLE *spritecache_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom)
 {
-   return sc_get(key, src_1x1, zoom, 0);
+   return sc_get(key, src_1x1, NULL, zoom, 0);
 }
 
 const DS1_RLE *spritecache_get_opaque(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom)
 {
-   return sc_get(key, src_1x1, zoom, 1);
+   return sc_get(key, src_1x1, NULL, zoom, 1);
+}
+
+const DS1_RLE *spritecache_get_opaque_masked(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1,
+                                             const DS1EDIT_INDEX_FRAME *mask_1x1, int zoom)
+{
+   if (mask_1x1 == NULL)
+      return NULL;
+   return sc_get(key, src_1x1, mask_1x1, zoom, 1);
+}
+
+const DS1_RLE *spritecache_find_opaque(const void *key, int zoom)
+{
+   SC_ENTRY *e;
+
+   if ((key == NULL) || (zoom < 0) || (zoom >= SC_ZOOM_MAX))
+      return NULL;
+   e = sc_find(key, zoom | SC_OPAQUE_FLAG);
+   if (e == NULL)
+      return NULL;
+   s_stats.hits++;
+   return e->rle;
 }
 
 const DS1_RLE *spritecache_placeholder(int32_t w, int32_t h, uint8_t index)

@@ -87,6 +87,16 @@ void canvas_blit_rle_shade(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_
 void canvas_blit_rle_cmap_lit(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
                               const uint8_t *cmap, const uint8_t *dark, uint8_t tag);
 
+/* Per-pixel darkness, the game's Gouraud tile path (D2Gfx 0x6fa8abf0): the
+   darkness row of sprite pixel (i, j) is interpolated bilinearly between the
+   four corner rows over the sprite's box,
+      row = (tl*(W-i)*(H-j) + tr*i*(H-j) + br*i*j + bl*(W-i)*j + W*H/2) / (W*H),
+   W = w - 1 and H = h - 1 (1 for a one-pixel side), and the pixel becomes
+   dark[row][src]. dark holds rows 0..32; corner rows are clamped to 1..32, the
+   game's levels. Tiles are never mirrored, so there is no flip. Tags TABLE. */
+void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
+                             const uint8_t (*dark)[256], int tl, int tr, int br, int bl);
+
 /* Write the indices (and tags) to `path` in the DS1IDX1 format read by
    scripts/equivalence/renderer_parity.py. 1 on success. */
 int  canvas_write_dump(const DS1_CANVAS *cv, const char *path);
