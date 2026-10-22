@@ -355,6 +355,86 @@ void test_trans_colormap_symmetry(void)
     TEST_ASSERT_EQUAL_UINT8(cmap.data[2][3], cmap.data[3][2]);
 }
 
+/* Authored byte-order policy checks. These do not establish how the original
+ * game interprets a PL2; that still needs separately captured game evidence. */
+void test_authored_channel_padding_gamma_and_transparency_for_all_entries(void)
+{
+    uint8_t bytes[1024], gamma[256]; RGBA_PALETTE palette;
+    int i;
+    for (i = 0; i < 256; ++i)
+    {
+        bytes[4*i] = (uint8_t)i;
+        bytes[4*i+1] = (uint8_t)(73*i+19);
+        bytes[4*i+2] = (uint8_t)(151*i+7);
+        bytes[4*i+3] = 0xed;
+        gamma[i] = (uint8_t)(255-i);
+    }
+    palette_d2_to_rgba(bytes, sizeof bytes, gamma, &palette);
+    for (i = 0; i < 256; ++i)
+    {
+        TEST_ASSERT_EQUAL_UINT8(gamma[bytes[4*i]], palette.colors[i].r);
+        TEST_ASSERT_EQUAL_UINT8(gamma[bytes[4*i+1]], palette.colors[i].g);
+        TEST_ASSERT_EQUAL_UINT8(gamma[bytes[4*i+2]], palette.colors[i].b);
+        TEST_ASSERT_EQUAL_UINT8(i ? 255 : 0, palette.colors[i].a);
+    }
+}
+void test_one_byte_short_palette_uses_bounded_grayscale_fallback(void)
+{
+    uint8_t bytes[1023]; RGBA_PALETTE palette; int i;
+    memset(bytes, 0xed, sizeof bytes);
+    palette_d2_to_rgba(bytes, sizeof bytes, NULL, &palette);
+    for (i = 0; i < 256; ++i)
+    {
+        TEST_ASSERT_EQUAL_UINT8(i, palette.colors[i].r);
+        TEST_ASSERT_EQUAL_UINT8(i, palette.colors[i].g);
+        TEST_ASSERT_EQUAL_UINT8(i, palette.colors[i].b);
+        TEST_ASSERT_EQUAL_UINT8(i ? 255 : 0, palette.colors[i].a);
+    }
+}
+void test_closest_excludes_zero_and_keeps_first_duplicate_and_tie(void)
+{
+    RGBA_PALETTE palette;
+    memset(&palette, 255, sizeof palette);
+    palette.colors[0].r = 9; palette.colors[0].g = 73; palette.colors[0].b = 211;
+    palette.colors[1] = palette.colors[2] = palette.colors[0];
+    TEST_ASSERT_EQUAL_UINT8(1, palette_find_closest(&palette, 9, 73, 211));
+    palette.colors[1].r = 8; palette.colors[2].r = 10;
+    TEST_ASSERT_EQUAL_UINT8(1, palette_find_closest(&palette, 9, 73, 211));
+}
+void test_all_five_act_selection_paths_and_invalid_defaults(void)
+{
+    int act;
+    for (act = 1; act <= 5; ++act)
+    {
+        TEST_ASSERT_EQUAL(act, palette_resolve_act(act, 6-act));
+        TEST_ASSERT_EQUAL(act-1, palette_resolve_index(act, 6-act));
+        TEST_ASSERT_EQUAL(act, palette_resolve_act(0, act));
+        TEST_ASSERT_EQUAL(act-1, palette_resolve_index(99, act));
+    }
+    TEST_ASSERT_EQUAL(1, palette_resolve_act(-1, 6));
+    TEST_ASSERT_EQUAL(0, palette_resolve_index(6, -1));
+}
+void test_every_consumed_shadow_group_and_short_table_boundary(void)
+{
+    uint8_t bytes[1024 + 32*256]; INDEX_COLORMAP map;
+    int group, index, colour;
+    memset(bytes, 0, sizeof bytes);
+    for (group = 0; group < 32; ++group)
+        for (index = 0; index < 256; ++index)
+            bytes[1024 + group*256 + index] = (uint8_t)(9*group + 7*index);
+    palette_build_shadow_colormap(bytes, sizeof bytes, &map);
+    for (colour = 0; colour < 256; ++colour)
+        for (index = 0; index < 256; ++index)
+            TEST_ASSERT_EQUAL_UINT8((9*(colour/8)+7*index)&255, map.data[colour][index]);
+    palette_build_shadow_colormap(bytes, 1024+256+17, &map);
+    for (colour = 0; colour < 256; ++colour)
+        for (index = 0; index < 256; ++index)
+        {
+            int offset = (colour/8)*256+index;
+            TEST_ASSERT_EQUAL_UINT8(offset < 273 ? bytes[1024+offset] : 0, map.data[colour][index]);
+        }
+}
+
 /* ---- main ---- */
 
 int main(void)
@@ -381,6 +461,11 @@ int main(void)
     RUN_TEST(test_shadow_colormap_null_palette);
     RUN_TEST(test_select_colormap_shadow_entry);
     RUN_TEST(test_trans_colormap_symmetry);
+    RUN_TEST(test_authored_channel_padding_gamma_and_transparency_for_all_entries);
+    RUN_TEST(test_one_byte_short_palette_uses_bounded_grayscale_fallback);
+    RUN_TEST(test_closest_excludes_zero_and_keeps_first_duplicate_and_tie);
+    RUN_TEST(test_all_five_act_selection_paths_and_invalid_defaults);
+    RUN_TEST(test_every_consumed_shadow_group_and_short_table_boundary);
 
     return UNITY_END();
 }

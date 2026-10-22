@@ -408,6 +408,17 @@ target_include_directories(test_resource_resolution PRIVATE ${CMAKE_SOURCE_DIR}/
 target_link_libraries(test_resource_resolution PRIVATE unity ds1edit_allegro)
 add_test(NAME resource_resolution COMMAND test_resource_resolution)
 
+add_executable(test_tile_properties test_tile_properties.c)
+target_link_libraries(test_tile_properties PRIVATE unity editor_test_state)
+add_test(NAME tile_properties COMMAND test_tile_properties)
+add_executable(test_animdata_lookup test_animdata_lookup.c
+    ../src/core/animdata.c ../src/core/animdata_math.c)
+target_include_directories(test_animdata_lookup PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_animdata_lookup PRIVATE unity ds1edit_allegro)
+target_compile_definitions(test_animdata_lookup PRIVATE
+    ANIMDATA_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/animdata-authored.bin")
+add_test(NAME animdata_lookup COMMAND test_animdata_lookup)
+
 add_executable(test_resource_probe test_resource_probe.c
     ../src/core/resource_resolution.c ../src/core/d2install.c ../src/platform.c
     ../src/mpq/MpqView.c ../src/mpq/Dcl_tbl.c ../src/mpq/Explode.c ../src/mpq/Wav_unp.c)
@@ -465,7 +476,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
 
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
-            test_editor_undo test_object_path_edits)
+            test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

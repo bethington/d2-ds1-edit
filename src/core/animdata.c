@@ -122,7 +122,9 @@ int animdata_get_cof_info_quiet(const char * name, long * fpd, long * speed)
    ANIM_DATA_RECORD_S * rec_ptr;
    UBYTE              hash;
    int                i;
-   char               rec_name[80];
+   char               rec_name[80], query[9];
+   const char       * extension;
+   size_t             query_length;
 
    if (name == NULL || fpd == NULL || speed == NULL)
    {
@@ -131,7 +133,14 @@ int animdata_get_cof_info_quiet(const char * name, long * fpd, long * speed)
       return -1;
    }
 
-   hash = animdata_hash_value((char *) name);
+   *fpd = *speed = 0;
+   extension = strchr(name, '.');
+   query_length = extension ? (size_t)(extension - name) : strlen(name);
+   if (query_length == 0 || query_length > 8 ||
+       (extension && stricmp(extension, ".cof") != 0)) return -1;
+   memcpy(query, name, query_length);
+   query[query_length] = 0;
+   hash = animdata_hash_value(query);
    if (glb_ds1edit.anim_data.block_pointer[hash])
    {
       rec_ptr = glb_ds1edit.anim_data.block_pointer[hash];
@@ -139,7 +148,7 @@ int animdata_get_cof_info_quiet(const char * name, long * fpd, long * speed)
       {
          memset(rec_name, 0, sizeof(rec_name));
          strncpy(rec_name, rec_ptr[i].cof_name, 8);
-         if (stricmp(rec_name, name) == 0)
+         if (stricmp(rec_name, query) == 0)
          {
             *fpd   = rec_ptr[i].frames_per_dir;
             *speed = rec_ptr[i].speed;

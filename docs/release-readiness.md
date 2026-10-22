@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 39 of 40
+**Hold release.** The isolated `release/113c-testing` worktree passes 41 of 42
 Windows CTest suites, including recorded original-game palette replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
@@ -20,8 +20,8 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 158 Python tests and 39/40 CTest suites; source-line coverage remains
-unmeasured. Sixteen save-recovery/protection tests and twelve real editing/undo
+run passed 163 Python tests and 41/42 CTest suites; source-line coverage remains
+unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
 On 2026-10-22 the maintainer approved blocking affected legacy writes until
@@ -52,6 +52,16 @@ now reports 40 byte/owner matches, no mismatches and one unavailable case: the
 absent patch listfile. `MonStats2.txt` was found by name and included in a
 separate expanded baseline with 29,689 known resources. All earlier resources'
 identities remain unchanged. Patch enumeration and `debris.dt1` remain unresolved.
+
+D1 authored value checks now cover all 64×256 tile keys with independent
+flag-bit variations (933,888 associations across wall/floor/shadow), all 25
+legacy orientation inputs through the real reader, four actual AnimData
+load/lookup cases and five additional palette cases. A regression exposed the
+documented `.cof` suffix failing AnimData lookup; the bounded query fix passes.
+Shared-comparator controls detect a seven-bit tile mask, identity orientation
+table, wrong AnimData record stride and case-sensitive hash. These are authored
+checks; original PL2 channel interpretation and original AnimData/decoder
+observations remain unavailable. D1 is not fully qualified.
 
 ## Implementation progress
 
@@ -267,7 +277,7 @@ qualification profile. The [implementation roadmap and six package plans](superp
 are being executed in the isolated worktree. A/B and C1/C2/C3 are recorded complete
 under the approved legacy-save guard. C4 has a complete reader sweep but remains
 blocked on original-loader evidence. C5 authored checks pass and its resource
-profile is executed; complete enumeration remains unqualified. Authored D1
-visual-value tests are next.
+profile is executed; complete enumeration remains unqualified. D1 authored
+visual-value checks pass; remaining original observations and D2–F are pending.
 The remaining packages and native platform evidence
 are still required. No release was published.

@@ -161,6 +161,7 @@ On Linux/macOS, use the matching `linux`/`macos` build and test presets.
 - `editor_undo`, `object_path_edits` - Real editing/undo and saved object/path preservation
 - `ds1_objects` - Real object-capacity growth and maps with more than 100 objects
 - `resource_resolution`, `d2install`, `project` - Archive/overlay order, actual TXT fallback, installation and safe project paths
+- `tile_properties`, `animdata_lookup` - All finite tile keys, legacy orientations, and actual authored AnimData loading/lookup
 
 The authored cases need no game installation. Version 2/3 maps can be opened,
 but saving and autosaving them is blocked until their tag-layer conversion is
