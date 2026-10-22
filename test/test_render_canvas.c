@@ -156,12 +156,65 @@ void test_clip_rect_limits_every_primitive(void)
    canvas_set_clip(&s_cv, 4, 4, 8, 8);
    canvas_fill(&s_cv, 1);
    TEST_ASSERT_EQUAL_INT(16, count_index(1));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(4, 4));
    canvas_rectfill(&s_cv, 0, 0, W - 1, H - 1, 3);
    TEST_ASSERT_EQUAL_INT(16, count_index(3));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(7, 7));
    canvas_line(&s_cv, 0, 0, W - 1, H - 1, 6);
    TEST_ASSERT_EQUAL_INT(3, count_index(6));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_LINE, tg(6, 4));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(0, 0));
    canvas_reset_clip(&s_cv);
    TEST_ASSERT_EQUAL_INT32(W, s_cv.clip.x1);
+}
+
+void test_sub_clip_limits_hline_vline_putpixel_and_rect(void)
+{
+   canvas_set_clip(&s_cv, 4, 4, 8, 8);
+
+   /* hline: spans all four edges' worth of overshoot in x; rows outside skipped */
+   canvas_hline(&s_cv, -5, W + 5, 5, 7);
+   TEST_ASSERT_EQUAL_INT(4, count_index(7));
+   TEST_ASSERT_EQUAL_HEX8(7, px(4, 5));
+   TEST_ASSERT_EQUAL_HEX8(7, px(7, 5));
+   TEST_ASSERT_EQUAL_HEX8(0, px(3, 5));
+   TEST_ASSERT_EQUAL_HEX8(0, px(8, 5));
+   canvas_hline(&s_cv, -5, W + 5, 3, 7);
+   canvas_hline(&s_cv, -5, W + 5, 8, 7);
+   TEST_ASSERT_EQUAL_INT(4, count_index(7));
+
+   /* vline: same, in y */
+   canvas_vline(&s_cv, 6, -10, H + 10, 4);
+   TEST_ASSERT_EQUAL_INT(4, count_index(4));
+   TEST_ASSERT_EQUAL_HEX8(4, px(6, 4));
+   TEST_ASSERT_EQUAL_HEX8(4, px(6, 7));
+   TEST_ASSERT_EQUAL_HEX8(0, px(6, 3));
+   TEST_ASSERT_EQUAL_HEX8(0, px(6, 8));
+   canvas_vline(&s_cv, 3, -10, H + 10, 4);
+   canvas_vline(&s_cv, 8, -10, H + 10, 4);
+   TEST_ASSERT_EQUAL_INT(4, count_index(4));
+
+   /* putpixel: just outside each edge is dropped, the clip corners are kept */
+   canvas_putpixel(&s_cv, 3, 5, 9);
+   canvas_putpixel(&s_cv, 8, 5, 9);
+   canvas_putpixel(&s_cv, 5, 3, 9);
+   canvas_putpixel(&s_cv, 5, 8, 9);
+   TEST_ASSERT_EQUAL_INT(0, count_index(9));
+   canvas_putpixel(&s_cv, 4, 4, 9);
+   canvas_putpixel(&s_cv, 7, 7, 9);
+   TEST_ASSERT_EQUAL_INT(2, count_index(9));
+
+   /* rect partly outside: top and left edges are clipped away, bottom (y=6,
+      x 4..6) and right (x=6, y 4..6) remain and share the corner (6,6) */
+   canvas_rect(&s_cv, 2, 2, 6, 6, 8);
+   TEST_ASSERT_EQUAL_INT(5, count_index(8));
+   TEST_ASSERT_EQUAL_HEX8(8, px(4, 6));
+   TEST_ASSERT_EQUAL_HEX8(8, px(6, 6));
+   TEST_ASSERT_EQUAL_HEX8(8, px(6, 4));
+   TEST_ASSERT_EQUAL_HEX8(0, px(3, 6));
+   TEST_ASSERT_EQUAL_HEX8(0, px(6, 3));
+
+   assert_borders_intact();
 }
 
 void test_set_clip_is_clamped_to_the_buffer(void)
@@ -230,6 +283,7 @@ int main(void)
    RUN_TEST(test_rect_outline_is_inclusive);
    RUN_TEST(test_rectfill_clips_all_four_edges);
    RUN_TEST(test_clip_rect_limits_every_primitive);
+   RUN_TEST(test_sub_clip_limits_hline_vline_putpixel_and_rect);
    RUN_TEST(test_set_clip_is_clamped_to_the_buffer);
    RUN_TEST(test_create_rejects_bad_sizes);
    RUN_TEST(test_dump_round_trips_header_indices_and_tags);
