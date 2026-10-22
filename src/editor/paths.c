@@ -421,7 +421,10 @@ void editpath_draw(int ds1_idx, int mx, int my, int mb, long tx, long ty)
                      mb = 0;
 
                      // add this sub-tile to the path list of the object
-                     if (pobj->path_num < WINDS1EDIT_PATH_MAX)
+                     if (pobj && pobj->path_num >= 0 && pobj->path_num < WINDS1EDIT_PATH_MAX &&
+                         tx >= 0 && ty >= 0 &&
+                         tx < (long)glb_ds1[ds1_idx].width * 5 &&
+                         ty < (long)glb_ds1[ds1_idx].height * 5)
                      {
                         i = pobj->path_num;
                         pobj->path[i].x      = tx;

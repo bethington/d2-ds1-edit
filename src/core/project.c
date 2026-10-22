@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <ctype.h>
+#include <sys/stat.h>
 
 #include "structs.h"
 #include "core/project.h"
@@ -39,8 +40,20 @@ static int ensure_dir(const char *path)
 #else
    int rc = mkdir(path, 0755);
 #endif
-   // _mkdir / mkdir both set errno on failure; EEXIST is a success case.
-   return (rc == 0 || errno == EEXIST) ? 1 : 0;
+   if (rc == 0) return 1;
+   if (errno != EEXIST) return 0;
+   /* EEXIST can also mean a regular file, which cannot be a parent. */
+#ifdef WIN32
+   {
+      struct _stat info;
+      return _stat(path, &info) == 0 && (info.st_mode & _S_IFMT) == _S_IFDIR;
+   }
+#else
+   {
+      struct stat info;
+      return stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+   }
+#endif
 }
 
 static void make_extra_key(int idx, char *out, int out_cap)
@@ -246,11 +259,10 @@ int project_ensure_parent_dirs(const char *path)
          {
             if (!ensure_dir(buf))
             {
-               // Log but keep trying deeper levels; some intermediates may
-               // already exist with different ACLs on the parent.
                fprintf(stderr,
                   "project_ensure_parent_dirs: mkdir %s failed (errno=%d)\n",
                   buf, errno);
+               return 0;
             }
          }
          buf[i] = save;

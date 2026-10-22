@@ -4,6 +4,8 @@
 #include <string.h>
 #include <stdint.h>
 #include <limits.h>
+#include <errno.h>
+#include "core/ds1_save_io.h"
 #include "structs.h"
 #include "core/dt1.h"
 #include "core/project.h"
@@ -1455,123 +1457,41 @@ int ds1_read(const char * ds1name, int ds1_idx, int new_width, int new_height)
 // ==========================================================================
 // as expected, save the ds1
 //    if is_tmp_file == TRUE, will save a file "*.tmp", else "*-nnn.ds1"
-void ds1_save(int ds1_idx, int is_tmp_file)
+int ds1_write_stream(int ds1_idx, FILE *out, const DS1_SAVE_IO *io,
+                     char *error, size_t error_cap)
 {
-   CELL_W_S * w_ptr;
-   CELL_S_S * s_ptr;
-   CELL_F_S * f_ptr;
-   CELL_T_S * t_ptr;
-   int      i=0, x, y, t, cur_o=0, p, used, flen;
-   FILE     * out;
-   long     n, npc = 0, file_count,
-            save_wall_num, save_floor_num;
-   char     tmp[512], tmp_name[256], * cptr;
-   int      ax, ay, cx, cy, is_data;
-
-
-   // if no ds1 here, don't process it
-   if (strlen(glb_ds1[ds1_idx].name) == 0)
-      return;
-
-   // Phase 6 copy-on-save: on a real save (not the rolling .TMP autosave),
-   // if a project is open and the DS1 was loaded from outside it, redirect
-   // the write into the project's Global\Tiles\<suffix> tree. After the
-   // first redirected save, glb_ds1[idx].name lives inside the project, so
-   // subsequent saves are in-place and the backup-rename path works.
-   // TMP saves stay next to the origin so auto-saves don't silently move a
-   // file into the project before the user has explicitly committed to it.
-   if (!is_tmp_file)
-   {
-      char redir[256];
-      if (project_redirect_ds1_save_path(glb_ds1[ds1_idx].name,
-                                         redir, sizeof(redir)))
-      {
-         fprintf(stdout, "copy-on-save: %s -> %s\n",
-                 glb_ds1[ds1_idx].name, redir);
-         fprintf(stderr, "copy-on-save: %s -> %s\n",
-                 glb_ds1[ds1_idx].name, redir);
-         project_ensure_parent_dirs(redir);
-         strncpy(glb_ds1[ds1_idx].name, redir,
-                 sizeof(glb_ds1[ds1_idx].name) - 1);
-         glb_ds1[ds1_idx].name[sizeof(glb_ds1[ds1_idx].name) - 1] = 0;
-      }
-   }
-
-   // file must have an extension
-   strcpy(tmp, glb_ds1[ds1_idx].name);
-   if (strlen(tmp) < 4)
-   {
-      sprintf(tmp, "ds1save(), glb_ds1[%i].ds1_name < 4 chars : \"%s\" (is_tmp_file = %i)",
-         ds1_idx, glb_ds1[ds1_idx].name, is_tmp_file);
-      ds1edit_error(tmp);
-   }
-
-   // set the .TMP or .DS1 extension
-   tmp[strlen(tmp)-4] = 0;
-   if (is_tmp_file)
-   {
-      // save a ds1 with the extension .tmp
-      sprintf(tmp_name, "%s.tmp", tmp);
-      if (a5_file_exists(tmp_name))
-         remove(tmp_name);
-   }
-   else
-   {
-      // save a ds1 with the extension .ds1
-      // 1st, rename the current .ds1 to an incremental name (for backup)
-
-      if (a5_file_exists(glb_ds1[ds1_idx].name))
-      {
-         // find the 1st free slot
-         sprintf(tmp_name, "%s-%03i.ds1", tmp, i);
-         while (a5_file_exists(tmp_name))
-         {
-            i++;
-            sprintf(tmp_name, "%s-%03i.ds1", tmp, i);
-         }
-
-         // rename the original ds1 to that incremental name
-         if (rename(glb_ds1[ds1_idx].name, tmp_name))
-         {
-            sprintf(tmp, "ds1save(), couldn't rename %s to %s",
-               glb_ds1[ds1_idx].name, tmp_name);
-            ds1edit_error(tmp);
-         }
-      }
-      // else: fresh path (e.g. copy-on-save redirected us into the
-      // project for the first time) -- no existing file to back up,
-      // skip the rename step entirely.
-
-      // then, we can save the ds1
-      strcpy(tmp_name, glb_ds1[ds1_idx].name);
-   }
-
-   // save the ds1, either with a .tmp or a .ds1 extension
-   out = fopen(tmp_name, "wb");
-   if (out == NULL)
-   {
-      sprintf(tmp, "ds1save(), can't write %s", tmp_name);
-      ds1edit_error(tmp);
-   }
-
+   CELL_W_S *w_ptr;
+   CELL_S_S *s_ptr;
+   CELL_F_S *f_ptr;
+   CELL_T_S *t_ptr;
+   int i=0, x, y, t, cur_o=0, p, used, flen;
+   int32_t n, npc=0, file_count, save_wall_num, save_floor_num;
+   char tmp[512], *cptr;
+   int ax, ay, cx, cy, is_data;
+#define DS1_WRITE(data, size, count, stream) do { \
+   if (io->write((data), (size), (count), (stream)) != (size_t)(count)) goto write_failed; \
+} while (0)
+#define DS1_BYTE(value, stream) do { \
+   if (io->write_byte((value), (stream)) == EOF) goto write_failed; \
+} while (0)
    // version
    n = 18;
-   fwrite(& n, 4, 1, out);
+   DS1_WRITE(& n, 4, 1, out);
 
    // width
    n = glb_ds1[ds1_idx].width - 1;
-   fwrite(& n, 4, 1, out);
+   DS1_WRITE(& n, 4, 1, out);
 
    // height
    n = glb_ds1[ds1_idx].height - 1;
-   fwrite(& n, 4, 1, out);
+   DS1_WRITE(& n, 4, 1, out);
 
    // act
    n = glb_ds1[ds1_idx].act - 1;
-   fwrite(& n, 4, 1, out);
+   DS1_WRITE(& n, 4, 1, out);
 
    // tag type
-   fwrite(& glb_ds1[ds1_idx].tag_type, 4, 1, out);
+   DS1_WRITE(& glb_ds1[ds1_idx].tag_type, 4, 1, out);
 
    // filenames
 
@@ -1611,7 +1531,7 @@ void ds1_save(int ds1_idx, int is_tmp_file)
    }
    if (glb_config.workspace_enable)
       file_count += WRKSPC_MAX;
-   fwrite(& file_count, 4, 1, out);
+   DS1_WRITE(& file_count, 4, 1, out);
 
    // write filenames (not workspace datas)
    cptr = glb_ds1[ds1_idx].file_buff;
@@ -1642,7 +1562,7 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          }
       }
       if (is_data == FALSE)
-         fwrite(cptr, flen, 1, out);
+         DS1_WRITE(cptr, flen, 1, out);
 
       // next filename
       cptr += flen;
@@ -1667,17 +1587,17 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          {
             case WRKSPC_TILE_X :
                sprintf(tmp, "%s=%i", glb_wrkspc_datas[i].id, cx);
-               fwrite(tmp, strlen(tmp) + 1, 1, out);
+               DS1_WRITE(tmp, strlen(tmp) + 1, 1, out);
                break;
 
             case WRKSPC_TILE_Y :
                sprintf(tmp, "%s=%i", glb_wrkspc_datas[i].id, cy);
-               fwrite(tmp, strlen(tmp) + 1, 1, out);
+               DS1_WRITE(tmp, strlen(tmp) + 1, 1, out);
                break;
 
             case WRKSPC_ZOOM :
                sprintf(tmp, "%s=%i", glb_wrkspc_datas[i].id, glb_ds1[ds1_idx].cur_zoom);
-               fwrite(tmp, strlen(tmp) + 1, 1, out);
+               DS1_WRITE(tmp, strlen(tmp) + 1, 1, out);
                break;
 
             case WRKSPC_VERSION :
@@ -1686,17 +1606,17 @@ void ds1_save(int ds1_idx, int is_tmp_file)
                   glb_ds1edit.version_build,
                   glb_ds1edit.version_dll
                );
-               fwrite(tmp, strlen(tmp) + 1, 1, out);
+               DS1_WRITE(tmp, strlen(tmp) + 1, 1, out);
                break;
 
             case WRKSPC_SAVE_COUNT :
-               glb_ds1[ds1_idx].save_count++;
+
                /* save_count is UDWORD; "%lu" reads an 8-byte vararg, so the
                   value written into the workspace file had four bytes of
                   whatever followed it in the frame. Promote deliberately. */
                sprintf(tmp, "%s=%lu", glb_wrkspc_datas[i].id,
-                       (unsigned long) glb_ds1[ds1_idx].save_count);
-               fwrite(tmp, strlen(tmp) + 1, 1, out);
+                       (unsigned long) (glb_ds1[ds1_idx].save_count + 1));
+               DS1_WRITE(tmp, strlen(tmp) + 1, 1, out);
                break;
          }
       }
@@ -1765,10 +1685,10 @@ void ds1_save(int ds1_idx, int is_tmp_file)
 
 
    // wall num
-   fwrite(& save_wall_num,  4, 1, out);
+   DS1_WRITE(& save_wall_num,  4, 1, out);
 
    // floor num
-   fwrite(& save_floor_num, 4, 1, out);
+   DS1_WRITE(& save_floor_num, 4, 1, out);
 
    // walls
    for (i=0; i < save_wall_num; i++)
@@ -1780,10 +1700,10 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          {
             t = (y * glb_ds1[ds1_idx].wall_line) + (x * glb_ds1[ds1_idx].wall_num);
             w_ptr = glb_ds1[ds1_idx].wall_buff + t + i;
-            fputc(w_ptr->prop1, out);
-            fputc(w_ptr->prop2, out);
-            fputc(w_ptr->prop3, out);
-            fputc(w_ptr->prop4, out);
+            DS1_BYTE(w_ptr->prop1, out);
+            DS1_BYTE(w_ptr->prop2, out);
+            DS1_BYTE(w_ptr->prop3, out);
+            DS1_BYTE(w_ptr->prop4, out);
          }
       }
 
@@ -1794,10 +1714,10 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          {
             t = (y * glb_ds1[ds1_idx].wall_line) + (x * glb_ds1[ds1_idx].wall_num);
             w_ptr = glb_ds1[ds1_idx].wall_buff + t + i;
-            fputc(w_ptr->orientation, out);
-            fputc(0, out);
-            fputc(0, out);
-            fputc(0, out);
+            DS1_BYTE(w_ptr->orientation, out);
+            DS1_BYTE(0, out);
+            DS1_BYTE(0, out);
+            DS1_BYTE(0, out);
          }
       }
    }
@@ -1812,10 +1732,10 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          {
             t = (y * glb_ds1[ds1_idx].floor_line) + (x * glb_ds1[ds1_idx].floor_num);
             f_ptr = glb_ds1[ds1_idx].floor_buff + t + i;
-            fputc(f_ptr->prop1, out);
-            fputc(f_ptr->prop2, out);
-            fputc(f_ptr->prop3, out);
-            fputc(f_ptr->prop4, out);
+            DS1_BYTE(f_ptr->prop1, out);
+            DS1_BYTE(f_ptr->prop2, out);
+            DS1_BYTE(f_ptr->prop3, out);
+            DS1_BYTE(f_ptr->prop4, out);
          }
       }
    }
@@ -1830,10 +1750,10 @@ void ds1_save(int ds1_idx, int is_tmp_file)
          {
             t = (y * glb_ds1[ds1_idx].shadow_line) + (x * glb_ds1[ds1_idx].shadow_num);
             s_ptr = glb_ds1[ds1_idx].shadow_buff + t + i;
-            fputc(s_ptr->prop1, out);
-            fputc(s_ptr->prop2, out);
-            fputc(s_ptr->prop3, out);
-            fputc(s_ptr->prop4, out);
+            DS1_BYTE(s_ptr->prop1, out);
+            DS1_BYTE(s_ptr->prop2, out);
+            DS1_BYTE(s_ptr->prop3, out);
+            DS1_BYTE(s_ptr->prop4, out);
          }
       }
    }
@@ -1850,21 +1770,21 @@ void ds1_save(int ds1_idx, int is_tmp_file)
             {
                t = (y * glb_ds1[ds1_idx].tag_line) + (x * glb_ds1[ds1_idx].tag_num);
                t_ptr = glb_ds1[ds1_idx].tag_buff + t + i;
-               fwrite( & t_ptr->num, 4, 1, out);
+               DS1_WRITE( & t_ptr->num, 4, 1, out);
             }
          }
       }
    }
 
    // objects
-   fwrite(&glb_ds1[ds1_idx].obj_num, 4, 1, out);
+   DS1_WRITE(&glb_ds1[ds1_idx].obj_num, 4, 1, out);
    for (i=0; i < glb_ds1[ds1_idx].obj_num; i++)
    {
-      fwrite(&glb_ds1[ds1_idx].obj[i].type,      4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[i].id,        4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[i].x,         4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[i].y,         4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[i].ds1_flags, 4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[i].type,      4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[i].id,        4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[i].x,         4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[i].y,         4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[i].ds1_flags, 4, 1, out);
       if (glb_ds1[ds1_idx].obj[i].path_num)
          npc++;
    }
@@ -1874,40 +1794,46 @@ void ds1_save(int ds1_idx, int is_tmp_file)
    {
       // put a 0 dword
       n = 0;
-      fwrite(&n, 4, 1, out);
+      DS1_WRITE(&n, 4, 1, out);
 
       // # of groups
-      fwrite(&glb_ds1[ds1_idx].group_num, 4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].group_num, 4, 1, out);
 
       // groups
       for (i=0; i < glb_ds1[ds1_idx].group_num; i++)
       {
-         fwrite(&glb_ds1[ds1_idx].group[i].tile_x, 4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].group[i].tile_y, 4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].group[i].width,  4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].group[i].height, 4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].group[i].unk,    4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].group[i].tile_x, 4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].group[i].tile_y, 4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].group[i].width,  4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].group[i].height, 4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].group[i].unk,    4, 1, out);
       }
    }
 
    // npc paths
-   fwrite(&npc, 4, 1, out);
+   DS1_WRITE(&npc, 4, 1, out);
    for (i=0; i < npc; i++)
    {
       while ( ! glb_ds1[ds1_idx].obj[cur_o].path_num)
          cur_o++;
-      fwrite(&glb_ds1[ds1_idx].obj[cur_o].path_num, 4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[cur_o].x,        4, 1, out);
-      fwrite(&glb_ds1[ds1_idx].obj[cur_o].y,        4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].path_num, 4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].x,        4, 1, out);
+      DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].y,        4, 1, out);
       for (p=0; p < glb_ds1[ds1_idx].obj[cur_o].path_num; p++)
       {
-         fwrite(&glb_ds1[ds1_idx].obj[cur_o].path[p].x,      4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].obj[cur_o].path[p].y,      4, 1, out);
-         fwrite(&glb_ds1[ds1_idx].obj[cur_o].path[p].action, 4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].path[p].x,      4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].path[p].y,      4, 1, out);
+         DS1_WRITE(&glb_ds1[ds1_idx].obj[cur_o].path[p].action, 4, 1, out);
       }
       cur_o++;
    }
 
    // end
-   fclose(out);
+   return 1;
+write_failed:
+   if (error && error_cap) snprintf(error, error_cap, "Cannot serialize complete map (errno=%d)", errno);
+   return 0;
 }
+
+#undef DS1_WRITE
+#undef DS1_BYTE

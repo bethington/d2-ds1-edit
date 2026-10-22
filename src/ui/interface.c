@@ -2,10 +2,12 @@
  * See NOTICE at the repository root for attribution and license status. */
 
 #include "structs.h"
+#include <allegro5/allegro_native_dialog.h>
 #include "render/preview.h"
 #include "editor/objects.h"
 #include "misc.h"
 #include "core/ds1.h"
+#include "core/ds1_save_io.h"
 #include "ui/dialogs.h"
 #include "editor/tiles.h"
 #include "editor/undo.h"
@@ -25,6 +27,27 @@
 #include "core/export_common.h"
 #include "core/palette.h"
 #include "ui/input.h"
+
+/* Return whether the requested action may proceed. A failed save keeps the
+ * editor open; an explicit Quit may discard a legacy map with no autosave. */
+static int interface_save_map(int index, int temporary, int quitting_without_save)
+{
+   char error[1024];
+   if (ds1_save_checked(index, temporary, error, sizeof error)) return 1;
+   if (temporary && quitting_without_save && !strcmp(error, ds1_save_legacy_tags_error))
+   {
+      fprintf(stderr, "Closing without an autosave: %s\n", error);
+      al_show_native_message_box(a5_display, "No autosave created",
+         "The editor will close without saving this legacy map.", error,
+         NULL, ALLEGRO_MESSAGEBOX_WARN);
+      return 1;
+   }
+   fprintf(stderr, "Save failed: %s\n", error);
+   al_show_native_message_box(a5_display, "Map save failed",
+      "Your map was not saved. The editor will remain open.", error,
+      NULL, ALLEGRO_MESSAGEBOX_ERROR);
+   return 0;
+}
 
 typedef struct
 {
@@ -1244,18 +1267,20 @@ void interfac_user_handler(int start_ds1_idx)
       if (key_hit(KEY_S) && (key_pressed(KEY_LCONTROL) || key_pressed(KEY_RCONTROL)))
       {
          // CTRL + S : save the ds1, in the current state, incremental save
-         ds1_save(ds1_idx, FALSE);
-         ret = msg_save_main();
-         switch (ret)
+         if (interface_save_map(ds1_idx, FALSE, FALSE))
          {
-         case -1:
-            // error
-            done = TRUE;
-            break;
+            ret = msg_save_main();
+            switch (ret)
+            {
+            case -1:
+               // error
+               done = TRUE;
+               break;
 
-         case 0:
-            // ok
-            break;
+            case 0:
+               // ok
+               break;
+            }
          }
       }
       if (key_hit(KEY_S) && (key_pressed(KEY_LSHIFT) || key_pressed(KEY_RSHIFT)) && glb_ds1edit.mode == MOD_T)
@@ -1873,24 +1898,25 @@ void interfac_user_handler(int start_ds1_idx)
          {
          case -1:
             // error
-            ds1_save(ds1_idx, TRUE); // save a .TMP map
-            done = TRUE;
+            done = interface_save_map(ds1_idx, TRUE, FALSE); // save a .TMP map
             break;
 
          case 0:
             // save ALL & quit
+            done = TRUE;
             for (i = 0; i < DS1_MAX; i++)
             {
-               if (strlen(glb_ds1[ds1_idx].name))
-                  ds1_save(i, FALSE);
+               if (glb_ds1[i].name[0] && !interface_save_map(i, FALSE, FALSE))
+               {
+                  done = FALSE;
+                  break;
+               }
             }
-            done = TRUE;
             break;
 
          case 1:
             // quit
-            ds1_save(ds1_idx, TRUE); // save a .TMP map
-            done = TRUE;
+            done = interface_save_map(ds1_idx, TRUE, TRUE); // explicit unsaved Quit
             break;
 
          case 2:

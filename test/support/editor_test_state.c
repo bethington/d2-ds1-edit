@@ -29,13 +29,16 @@
 DS1_S *glb_ds1;
 CONFIG_S glb_config;
 GLB_DS1EDIT_S glb_ds1edit;
-WRKSPC_DATAS_S glb_wrkspc_datas[WRKSPC_MAX];
+WRKSPC_DATAS_S glb_wrkspc_datas[WRKSPC_MAX] = {
+    {"DS1EDIT_WRKSPC_TILE_X"}, {"DS1EDIT_WRKSPC_TILE_Y"}, {"DS1EDIT_WRKSPC_ZOOM"},
+    {"DS1EDIT_VERSION"}, {"DS1EDIT_SAVE_COUNT"}};
 char glb_tiles_path[30] = "Data\\Global\\Tiles\\";
 char glb_ds1edit_tmp_dir[80];
 char glb_ds1edit_data_dir[80];
 jmp_buf editor_test_error_jmp;
 int editor_test_expect_error;
 int editor_test_grow_calls;
+int editor_test_workspace_coords;
 char editor_test_last_error[512];
 static int owned_maps;
 static unsigned serial;
@@ -90,13 +93,34 @@ int dt1_del(int index) { (void)index; return 0; }
 void change_zoom(int index, ZOOM_E zoom) { (void)index; (void)zoom; }
 void coord_to_tile(int index, int ax, int ay, int *x, int *y)
 {
-    (void)index; (void)ax; (void)ay; (void)x; (void)y;
+    (void)index; (void)ax; (void)ay;
+    /* Save metadata tests supply a fixed preview origin. This hook does not
+     * validate actual projection; parsing/serialization/state changes are real. */
+    if (editor_test_workspace_coords) { *x = 0; *y = 0; return; }
     ds1edit_error("preview coordinate conversion is outside the authored map harness");
 }
 #ifndef EDITOR_TEST_REAL_OBJECTS
 void editobj_make_obj_desc(int index, int object) { (void)index; (void)object; }
 void editobj_make_obj_label(int index) { (void)index; }
 void editobj_set_drawing_order(int index) { (void)index; }
+#endif
+
+#ifdef EDITOR_TEST_REAL_OBJECTS
+/* These unrelated asset/modal paths are unavailable, never successful stubs.
+ * Path buttons draw into a real Allegro memory bitmap in the object tests. */
+int misc_get_txt_column_num(RQ_ENUM index, char *column)
+{
+    (void)index; (void)column;
+    ds1edit_error("TXT-driven object description window is outside this harness");
+    return -1;
+}
+void anim_update_gfx(int progress)
+{
+    (void)progress;
+    ds1edit_error("asset animation reload is outside this harness");
+}
+void ds1edit_recreate_render_targets(void)
+{ ds1edit_error("native display resize is outside this memory-bitmap harness"); }
 #endif
 
 void editor_test_state_destroy(void)
@@ -137,6 +161,7 @@ void editor_test_state_init(int map_count, int width, int height)
     glb_config.default_zoom = -1;
     glb_config.screen.width = 640; glb_config.screen.height = 480;
     editor_test_grow_calls = 0;
+    editor_test_workspace_coords = 0;
     editor_test_last_error[0] = 0;
     project_close();
     for (attempt = 0; attempt < 100; ++attempt)

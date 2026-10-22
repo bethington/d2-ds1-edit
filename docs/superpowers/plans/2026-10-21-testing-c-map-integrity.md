@@ -44,6 +44,13 @@
 
 ## Task 2: Checked, recoverable saving with I/O-failure tests
 
+Maintainer-approved refinement (2026-10-22): block version 2/3 writes before
+any filesystem/state mutation until a tag-preserving conversion is verified.
+Record safe rejections separately; the full preservation qualification remains
+partial and nonzero. Local implementation checks use exact suite names to
+avoid confusing this required incomplete qualification with a regression in
+the checked writer. Linux/macOS execution remains required in package F.
+
 **Files:** Create `src/core/ds1_save_io.c/.h`, `test/test_ds1_save.c`; modify `src/core/ds1.c/.h`, `src/ui/interface.c` and any actual save callers found by `rg 'ds1_save\(' src`, and `test/CMakeLists.txt`.
 
 **Interfaces:** Add `int ds1_save_checked(int ds1_idx, int is_tmp_file, char *error, size_t error_cap)`; preserve existing `void ds1_save(int,int)` as a compatibility/reporting wrapper until callers migrate. Internal `DS1_SAVE_IO` wraps open/write/close/rename/remove operations, with production defaults and a test-only supplied-ops entry `ds1_save_with_io(int,int,const DS1_SAVE_IO*,char*,size_t)`.
@@ -55,12 +62,12 @@
 `fputc` tile-byte paths, must use the checked operations. Test close failures
 must still close their owned file handles before reporting failure.
 
-- [ ] Write failures-first tests for short write, failed close, denied open, failed destination publish, failed backup rename, and project-parent creation failure. Assert an existing destination's bytes are recoverable, failure is reported, no success/dirty/save-count/name transition occurs, and a later valid save still works. Also test fresh save, second save with numbered backup, existing backup slot, `.tmp`, paths with spaces, and copy-on-save leaving original bytes unchanged.
-- [ ] Run the save suite red. Inspect actual save state mutations and every I/O result before deciding a fix; record existing naming/autosave behavior in tests rather than inventing new policy.
-- [ ] Factor checked serialization and publish through a sibling staging file, validate every write and close, then perform the existing backup/publish policy with rollback on failure. Commit map name/counters/dirty transitions only after successful publish. Do not delete backups or user data during cleanup; remove only owned staging files.
-- [ ] Update actual UI/CLI callers so failed saves cannot be presented as success. The legacy wrapper must not hide the checked result from callers that update state.
-- [ ] Run save tests plus project/preferences and DS1 fixture suites. Read a successful output with an independent fixture parser and real `ds1_read`; compare all preserved fields, not just file existence/length.
-- [ ] Commit the checked-save change and tests together after review.
+- [x] Write failures-first tests for short write, failed close, denied open, failed destination publish, failed backup rename, and project-parent creation failure. Assert an existing destination's bytes are recoverable, failure is reported, no success/dirty/save-count/name transition occurs, and a later valid save still works. Also test fresh save, second save with numbered backup, existing backup slot, `.tmp`, paths with spaces, and copy-on-save leaving original bytes unchanged.
+- [x] Run the save suite red. Inspect actual save state mutations and every I/O result before deciding a fix; record existing naming/autosave behavior in tests rather than inventing new policy.
+- [x] Factor checked serialization and publish through a sibling staging file, validate every write and close, then perform the existing backup/publish policy with rollback on failure. Commit map name/counters/dirty transitions only after successful publish. Do not delete backups or user data during cleanup; remove only owned staging files.
+- [x] Update actual UI/CLI callers so failed saves cannot be presented as success. The legacy wrapper must not hide the checked result from callers that update state.
+- [x] Run save tests plus project/preferences and DS1 fixture suites. Read a successful output with an independent fixture parser and real `ds1_read`; compare all preserved fields, not just file existence/length.
+- [x] Commit the checked-save change and tests together after review.
 
 ## Task 3: Real tile/object/path editing and undo
 
@@ -68,11 +75,11 @@ must still close their owned file handles before reporting failure.
 
 **Interfaces:** Use existing `edittile_*`, `undo_new_tile_buffer`, `undo_close_tile_buffer`, `undo_apply_tile_buffer`, `editobj_prepare_undo`, `editobj_del_obj`, `editobj_copy_obj`, and `editobj_undo`. For path edits driven through `editpath_draw`, drive existing input-edge state in tests; extract a narrowly named pure data operation only if otherwise untestable, retaining the production caller.
 
-- [ ] Add a real delete/undo test on 3×2 maps with distinct floor/wall/shadow data; assert properties, flags, block indices, selection, and neighboring cells before/after. Add two successive edits/two undos, no-op boundaries, hidden layers, segment edges, and independent map slots. Do not use `test_editor_selection.c`'s undo stubs in this target.
-- [ ] Add object create/copy/delete/move and path insert/move/delete tests with attached path data, selection flags, bounded positions, object identity, and object undo. Drive actual data-mutating functions; capture pre-edit snapshots and assert unaffected fields/maps remain equal.
-- [ ] Run tests red, implement only defects demonstrated by those operations, then run green. If runtime GUI/global initialization is needed, use memory-mode test fixtures; document remaining native-only input scenarios for F rather than silently skipping them.
-- [ ] Save and reload each mutated fixture with task 2's checked writer; assert restored/modified state matches the expected canonical snapshot.
-- [ ] Run `ctest --preset default -R 'editor_selection|editor_undo|object_path_edits|ds1_save' --output-on-failure` and portable CI, review, and commit.
+- [x] Add a real delete/undo test on 3×2 maps with distinct floor/wall/shadow data; assert properties, flags, block indices, selection, and neighboring cells before/after. Add two successive edits/two undos, no-op boundaries, hidden layers, segment edges, and independent map slots. Do not use `test_editor_selection.c`'s undo stubs in this target.
+- [x] Add object create/copy/delete/move and path insert/move/delete tests with attached path data, selection flags, bounded positions, object identity, and object undo. Drive actual data-mutating functions; capture pre-edit snapshots and assert unaffected fields/maps remain equal.
+- [x] Run tests red, implement only defects demonstrated by those operations, then run green. If runtime GUI/global initialization is needed, use memory-mode test fixtures; document remaining native-only input scenarios for F rather than silently skipping them.
+- [x] Save and reload each mutated fixture with task 2's checked writer; assert restored/modified state matches the expected canonical snapshot.
+- [x] Run `ctest --preset default -R 'editor_selection|editor_undo|object_path_edits|ds1_save' --output-on-failure` and portable CI, review, and commit.
 
 ## Task 4: Original-game loader validation and catalogued-map sweep
 

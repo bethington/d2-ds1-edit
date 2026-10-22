@@ -771,6 +771,7 @@ void editobj_del_obj(int ds1_idx)
    OBJ_S * ptr_s, * ptr_d;
    int   s=0, d=0, n=0, max = glb_ds1[ds1_idx].obj_num, done = FALSE;
 
+   if (max <= 0) return;
 
    while ( ! done)
    {

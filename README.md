@@ -135,18 +135,36 @@ cmake --preset macos && cmake --build --preset macos
 
 ## Testing
 
+Release qualification currently targets **vanilla Diablo II LoD 1.13c**.
+See the [release assessment](docs/release-readiness.md) and
+[behavior coverage ledger](docs/testing/behavior-ledger.md) for measured results
+and unresolved gates. A passing unit run alone does not qualify a release.
+
 ```bash
-ctest --preset default                          # Unit tests
+cmake --build --preset release                  # Windows: Release configuration
+ctest --preset default --output-on-failure      # Windows native + portable tests
 python -m pip install -r test/python/requirements.txt
 python -m unittest discover -s test/python -v   # Authored fixtures; no game needed
 python scripts/run_golden_tests.py --core       # Golden screenshot tests
 ```
+
+On Linux/macOS, use the matching `linux`/`macos` build and test presets.
 
 ### Unit Tests
 - `test_palette` - Palette color conversion and matching
 - `test_rgba_cache` - Tile cache create/rebuild/convert
 - `test_dt1_decode` - DT1 sub-tile pixel decoder
 - `golden_runner_unit` - Renderer failures, complete suite accounting, preserved diagnostics, atomic reference updates
+- `equivalence_palette_replay` - Production palette lookup against recorded original 1.13c results
+- `ds1_format`, `ds1_cases` - Real DS1 reader with authored version-boundary and malformed-input cases
+- `ds1_save`, `ds1_save_cases` - Save fault recovery and independent serialized-field checks
+- `editor_undo`, `object_path_edits` - Real editing/undo and saved object/path preservation
+
+The authored cases need no game installation. Version 2/3 maps can be opened,
+but saving and autosaving them is blocked until their tag-layer conversion is
+verified. Explicit Quit closes those maps without an autosave. The
+`ds1_save_cases` gate reports 17 preserved cases and two safe rejections; it
+still fails complete preservation qualification. Release remains on hold.
 
 ### Golden Screenshot Tests
 Renders maps in headless mode and compares against reference PNGs in `test/golden/`.

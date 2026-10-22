@@ -25,7 +25,7 @@ add_test(NAME editor_selection COMMAND test_editor_selection)
 # Real map parsing and canonical snapshot adapter; only rendering/asset hooks
 # are excluded by the small-map state fixture (see support/editor_test_state.c).
 add_library(editor_test_state STATIC support/editor_test_state.c
-    ../src/core/ds1.c ../src/core/project.c ../src/platform.c ../src/globals.c)
+    ../src/core/ds1.c ../src/core/ds1_save_io.c ../src/core/project.c ../src/platform.c ../src/globals.c)
 target_include_directories(editor_test_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(editor_test_state PUBLIC ds1edit_allegro)
 target_compile_definitions(editor_test_state PRIVATE DS1EDIT_VERSION_STR="${PROJECT_VERSION}")
@@ -33,6 +33,32 @@ add_executable(test_ds1_format test_ds1_format.c)
 target_link_libraries(test_ds1_format PRIVATE unity editor_test_state)
 target_compile_definitions(test_ds1_format PRIVATE DS1_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/ds1")
 add_test(NAME ds1_format COMMAND test_ds1_format)
+add_executable(test_ds1_save test_ds1_save.c)
+target_link_libraries(test_ds1_save PRIVATE unity editor_test_state)
+add_test(NAME ds1_save COMMAND test_ds1_save)
+add_executable(test_editor_undo test_editor_undo.c
+    ../src/editor/tiles.c ../src/editor/undo.c ../src/editor/selection_logic.c)
+target_link_libraries(test_editor_undo PRIVATE unity editor_test_state)
+add_test(NAME editor_undo COMMAND test_editor_undo)
+add_library(editor_object_test_state STATIC support/editor_test_state.c
+    ../src/core/ds1.c ../src/core/ds1_save_io.c ../src/core/project.c ../src/platform.c ../src/globals.c)
+target_include_directories(editor_object_test_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(editor_object_test_state PUBLIC ds1edit_allegro)
+target_compile_definitions(editor_object_test_state PRIVATE
+    EDITOR_TEST_REAL_OBJECTS DS1EDIT_VERSION_STR="${PROJECT_VERSION}")
+add_executable(test_object_path_edits test_object_path_edits.c
+    ../src/editor/objects.c ../src/editor/paths.c ../src/editor/selection_logic.c
+    ../src/ui/input.c ../src/core/palette.c)
+target_link_libraries(test_object_path_edits PRIVATE unity editor_object_test_state)
+if(NOT MSVC)
+    target_compile_options(test_object_path_edits PRIVATE -ffunction-sections -fdata-sections)
+    if(APPLE)
+        target_link_options(test_object_path_edits PRIVATE -Wl,-dead_strip)
+    else()
+        target_link_options(test_object_path_edits PRIVATE -Wl,--gc-sections)
+    endif()
+endif()
+add_test(NAME object_path_edits COMMAND test_object_path_edits)
 add_executable(test_ds1_reference_probe test_ds1_reference_probe.c)
 target_link_libraries(test_ds1_reference_probe PRIVATE editor_test_state)
 if(Python3_Interpreter_FOUND)
@@ -42,6 +68,13 @@ if(Python3_Interpreter_FOUND)
             --fixtures "${CMAKE_SOURCE_DIR}/test/fixtures/ds1"
             --out-dir "${CMAKE_BINARY_DIR}/ds1-case-results")
     set_tests_properties(ds1_cases PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 60)
+    add_test(NAME ds1_save_cases
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.ds1_save_cases
+            --probe "$<TARGET_FILE:test_ds1_reference_probe>"
+            --fixtures "${CMAKE_SOURCE_DIR}/test/fixtures/ds1"
+            --out-dir "${CMAKE_BINARY_DIR}/ds1-save-results")
+    set_tests_properties(ds1_save_cases PROPERTIES
         WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 60)
 endif()
 
@@ -364,11 +397,13 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
     add_custom_target(test_allegro_dlls
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${ALLEGRO5_BIN_DIR}"
-            "${CMAKE_CURRENT_BINARY_DIR}"
+            "$<TARGET_FILE_DIR:test_ds1_reference_probe>"
         COMMENT "Copying Allegro DLLs to the test output directory"
     )
 
-    foreach(_t test_rgba_cache test_asset_export_smoke test_project test_input_edges)
+    foreach(_t test_rgba_cache test_asset_export_smoke test_project test_input_edges
+            test_editor_selection test_ds1_format test_ds1_save test_ds1_reference_probe
+            test_editor_undo test_object_path_edits)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

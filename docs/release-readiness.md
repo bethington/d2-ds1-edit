@@ -7,8 +7,10 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` branch now passes 33 Windows
-CTest suites, including recorded original-game palette replay. The runner's two
+**Hold release.** The isolated `release/113c-testing` worktree passes 36 of 37
+Windows CTest suites, including recorded original-game palette replay. The
+failing suite records incomplete legacy save support: version 2/3 writes are
+now safely blocked to prevent demonstrated tag-layer loss. The runner's two
 reproduced false-success paths are fixed and covered by regression tests.
 Five of six existing core screenshots remain unexplained mismatches. Map/edit/
 save integrity, the remaining reference contracts, and native distribution
@@ -18,9 +20,18 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 97 Python tests and all 33 CTest suites; source-line coverage remains
-unmeasured. Save recovery, real undo, corpus parsing and game-loader validation
-are still required.
+run passed 116 Python tests and 36/37 CTest suites; source-line coverage remains
+unmeasured. Sixteen save-recovery/protection tests and twelve real editing/undo
+tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
+the other two are safe rejections, reported separately with `required_ready=false`.
+On 2026-10-22 the maintainer approved blocking affected legacy writes until
+conversion is verified. Manual saves, rolling TMP files and project redirection
+are rejected before I/O or editor-state changes. Explicit Quit remains available
+without an autosave; no save-success message appears for a rejection. Native GUI
+confirmation of that modal flow remains pending. C2/C3 implementation has local
+Windows verification; corpus parsing, original-game loader validation and remaining
+native platform qualification are still required. At the last loader-analysis
+attempt there was no running Ghidra instance and port 8089 refused connections.
 
 ## Implementation progress
 
@@ -114,24 +125,34 @@ Eight controlled malformed-prefix tests reproduced false acceptance before
 this fix. Optional groups/paths, legacy orientations, resize and path-capacity
 boundaries still need additional tests; no complete parser-safety claim is made.
 
-`ds1_save()` writes the destination after renaming the previous map into a
-backup, ignores `fwrite` results, and ignores `fclose` failure. Failed writes can
-therefore escape detection. The original backup helps recovery but does not
-establish that the saved destination is valid.
+The original writer ignored writes and close failures and changed a redirected
+map name before success. Controlled faults reproduced those failures. The new
+checked writer validates all writes and close on an exclusively created sibling
+stage, preserves numbered backups starting at 000, rolls back failed publication,
+and changes map name/save count only after success. Sixteen fault/policy tests
+pass, including a failed rollback reporting the recoverable backup path. Project
+directory creation now rejects regular-file parents and propagates failure.
 
-Add synthetic, redistributable fixtures exercising supported legacy versions,
-multiple tile layers, objects, paths, groups, save/reload preservation, backups,
-temporary saves, and project redirection. Add truncated/corrupt inputs and
-controlled write failures. Preserve known tolerated legacy optional tails
-(including incomplete group records) rather than rejecting all historical files.
+An independent Python file parser and real reader compare every canonical field
+of each saved authored fixture. Seventeen pass. After two RED protection tests,
+version 2/3 saves are blocked to prevent the demonstrated tag loss. Safe rejection
+requires the declared probe outcome, unchanged source bytes and no output file;
+ordinary errors or unexpected acceptance cannot count as expected rejection.
+The strict preservation gate remains incomplete and returns nonzero.
+The snapshot does not represent unused high orientation bytes or the reserved
+pre-group dword, so these tests cannot establish their preservation or meaning.
 
-### High: undo and object/path editing lack direct tests
+### Partly resolved: real undo and object/path editing now have direct tests
 
-The selection integration tests replace undo functions with stubs. No CTest
-target links `src/editor/undo.c`, `objects.c`, or `paths.c`. Selection assertions
-therefore do not prove that an edit can be undone or that saved objects and
-paths retain their values. Add tests that execute the actual edit/undo code on
-small in-memory maps and verify data restoration and multiple-map isolation.
+New targets link actual tiles, disk-backed undo, objects, paths, input and palette
+code. Five tile cases check complete property/selection/block-index restoration,
+two undo steps, no-op boundaries, hidden layers, row segments and separate maps.
+Seven object/path cases check create/copy/delete/move, attached paths, object undo,
+path replacement/append/stop/cancel/commit, capacity and map bounds, and real
+save/reload. Two RED tests reproduced empty deletion creating an object and
+negative path coordinates being accepted; narrow guards fix both. Memory bitmap
+drawing is real; asset/modal windows, native resizing and animation reload are
+explicitly unavailable hooks. Native GUI/input qualification remains required.
 
 ### Medium: CI does not validate extracted packages or display startup
 
@@ -163,8 +184,8 @@ This is a source-review finding; a native macOS build was not run here.
 
 ### Medium: test and build instructions are stale
 
-README lists a deleted placeholder test and only three substantive suites;
-there are currently 29 suites. BUILDING advertises CMake 3.20 while the project
+README now lists the new gates and links this assessment.
+BUILDING advertises CMake 3.20 while the project
 requires 3.21. Its dev-build example then runs a Release-only test preset.
 Some runtime-data guidance still describes the pre-MPQ workflow and `data/`.
 
@@ -172,7 +193,7 @@ Update these instructions after the test commands and release gates settle.
 
 ## Testing completeness
 
-The inventory contains 84 production C files, 30 `test_*.c` files (one is a
+The initial audit inventory contained 84 production C files, 30 `test_*.c` files (one was a
 stub helper), and 249 `RUN_TEST` registrations across 29 CTest suites. This is
 an inventory, **not a line or branch coverage percentage**. No instrumented
 coverage measurement has been performed.
@@ -181,10 +202,10 @@ coverage measurement has been performed.
 | --- | --- | --- |
 | Compose/export helpers | Many Unity suites, APNG structure checks | Real decoder/MPQ integration and exported pixel validation |
 | Palette/cache/DT1 pixels | Focused unit suites | Full DT1 loader and malformed file coverage |
-| Selection and input edges | Pure logic and selection integration | Actual undo, object/path edits, GUI event integration |
-| Project/preferences | File round-trip and path tests | Save-path integration through the real DS1 writer |
+| Selection and input edges | Real tile/object undo, path UI commands with memory bitmaps, selection integration | Native GUI events, asset/modal integration |
+| Project/preferences | File round-trip and paths; checked copy-on-save and parent failures | Full resource/path-capacity integration |
 | CLI | Five smoke cases | Data-independent validation of more verbs and quoted paths |
-| DS1 persistence | Real reader: 19 full snapshots, versions 2–18, eight invalid-prefix cases | Save round trips, optional-tail corruption, write failures, corpus/game comparisons |
+| DS1 persistence | Real reader: 19 canonical snapshots; 16 save-fault/protection tests; 17 preserved saves, two safe legacy rejections | Verified v2/v3 writing, optional-tail corruption, corpus/game comparisons |
 | Rendering | 42 stored PNG references; six core comparisons run locally | Five current core mismatches; determinism and CI integration |
 | Packaging | CPack jobs; local ZIP generated and inspected | Clean-machine runtime closure, extracted-package startup, native macOS artifact |
 
@@ -223,5 +244,7 @@ are in the [vanilla 1.13c testing design](superpowers/specs/2026-10-21-vanilla-1
 The complete design passed an independent builder review and was approved by
 the maintainer on 2026-10-21, including the three-platform scope and core release
 qualification profile. The [implementation roadmap and six package plans](superpowers/plans/2026-10-21-vanilla-113c-testing.md)
-are written for execution review. No new automated tests or product fixes have
-been implemented during this initial assessment.
+are being executed in the isolated worktree. A/B and C1 are recorded complete;
+C2/C3 now have local implementation evidence under the approved legacy-save guard.
+The remaining packages and native platform evidence
+are still required. No release was published.

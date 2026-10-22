@@ -14,5 +14,6 @@ void editor_test_set_image(const unsigned char *data, size_t physical, long logi
 extern jmp_buf editor_test_error_jmp;
 extern int editor_test_expect_error;
 extern int editor_test_grow_calls;
+extern int editor_test_workspace_coords;
 extern char editor_test_last_error[512];
 #endif

@@ -38,11 +38,31 @@ It changes only the version and cannot hide lost layers, objects or raw values.
 
 `support/editor_test_state.c` owns maps and scratch directories. It links real
 DS1 parsing/saving and real project path helpers. DT1 cleanup, asset labels and
-preview zoom are excluded; preview coordinate conversion explicitly refuses if
-called. Object capacity growth is unavailable in this small-map harness, rather
+preview zoom are excluded; preview coordinate conversion explicitly refuses
+unless the workspace metadata test enables its fixed-origin hook. Object
+capacity growth is unavailable in this small-map harness, rather
 than replaced by successful allocation stubs; extend it with the production
 growth implementation before a large-object corpus sweep. Actual undo/object
-editing is a separate required task.
+editing is exercised by the separate `editor_undo` and `object_path_edits` targets.
+
+The save tests also run `test_ds1_reference_probe save INPUT.ds1 --out OUTPUT.ds1`,
+interpret the saved bytes with an independent Python v18 parser, and reload with
+the real reader. Logs and per-field differences survive under the build's
+`ds1-save-results/`. Seventeen of nineteen cases preserve all canonical fields;
+version 2/3 writes are safely rejected under the maintainer-approved guard. The
+report requires the explicit probe rejection, unchanged source and absent output;
+it records `rejected_expected` separately from `pass`, aggregates as `partial`,
+and retains `required_ready=false` with a nonzero qualification exit. Reading
+legacy maps remains tested. The reserved
+pre-group word and unused high orientation bytes are not represented in the
+snapshot; no byte-for-byte or original-game equivalence claim is made.
+
+`ds1_save` supplies controlled I/O failures to the actual writer. The workspace
+counter test supplies a fixed preview origin through a documented rendering
+hook; it does not test projection. The separate real-object fixture uses actual
+objects/paths/input and Allegro memory drawing. Asset/modal object windows,
+animation reload and native display resizing fail explicitly if reached.
+`editor_undo` checks actual disk-backed undo and saved raw state.
 
 Malformed-prefix tests provide physical padding while reporting the shorter
 valid buffer length to the real reader. This makes old overreads observable as
@@ -53,5 +73,5 @@ during RED. These checks preserve the existing short-group-tail behavior; they
 do not establish complete optional-tail/path safety or sanitizer coverage.
 
 Authored agreement is not original-game equivalence. Original loader comparisons,
-full corpus accounting, checked-save recovery, actual undo, and sanitizer tests
+full corpus accounting, legacy save preservation, native GUI and sanitizer tests
 remain required release evidence.
