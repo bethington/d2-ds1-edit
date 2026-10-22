@@ -48,9 +48,10 @@ prefix/capacity handling and a TXT use-after-free after a moving `realloc`.
 Six installation and nine real resolver/TXT cases pass. The latter also pass
 MSVC x86 AddressSanitizer with a deterministic moving-buffer regression.
 The first [native resource profile](../test/equivalence/resource-corpus.md)
-reports 39 byte/owner matches, no mismatches and two unavailable cases. Patch
-has no listfile; `MonStats2.txt` was found by name in that archive but was not
-in the previous manifest. A separate expanded baseline is in progress.
+now reports 40 byte/owner matches, no mismatches and one unavailable case: the
+absent patch listfile. `MonStats2.txt` was found by name and included in a
+separate expanded baseline with 29,689 known resources. All earlier resources'
+identities remain unchanged. Patch enumeration and `debris.dt1` remain unresolved.
 
 ## Implementation progress
 
@@ -265,6 +266,8 @@ the maintainer on 2026-10-21, including the three-platform scope and core releas
 qualification profile. The [implementation roadmap and six package plans](superpowers/plans/2026-10-21-vanilla-113c-testing.md)
 are being executed in the isolated worktree. A/B and C1/C2/C3 are recorded complete
 under the approved legacy-save guard. C4 has a complete reader sweep but remains
-blocked on original-loader evidence; independent C5 resource/path tests proceed.
+blocked on original-loader evidence. C5 authored checks pass and its resource
+profile is executed; complete enumeration remains unqualified. Authored D1
+visual-value tests are next.
 The remaining packages and native platform evidence
 are still required. No release was published.

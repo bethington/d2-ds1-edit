@@ -15,7 +15,7 @@ per-case payloads, logs, identity records and results under an owned directory.
 
 ```powershell
 python -m scripts.equivalence.resource_cases `
-  --baseline tmp/equivalence/vanilla-113c-baseline-final.json `
+  --baseline tmp/equivalence/vanilla-113c-baseline-resource-core.json `
   --game-dir F:/D2VersionChanger/VersionChanger/LoD/1.13c `
   --probe tmp/build-vs2022/test/Release/test_resource_probe.exe `
   --out-dir tmp/equivalence/resources
@@ -41,6 +41,27 @@ named expanded baseline is being generated with the existing builder's
 `--extra-names` interface, retaining all previous known names plus this profile.
 Earlier manifests/captures remain unchanged. Patch enumeration still cannot be
 called complete; the strict result remains nonzero and `required_ready=false`.
+
+## Expanded baseline result
+
+Expanded baseline digest:
+`5789a4ef17cdba34ee327abc2b354f7c9ad2fa3b1c11ae162b93b54980fdd485`.
+It retains all 29,688 prior resources' bytes, sizes, owners, dimensions and
+dependencies and adds only `MonStats2.txt` (138,542 bytes, patch owner,
+SHA-256 `028483a664eec434d6d54fd933d3245d16ce7ee5271ff9fd1f4612da0e05cf7d`).
+Original binary/archive identities are unchanged; there are now 29,689 known
+resources. Earlier captured evidence remains bound to its earlier baseline.
+
+The new run `resource-corpus-0ewaylae` selects the same 41 cases: **40 pass,
+one unavailable**, 40 distinct passing payloads and zero byte/owner mismatches.
+The unavailable case is the patch listfile. The known unresolved `debris.dt1`
+and incomplete patch enumeration still prevent complete corpus qualification.
+The command returns 1 and `required_ready=false`.
+
+Measured probe source digest:
+`e938321cd090abd82aeab67cc3b66b334ef0b2199076b9659a1afc8754e1740b`;
+executable SHA-256:
+`7d5b1c0a3df9345661c1186a2af94805f9560ea9ed639df3e046d9d8acef23bc`.
 
 ## Portable regression coverage
 
