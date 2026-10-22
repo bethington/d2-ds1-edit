@@ -68,6 +68,25 @@ void canvas_line(DS1_CANVAS *cv, int32_t x0, int32_t y0, int32_t x1, int32_t y1,
 void canvas_rect(DS1_CANVAS *cv, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t c);
 void canvas_rectfill(DS1_CANVAS *cv, int32_t x0, int32_t y0, int32_t x1, int32_t y1, uint8_t c);
 
+/* RLE blits. (x, y) is where sprite pixel (0,0) lands; with `flip` (an editor
+   feature, the game has none) the sprite is mirrored horizontally inside the
+   same w-wide box. Every write is clipped. Tables are flat: cmap is 256x256
+   indexed [dst * 256 + src], as the game's blend tables are read (D2CMP
+   0x6fe20270: *d = T[*d * 0x100 + s]); table is 256 entries. A NULL table
+   draws nothing. The opaque blit tags EXACT, the others TABLE. */
+void canvas_blit_rle      (DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip);
+void canvas_blit_rle_cmap (DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
+                           const uint8_t *cmap);    /* dst = cmap[dst*256 + src] (blend) */
+void canvas_blit_rle_lit  (DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
+                           const uint8_t *table);   /* dst = table[src] (darkness on the sprite) */
+void canvas_blit_rle_shade(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
+                           const uint8_t *table);   /* dst = table[dst] under opaque pixels (shadows) */
+/* Translucent lit layer: darken the source first, then blend, as the game does
+   (DrawImage 0x6f8765e0): dst = cmap[dst*256 + dark[src]]. `tag` is the value
+   written to the tag plane (CANVAS_TAG_TABLE for a normal translucent layer). */
+void canvas_blit_rle_cmap_lit(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
+                              const uint8_t *cmap, const uint8_t *dark, uint8_t tag);
+
 /* Write the indices (and tags) to `path` in the DS1IDX1 format read by
    scripts/equivalence/renderer_parity.py. 1 on success. */
 int  canvas_write_dump(const DS1_CANVAS *cv, const char *path);

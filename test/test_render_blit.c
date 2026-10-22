@@ -1,0 +1,308 @@
+/* RLE blits (canvas.c): placement, transparency, horizontal flip, clipping on
+ * all four edges, absurd offsets, and the three colour-table modes. Sprites
+ * are built with rle_encode from authored index frames. Same poisoned-border
+ * harness as test_render_canvas.c. */
+
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "unity/unity.h"
+#include "render/canvas.h"
+#include "render/spritecache.h"
+
+#define W      16
+#define H      12
+#define PAD    8
+#define STRIDE (W + 2 * PAD)
+#define POISON 0xAA
+#define BG     9
+
+static uint8_t    s_buf[(H + 2 * PAD) * STRIDE];
+static uint8_t    s_tag[(H + 2 * PAD) * STRIDE];
+static DS1_CANVAS s_cv;
+static uint8_t    s_cmap[256 * 256];
+static uint8_t    s_table[256];
+
+void setUp(void)
+{
+   memset(s_buf, POISON, sizeof(s_buf));
+   memset(s_tag, POISON, sizeof(s_tag));
+   canvas_init_view(&s_cv, s_buf + PAD * STRIDE + PAD, s_tag + PAD * STRIDE + PAD,
+                    W, H, STRIDE);
+   canvas_fill(&s_cv, BG);
+}
+
+void tearDown(void) {}
+
+static uint8_t px(int x, int y) { return s_cv.pixels[y * STRIDE + x]; }
+static uint8_t tg(int x, int y) { return s_cv.tags[y * STRIDE + x]; }
+
+static int count_index(uint8_t c)
+{
+   int x, y, n = 0;
+   for (y = 0; y < H; y++)
+      for (x = 0; x < W; x++)
+         if (px(x, y) == c)
+            n++;
+   return n;
+}
+
+static void assert_borders_intact(void)
+{
+   int x, y;
+   char msg[64];
+
+   for (y = 0; y < H + 2 * PAD; y++)
+      for (x = 0; x < STRIDE; x++)
+      {
+         int inside = (y >= PAD) && (y < PAD + H) && (x >= PAD) && (x < PAD + W);
+         if (inside)
+            continue;
+         snprintf(msg, sizeof(msg), "border byte (%d,%d) overwritten", x, y);
+         TEST_ASSERT_EQUAL_HEX8_MESSAGE(POISON, s_buf[y * STRIDE + x], msg);
+         TEST_ASSERT_EQUAL_HEX8_MESSAGE(POISON, s_tag[y * STRIDE + x], msg);
+      }
+}
+
+static DS1_RLE make_sprite(const uint8_t *px_in, int32_t w, int32_t h)
+{
+   DS1EDIT_INDEX_FRAME f;
+   DS1_RLE r;
+
+   memset(&f, 0, sizeof(f));
+   f.width = w;
+   f.height = h;
+   f.stride = w;
+   f.pixels = (uint8_t *) px_in;
+   f.pixels_len = (size_t) w * h;
+   TEST_ASSERT_EQUAL_INT(1, rle_encode(&f, &r));
+   return r;
+}
+
+static const uint8_t k_small[6] = { 1, 0, 2,
+                                    0, 3, 0 };
+
+void test_opaque_blit_places_pixels_and_skips_transparency(void)
+{
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+
+   canvas_blit_rle(&s_cv, &r, 2, 1, 0);
+   TEST_ASSERT_EQUAL_HEX8(1, px(2, 1));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(3, 1));
+   TEST_ASSERT_EQUAL_HEX8(2, px(4, 1));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(2, 2));
+   TEST_ASSERT_EQUAL_HEX8(3, px(3, 2));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(3, 2));
+   TEST_ASSERT_EQUAL_INT(W * H - 3, count_index(BG));
+   rle_free(&r);
+}
+
+void test_flip_mirrors_inside_the_same_box(void)
+{
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+
+   canvas_blit_rle(&s_cv, &r, 2, 1, 1);
+   TEST_ASSERT_EQUAL_HEX8(2, px(2, 1));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(3, 1));
+   TEST_ASSERT_EQUAL_HEX8(1, px(4, 1));
+   TEST_ASSERT_EQUAL_HEX8(3, px(3, 2));
+   rle_free(&r);
+}
+
+void test_clipping_on_all_four_edges_with_and_without_flip(void)
+{
+   uint8_t solid[16];
+   DS1_RLE r;
+   int flip;
+
+   memset(solid, 7, sizeof(solid));
+   r = make_sprite(solid, 4, 4);
+   for (flip = 0; flip <= 1; flip++)
+   {
+      setUp();
+      canvas_blit_rle(&s_cv, &r, -2, -2, flip);          /* top-left: 2x2 visible */
+      TEST_ASSERT_EQUAL_INT(4, count_index(7));
+      canvas_blit_rle(&s_cv, &r, W - 2, H - 2, flip);    /* bottom-right */
+      TEST_ASSERT_EQUAL_INT(8, count_index(7));
+      canvas_blit_rle(&s_cv, &r, W - 2, -3, flip);       /* top-right: 2x1 */
+      TEST_ASSERT_EQUAL_INT(10, count_index(7));
+      canvas_blit_rle(&s_cv, &r, -3, H - 1, flip);       /* bottom-left: 1x1 */
+      TEST_ASSERT_EQUAL_INT(11, count_index(7));
+      assert_borders_intact();
+   }
+   rle_free(&r);
+}
+
+void test_flip_clips_the_mirrored_side(void)
+{
+   const uint8_t row[4] = { 1, 2, 3, 4 };
+   DS1_RLE r = make_sprite(row, 4, 1);
+
+   canvas_blit_rle(&s_cv, &r, -1, 0, 1);       /* mirrored: 4 3 2 1, first column off */
+   TEST_ASSERT_EQUAL_HEX8(3, px(0, 0));
+   TEST_ASSERT_EQUAL_HEX8(2, px(1, 0));
+   TEST_ASSERT_EQUAL_HEX8(1, px(2, 0));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(3, 0));
+   assert_borders_intact();
+   rle_free(&r);
+}
+
+void test_absurd_offsets_write_nothing(void)
+{
+   uint8_t solid[16];
+   DS1_RLE r;
+
+   memset(solid, 7, sizeof(solid));
+   r = make_sprite(solid, 4, 4);
+   canvas_blit_rle(&s_cv, &r, INT32_MIN, INT32_MAX, 0);
+   canvas_blit_rle(&s_cv, &r, INT32_MAX, 0, 1);
+   canvas_blit_rle(&s_cv, &r, 0, INT32_MIN, 0);
+   canvas_blit_rle(&s_cv, &r, INT32_MAX - 1, INT32_MAX - 1, 1);
+   TEST_ASSERT_EQUAL_INT(0, count_index(7));
+   assert_borders_intact();
+   rle_free(&r);
+}
+
+void test_cmap_blit_reads_destination_row_source_column(void)
+{
+   int s, d;
+   const uint8_t one[1] = { 5 };
+   DS1_RLE r = make_sprite(one, 1, 1);
+
+   /* Non-symmetric authored table: transposed indexing would read a different
+    * cell. Game: dst = cmap[dst * 256 + src] (D2CMP 0x6fe20270). */
+   for (d = 0; d < 256; d++)
+      for (s = 0; s < 256; s++)
+         s_cmap[d * 256 + s] = (uint8_t) ((d * 3 + s * 7 + 1) & 0xFF);
+   canvas_blit_rle_cmap(&s_cv, &r, 4, 4, 0, s_cmap);
+   TEST_ASSERT_EQUAL_HEX8((BG * 3 + 5 * 7 + 1) & 0xFF, px(4, 4));
+   TEST_ASSERT_TRUE(px(4, 4) != (uint8_t) ((5 * 3 + BG * 7 + 1) & 0xFF));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, tg(4, 4));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(5, 4));
+   rle_free(&r);
+}
+
+void test_cmap_lit_darkens_the_source_then_blends(void)
+{
+   int s, d;
+   const uint8_t one[1] = { 5 };
+   DS1_RLE r = make_sprite(one, 1, 1);
+
+   for (d = 0; d < 256; d++)
+      for (s = 0; s < 256; s++)
+         s_cmap[d * 256 + s] = (uint8_t) ((d * 3 + s * 7 + 1) & 0xFF);
+   for (s = 0; s < 256; s++)
+      s_table[s] = (uint8_t) ((s * 5 + 2) & 0xFF);
+   canvas_blit_rle_cmap_lit(&s_cv, &r, 4, 4, 0, s_cmap, s_table, CANVAS_TAG_TABLE);
+   /* d = cmap[256*d + dark[s]] */
+   TEST_ASSERT_EQUAL_HEX8((BG * 3 + ((5 * 5 + 2) & 0xFF) * 7 + 1) & 0xFF, px(4, 4));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, tg(4, 4));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(5, 4));
+   rle_free(&r);
+}
+
+void test_cmap_modes_flip_and_clip_agree_with_a_reference(void)
+{
+   const uint8_t row[5] = { 1, 2, 0, 4, 5 };
+   DS1_RLE r = make_sprite(row, 5, 1);
+   int s, d, flip;
+
+   for (d = 0; d < 256; d++)
+      for (s = 0; s < 256; s++)
+         s_cmap[d * 256 + s] = (uint8_t) ((d * 3 + s * 7 + 1) & 0xFF);
+   for (flip = 0; flip <= 1; flip++)
+   {
+      int x;
+      setUp();
+      canvas_blit_rle_cmap(&s_cv, &r, -2, 0, flip, s_cmap);
+      for (x = 0; x < 5; x++)
+      {
+         int src_x = flip ? (4 - (x + 2)) : (x + 2);       /* sprite column landing at canvas x */
+         uint8_t want = BG;
+         if ((src_x >= 0) && (src_x < 5) && (row[src_x] != 0))
+            want = (uint8_t) ((BG * 3 + row[src_x] * 7 + 1) & 0xFF);
+         if (x < 3)
+            TEST_ASSERT_EQUAL_HEX8(want, px(x, 0));
+      }
+      assert_borders_intact();
+   }
+   rle_free(&r);
+}
+
+void test_lit_blit_maps_the_source_index(void)
+{
+   int i;
+   const uint8_t one[1] = { 5 };
+   DS1_RLE r = make_sprite(one, 1, 1);
+
+   for (i = 0; i < 256; i++)
+      s_table[i] = (uint8_t) (255 - i);
+   canvas_blit_rle_lit(&s_cv, &r, 1, 1, 0, s_table);
+   TEST_ASSERT_EQUAL_HEX8(250, px(1, 1));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, tg(1, 1));
+   rle_free(&r);
+}
+
+void test_shade_blit_maps_the_destination_under_opaque_pixels_only(void)
+{
+   int i;
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+
+   canvas_fill(&s_cv, 40);
+   for (i = 0; i < 256; i++)
+      s_table[i] = (uint8_t) (i / 2);
+   canvas_blit_rle_shade(&s_cv, &r, 0, 0, 0, s_table);
+   TEST_ASSERT_EQUAL_HEX8(20, px(0, 0));
+   TEST_ASSERT_EQUAL_HEX8(40, px(1, 0));
+   TEST_ASSERT_EQUAL_HEX8(20, px(2, 0));
+   TEST_ASSERT_EQUAL_HEX8(20, px(1, 1));
+   TEST_ASSERT_EQUAL_HEX8(40, px(0, 1));
+   rle_free(&r);
+}
+
+void test_clip_rect_is_respected(void)
+{
+   static uint8_t solid[W * H];
+   DS1_RLE r;
+
+   memset(solid, 7, sizeof(solid));
+   r = make_sprite(solid, W, H);
+   canvas_set_clip(&s_cv, 4, 4, 8, 8);
+   canvas_blit_rle(&s_cv, &r, 0, 0, 0);
+   TEST_ASSERT_EQUAL_INT(16, count_index(7));
+   rle_free(&r);
+}
+
+void test_null_inputs_write_nothing(void)
+{
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+
+   canvas_blit_rle(NULL, &r, 0, 0, 0);
+   canvas_blit_rle(&s_cv, NULL, 0, 0, 0);
+   canvas_blit_rle_cmap(&s_cv, &r, 0, 0, 0, NULL);
+   canvas_blit_rle_lit(&s_cv, &r, 0, 0, 0, NULL);
+   canvas_blit_rle_cmap_lit(&s_cv, &r, 0, 0, 0, NULL, s_table, 0);
+   canvas_blit_rle_cmap_lit(&s_cv, &r, 0, 0, 0, s_cmap, NULL, 0);
+   canvas_blit_rle_shade(&s_cv, &r, 0, 0, 0, NULL);
+   TEST_ASSERT_EQUAL_INT(W * H, count_index(BG));
+   rle_free(&r);
+}
+
+int main(void)
+{
+   UNITY_BEGIN();
+   RUN_TEST(test_opaque_blit_places_pixels_and_skips_transparency);
+   RUN_TEST(test_flip_mirrors_inside_the_same_box);
+   RUN_TEST(test_clipping_on_all_four_edges_with_and_without_flip);
+   RUN_TEST(test_flip_clips_the_mirrored_side);
+   RUN_TEST(test_absurd_offsets_write_nothing);
+   RUN_TEST(test_cmap_blit_reads_destination_row_source_column);
+   RUN_TEST(test_cmap_lit_darkens_the_source_then_blends);
+   RUN_TEST(test_cmap_modes_flip_and_clip_agree_with_a_reference);
+   RUN_TEST(test_lit_blit_maps_the_source_index);
+   RUN_TEST(test_shade_blit_maps_the_destination_under_opaque_pixels_only);
+   RUN_TEST(test_clip_rect_is_respected);
+   RUN_TEST(test_null_inputs_write_nothing);
+   return UNITY_END();
+}

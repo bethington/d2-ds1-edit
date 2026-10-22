@@ -31,3 +31,8 @@ ds1edit_sw_add_test(render_canvas test_render_canvas)
 ds1edit_sw_pure_test(test_render_rle test_render_rle.c
     ${_sw}/spritecache.c ${_core}/dt1_decode.c)
 ds1edit_sw_add_test(render_rle test_render_rle)
+
+# --- Task 3: RLE blits -------------------------------------------------------
+ds1edit_sw_pure_test(test_render_blit test_render_blit.c
+    ${_sw}/canvas.c ${_sw}/spritecache.c ${_core}/dt1_decode.c)
+ds1edit_sw_add_test(render_blit test_render_blit)
