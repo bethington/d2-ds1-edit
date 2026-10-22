@@ -19,6 +19,8 @@ import os
 import sys
 import subprocess
 import tempfile
+from dataclasses import dataclass
+from pathlib import Path
 
 try:
     from PIL import Image
@@ -74,18 +76,61 @@ def get_all_ini_names():
 GOLDEN_ZOOM = "1:4"
 
 
-def render_headless(lvltype_id, lvlprest_def, ds1_path, output_path):
-    """Render a map in headless mode. Returns True on success."""
-    cmd = [EXE, ds1_path, lvltype_id, lvlprest_def,
-           "--zoom=" + GOLDEN_ZOOM, "--headless", output_path]
+@dataclass(frozen=True)
+class RenderResult:
+    ok: bool
+    reason: str
+    returncode: int | None = None
+    stdout: str = ""
+    stderr: str = ""
+
+
+def _text(value):
+    """TimeoutExpired can retain bytes even when text mode was requested."""
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value or ""
+
+
+def render_case(exe: Path, cwd: Path, ids: tuple[str, str], ds1_path: str,
+                output: Path, timeout_s: float = 120) -> RenderResult:
+    """Require a successful process and a fresh, fully decodable image."""
+    output = Path(output)
+    if os.path.lexists(output):
+        return RenderResult(False, "output already exists")
+    cmd = [str(exe), str(ds1_path), str(ids[0]), str(ids[1]),
+           "--zoom=" + GOLDEN_ZOOM, "--headless", str(output)]
     try:
-        result = subprocess.run(cmd, cwd=BIN_DIR, capture_output=True,
-                                text=True, timeout=120)
-        # Check file existence rather than exit code — the atexit handler
-        # may return non-zero even when the render succeeded
-        return os.path.exists(output_path) and os.path.getsize(output_path) > 0
-    except subprocess.TimeoutExpired:
-        return False
+        result = subprocess.run(cmd, cwd=str(cwd), capture_output=True,
+                                text=True, encoding="utf-8", errors="replace",
+                                shell=False, timeout=timeout_s)
+    except subprocess.TimeoutExpired as error:
+        return RenderResult(False, f"renderer timeout after {timeout_s}s", None,
+                            _text(error.stdout), _text(error.stderr))
+    except OSError as error:
+        return RenderResult(False, f"could not start renderer: {error}")
+    stdout, stderr = _text(result.stdout), _text(result.stderr)
+    if result.returncode != 0:
+        return RenderResult(False, f"renderer exit status {result.returncode}",
+                            result.returncode, stdout, stderr)
+    try:
+        if not output.is_file() or output.stat().st_size == 0:
+            return RenderResult(False, "renderer produced no nonempty output",
+                                result.returncode, stdout, stderr)
+        with Image.open(output) as img:
+            img.verify()
+        with Image.open(output) as img:
+            img.load()
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
+        return RenderResult(False, f"invalid output image: {error}",
+                            result.returncode, stdout, stderr)
+    return RenderResult(True, "rendered", result.returncode, stdout, stderr)
+
+
+def render_headless(lvltype_id, lvlprest_def, ds1_path, output_path):
+    """Compatibility wrapper for callers that only need a success flag."""
+    return render_case(Path(EXE), Path(BIN_DIR), (lvltype_id, lvlprest_def),
+                       ds1_path, Path(output_path)).ok
 
 
 def bmp_to_png_path(bmp_path):
