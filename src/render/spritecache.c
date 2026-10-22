@@ -34,7 +34,11 @@ static int frame_ok(const DS1EDIT_INDEX_FRAME *f)
 {
    return (f != NULL) && (f->pixels != NULL) && (f->width > 0) && (f->height > 0) &&
           (f->width <= SC_MAX_DIM) && (f->height <= SC_MAX_DIM) &&
-          (f->stride >= f->width);
+          (f->stride >= f->width) && (f->stride <= SC_MAX_DIM) &&
+          /* the last row need not carry its stride padding; dims and stride are
+             capped above, so this product cannot overflow */
+          ((size_t) f->stride * (size_t) (f->height - 1) + (size_t) f->width <=
+           f->pixels_len);
 }
 
 int sc_zoom_frame(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME *dst)

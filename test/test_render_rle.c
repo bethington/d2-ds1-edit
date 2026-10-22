@@ -118,6 +118,26 @@ void test_rle_rejects_bad_frames(void)
    TEST_ASSERT_EQUAL_INT(0, rle_encode(&f, &r));
 }
 
+void test_short_pixels_len_is_rejected(void)
+{
+   uint8_t px[16] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 2, 3, 4, 5, 6, 7 };
+   DS1EDIT_INDEX_FRAME f = frame_view(px, 4, 4, 4), z;
+   DS1_RLE r;
+
+   /* needs stride * (h - 1) + w = 16; 15 is one short */
+   f.pixels_len = 15;
+   TEST_ASSERT_EQUAL_INT(0, rle_encode(&f, &r));
+   TEST_ASSERT_EQUAL_INT(0, rle_encode_opaque(&f, &r));
+   TEST_ASSERT_EQUAL_INT(0, sc_zoom_frame(&f, SC_ZOOM_11, &z));
+   TEST_ASSERT_NULL(z.pixels);
+   TEST_ASSERT_EQUAL_INT(0, sc_zoom_frame(&f, SC_ZOOM_14, &z));
+   TEST_ASSERT_NULL(z.pixels);
+   /* the last row need not include its stride padding */
+   f.pixels_len = 16;
+   TEST_ASSERT_EQUAL_INT(1, rle_encode(&f, &r));
+   rle_free(&r);
+}
+
 /* Opaque variant: index 0 is an ordinary copy pixel (the game draws isometric
    floor blocks opaque, index 0 included). */
 void test_rle_opaque_keeps_index_zero_as_copy_pixels(void)
@@ -267,6 +287,7 @@ int main(void)
    RUN_TEST(test_rle_transparent_rows_are_empty);
    RUN_TEST(test_rle_respects_stride);
    RUN_TEST(test_rle_rejects_bad_frames);
+   RUN_TEST(test_short_pixels_len_is_rejected);
    RUN_TEST(test_rle_opaque_keeps_index_zero_as_copy_pixels);
    RUN_TEST(test_rle_opaque_all_zero_frame_is_fully_counted);
    RUN_TEST(test_rle_opaque_long_row_splits_at_255);
