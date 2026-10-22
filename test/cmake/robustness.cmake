@@ -69,7 +69,7 @@ endif()
 if(COMMAND ds1edit_visual_test)
     ds1edit_visual_test(test_adversarial_codecs ALLEGRO SOURCES test_adversarial_codecs.c
         ${_core}/dcc.c ${_core}/index_frame.c ${_core}/dt1.c ${_core}/dt1_decode.c
-        ${_core}/dt1_draw.c ${_core}/rgba_cache.c
+        ${_core}/dt1_draw.c ${_core}/rgba_cache.c ${CMAKE_SOURCE_DIR}/src/render/spritecache.c
         ${CMAKE_CURRENT_SOURCE_DIR}/visual_test_support.c ${CMAKE_SOURCE_DIR}/src/globals.c)
     list(APPEND DS1EDIT_ALLEGRO_TESTS test_adversarial_codecs)
     add_test(NAME adversarial_codecs COMMAND test_adversarial_codecs)

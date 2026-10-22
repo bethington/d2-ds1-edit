@@ -11,6 +11,7 @@
 #include "mpq/MpqView.h"
 #include "core/dt1.h"
 #include "core/rgba_cache.h"
+#include "render/spritecache.h"
 
 #define DT1_FIXED_HEADER_SIZE 276
 #define DT1_MAX_BLOCK_DIM     2048  /* far above any real tile (<= ~160 x 512) */
@@ -44,6 +45,10 @@ int dt1_free(int i)
 
    if (strlen(glb_dt1[i].name) == 0)
       return 0;
+
+   /* The software renderer's RLE copies are keyed by these tiles' addresses;
+      drop them before the tiles go, so a freed address is never a live key. */
+   spritecache_clear();
 
    fprintf(stderr, "      . %s\n", glb_dt1[i].name);
    fflush(stderr);

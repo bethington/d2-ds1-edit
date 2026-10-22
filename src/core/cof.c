@@ -11,6 +11,7 @@
 #include "core/animdata.h"
 #include "core/cof.h"
 #include "core/rgba_cache.h"
+#include "render/spritecache.h"
 
 
 // ==========================================================================
@@ -558,6 +559,9 @@ int anim_destroy_cof(COF_S * cof)
 
    if (cof == NULL)
       return 0;
+
+   /* See dt1_free(): the layer frames are sprite-cache keys. */
+   spritecache_clear();
 
    // free bitmaps and cached tiles
    for (c=0; c < COMPOSIT_NB; c++)

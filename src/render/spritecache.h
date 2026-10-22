@@ -54,6 +54,41 @@ void rle_free(DS1_RLE *r);
    transparent. Test and debugging helper. */
 int  rle_decode(const DS1_RLE *r, uint8_t *dst, int32_t dst_stride);
 
+typedef struct SPRITECACHE_STATS
+{
+   size_t        entries;          /* cached (key, zoom) copies          */
+   size_t        bytes;            /* RLE bytes held, approximately      */
+   unsigned long builds;
+   unsigned long hits;
+   unsigned long placeholders;     /* distinct placeholder boxes built   */
+   unsigned long failures_logged;
+} SPRITECACHE_STATS;
+
+/* The RLE copy of `src_1x1` at `zoom`, built on first use. `key` names the
+   source buffer (the CACHED_TILE that owns the indices); the result stays
+   valid until spritecache_clear(). NULL when there is nothing to draw: bad
+   input, a copy that decimates to nothing, or allocation failure. */
+const DS1_RLE *spritecache_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom);
+
+/* Same, but index 0 is drawn like any other pixel (rle_encode_opaque): for
+   isometric floor blocks. A separate entry from spritecache_get's for the same
+   key and zoom. */
+const DS1_RLE *spritecache_get_opaque(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1, int zoom);
+
+/* A w x h box filled with `index` (the magenta placeholder for a sprite that
+   failed to decode). Built once per (w, h, index). NULL for index 0. */
+const DS1_RLE *spritecache_placeholder(int32_t w, int32_t h, uint8_t index);
+
+/* Log "render: <what> failed to decode; drawing a placeholder box" to stderr
+   the first time `key` is reported. Returns 1 when it logged. */
+int  spritecache_log_failure_once(const void *key, const char *what);
+
+/* Free every cached copy, placeholder and failure record. Called before the
+   source buffers are freed (dt1_free, anim_destroy_cof). */
+void spritecache_clear(void);
+
+void spritecache_stats(SPRITECACHE_STATS *out);
+
 #ifdef __cplusplus
 }
 #endif

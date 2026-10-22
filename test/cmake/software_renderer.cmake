@@ -36,3 +36,17 @@ ds1edit_sw_add_test(render_rle test_render_rle)
 ds1edit_sw_pure_test(test_render_blit test_render_blit.c
     ${_sw}/canvas.c ${_sw}/spritecache.c ${_core}/dt1_decode.c)
 ds1edit_sw_add_test(render_blit test_render_blit)
+
+# --- Task 4: sprite cache ----------------------------------------------------
+ds1edit_sw_pure_test(test_render_spritecache test_render_spritecache.c
+    ${_sw}/spritecache.c ${_core}/dt1_decode.c)
+ds1edit_sw_add_test(render_spritecache test_render_spritecache)
+
+# DCC decoding needs dcc.c, which reaches the editor globals and Allegro, so
+# this one goes through the visual-test harness. index_frame.c supplies
+# dc6_decode_indices and is linked with dcc.c as every decoder test does.
+ds1edit_visual_test(test_render_spritecache_fixtures ALLEGRO SOURCES
+    test_render_spritecache_fixtures.c ${_sw}/spritecache.c ${_sw}/canvas.c
+    ${_core}/dcc.c ${_core}/index_frame.c ${_core}/dt1_decode.c
+    ${_vsup} ${_vglobals})
+ds1edit_sw_add_test(render_spritecache_fixtures test_render_spritecache_fixtures)

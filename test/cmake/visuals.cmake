@@ -52,7 +52,7 @@ ds1edit_visual_add_test(dc6_decode test_dc6_decode)
 
 set(_vglobals ${CMAKE_SOURCE_DIR}/src/globals.c)
 set(_dt1_sources ${_core}/dt1.c ${_core}/dt1_decode.c ${_core}/dt1_draw.c
-    ${_core}/rgba_cache.c)
+    ${_core}/rgba_cache.c ${CMAKE_SOURCE_DIR}/src/render/spritecache.c)
 
 ds1edit_visual_test(test_dcc_decode ALLEGRO SOURCES test_dcc_decode.c
     ${_core}/dcc.c ${_core}/index_frame.c ${_vsup} ${_vglobals})
