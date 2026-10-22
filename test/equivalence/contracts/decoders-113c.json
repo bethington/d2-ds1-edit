@@ -1,0 +1,68 @@
+{
+  "schema": "ds1edit.reference-discovery/1",
+  "id": "decoders-113c",
+  "required": true,
+  "build": "vanilla-113c",
+  "reference": {
+    "module": "D2CMP.dll",
+    "module_sha256": "2ee205f484161c5ed854f30aed12565a7ac3e97fd1a838e697aaefe4dc349756",
+    "functions": [
+      {
+        "module": "D2CMP.dll",
+        "rva": 82080,
+        "retained_name": "DecompressDCCDirection",
+        "reported_signature": "undefined4 * __fastcall DecompressDCCDirection(int param_1, uint * param_2, void * param_3, int param_4, int param_5, int param_6, int param_7, undefined4 param_8)",
+        "analysis_body_start": "6fe240a0",
+        "analysis_body_end": "6fe24ea0",
+        "function_bytes_sha256": null,
+        "invocation_verified": false,
+        "complete_function_body": false
+      },
+      {
+        "module": "D2CMP.dll",
+        "rva": 80752,
+        "retained_name": "DecompressDCCFramePixels",
+        "reported_signature": "undefined __stdcall DecompressDCCFramePixels(int param_1, int param_2, int param_3, int param_4, int param_5, int param_6, int * param_7, int * param_8)",
+        "analysis_body_start": "6fe23b70",
+        "analysis_body_end": "6fe2401a",
+        "function_bytes_sha256": null,
+        "invocation_verified": false,
+        "complete_function_body": false
+      },
+      {
+        "module": "D2CMP.dll",
+        "rva": 79744,
+        "retained_name": "DecompressDCCPixelBlock",
+        "reported_signature": "undefined __fastcall DecompressDCCPixelBlock(int param_1, int param_2, int * param_3, int * param_4)",
+        "analysis_body_start": "6fe23780",
+        "analysis_body_end": "6fe23a21",
+        "function_bytes_sha256": null,
+        "invocation_verified": false,
+        "complete_function_body": false
+      }
+    ]
+  },
+  "abi_recipe": {
+    "verified": false,
+    "required_state_known": false,
+    "processing_stage": null,
+    "status": "unavailable"
+  },
+  "evidence": [
+    "Ghidra bridge metadata identifies the original F:/D2VersionChanger/VersionChanger/LoD/1.13c/D2CMP.dll, x86 little-endian at image base 0x6fe10000.",
+    "Original decompilation and assembly show DecompressDCCDirection and DecompressDCCPixelBlock consume EAX inputs omitted from the reported fastcall prototypes.",
+    "DecompressDCCFramePixels consumes an ESI input omitted from the reported stdcall prototype.",
+    "The direction routine uses critical section 0x6fe6fba8 and AllocateAndValidateResourceSlot; initialization and ownership are not established.",
+    "Original FixupCelDataLayout at RVA 0x15d10 checks magic 7; this single function does not establish every older-format loading route.",
+    "REA read_function_instructions returned provider_unavailable; its Ghidra provider configuration is unset. The separate existing Ghidra bridge supplied the static evidence."
+  ],
+  "limitations": [
+    "Discovery metadata is not an executable equivalence contract.",
+    "Complete original body byte hashes, hidden register/stack ABI, initialization, output stage and cleanup recipes remain unverified.",
+    "No original DCC/DC6/DT1 decoder output has been captured or compared.",
+    "DT1 raw cache observation has no explicit literal-zero versus skip mask.",
+    "Eight identified original resources were tested for candidate direction-zero acceptance only: seven decoded, old-format barracks.dt1 was rejected.",
+    "Authored candidate replay and original-game equivalence are separate lanes."
+  ],
+  "digest": "70edb2e9f10a7729b02d2737e54b1841d60698d385977c2df147832f53a6ab47"
+}

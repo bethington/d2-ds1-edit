@@ -1,0 +1,22 @@
+{
+  "schema": "ds1edit.authored-frames/1",
+  "kind": "dcc",
+  "limitations": [
+    "Authored candidate-format vectors; size hints and original-game acceptance are unverified."
+  ],
+  "frames": [
+    {
+      "width": 2,
+      "height": 2,
+      "origin_x": 1,
+      "origin_y": 1,
+      "source_flags": 0,
+      "pixels": [
+        0,
+        11,
+        22,
+        33
+      ]
+    }
+  ]
+}

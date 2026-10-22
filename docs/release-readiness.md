@@ -7,8 +7,9 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 43 of 44
-Windows CTest suites, including recorded original-game palette replay. The
+**Hold release.** The isolated `release/113c-testing` worktree passes 45 of 46
+CTest suites on both Windows x86 and Ubuntu x86_64, including recorded
+original-game palette replay and authored decoder replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
 reproduced false-success paths are fixed and covered by regression tests.
@@ -20,7 +21,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 163 Python tests and 43/44 CTest suites; source-line coverage remains
+run passed 174 Python tests on both platforms; source-line coverage remains
 unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -32,6 +33,8 @@ confirmation of that modal flow remains pending. C2/C3 implementation has local
 Windows verification; original-game loader validation and remaining
 native platform qualification are still required. At the last loader-analysis
 attempt there was no running Ghidra instance and port 8089 refused connections.
+The bridge became available during D2; original decoder decompilation and
+assembly can now be read. Native invocation and output recipes are still unverified.
 
 The real-reader corpus sweep now parses all 2,276 identified DS1 paths (2,261
 distinct payloads), including the original version-3 `court1b.ds1`. Overall
@@ -70,15 +73,27 @@ They pass native Windows and MSVC x86 AddressSanitizer. A reproduced animation
 loader bug accepted an over-wide run and cached partial output; it now uses the
 checked raw parser and publishes only a complete direction. DCC/DT1 raw output,
 composition/export integration and independent original decoder observations
-are still pending. DC6 source flip flags are preserved; their game effect is
+are still being qualified. DC6 source flip flags are preserved; their game effect is
 unverified and no new flip interpretation has been invented.
 
-Nine DCC bit/header cases now pass on Windows and Ubuntu x86_64 with GCC
-undefined-behaviour checks. They reproduced invalid signed shifts, a negative
+Nineteen DCC cases now pass on Windows and Ubuntu x86_64, with Linux ASan/UBSan.
+They reproduced invalid signed shifts, a negative
 offset lost by four-byte writes into an eight-byte Linux `long`, and unsafe
 header counts/offsets. The shared parser fixes are verified on both platforms.
-This Ubuntu subset uses extracted SDK headers and discards uncalled bitmap
-code; it is not a full Linux editor, decoder-frame or package qualification.
+Raw capture now observes real pixel writes and cell reuse before palette
+conversion. Six DT1 loader cases pass, including a symbolized subtile-offset
+crash regression fixed by validating geometry and payloads before drawing.
+Six source-bound authored DC6/DCC/DT1 replay cases pass on each platform.
+The full Linux Release build and CTest run use an SDK extracted only inside
+the worktree. That run also reproduced and fixed accepting a directory as an
+archive and two incompatible output-pointer declarations accepted by MSVC.
+It does not establish Linux GUI or distribution readiness; macOS remains untested.
+
+An identified eight-resource decoder smoke run decoded seven resources. An
+older-format `barracks.dt1` was rejected; its use by the 1.13c game remains
+unestablished. Recovered original DCC routines consume hidden EAX/ESI inputs,
+and the direction routine requires allocator/critical-section state. No original
+decoder output comparison has been captured. See [decoder evidence](../test/equivalence/decoder-cases.md).
 
 ## Implementation progress
 

@@ -4,6 +4,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <limits.h>
 #include "structs.h"
 #include "error.h"
 #include "core/dt1_draw.h"
@@ -14,6 +15,21 @@
 
 #define DT1_FIXED_HEADER_SIZE 276
 #define DT1_BLOCK_HEADER_SIZE 96
+#define DT1_PIXEL_LIMIT (UINT64_C(64)*1024*1024)
+
+/* Wire fields may be unaligned, and long is 64-bit on the Unix targets. */
+static uint16_t dt1_u16(const void *source)
+{
+   const uint8_t *p = source;
+   return (uint16_t)((uint16_t)p[0] | (uint16_t)p[1]<<8);
+}
+static int32_t dt1_i32(const void *source)
+{
+   const uint8_t *p = source;
+   uint32_t value = (uint32_t)p[0] | (uint32_t)p[1]<<8 |
+                    (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+   return (int32_t)value;
+}
 
 // ==========================================================================
 // check if this dt1 is already loaded (multiple ds1 can use the same dt1)
@@ -174,25 +190,25 @@ void dt1_bh_update(int i)
    ptr = (UBYTE *)glb_dt1[i].buffer + glb_dt1[i].bh_start;
    for (b = 0; b < glb_dt1[i].block_num; b++)
    {
-      bh_ptr->direction = *(const int32_t *)ptr;
+      bh_ptr->direction = dt1_i32(ptr);
       /* D2Client zero-extends this roof offset from the DT1's 16-bit word. */
-      bh_ptr->roof_y = *(const uint16_t *)(ptr + 4);
+      bh_ptr->roof_y = dt1_u16(ptr + 4);
       bh_ptr->sound = *(UBYTE *)(ptr + 6);
       bh_ptr->animated = *(UBYTE *)(ptr + 7);
-      bh_ptr->size_y = *(const int32_t *)(ptr + 8);
-      bh_ptr->size_x = *(const int32_t *)(ptr + 12);
+      bh_ptr->size_y = dt1_i32(ptr + 8);
+      bh_ptr->size_x = dt1_i32(ptr + 12);
       // skip 4 bytes : zeros1
-      bh_ptr->orientation = *(const int32_t *)(ptr + 20);
-      bh_ptr->main_index = *(const int32_t *)(ptr + 24);
-      bh_ptr->sub_index = *(const int32_t *)(ptr + 28);
-      bh_ptr->rarity = *(const int32_t *)(ptr + 32);
+      bh_ptr->orientation = dt1_i32(ptr + 20);
+      bh_ptr->main_index = dt1_i32(ptr + 24);
+      bh_ptr->sub_index = dt1_i32(ptr + 28);
+      bh_ptr->rarity = dt1_i32(ptr + 32);
       // skip 4 bytes : unknown_a thru unknown_d
       for (t = 0; t < 25; t++)
          bh_ptr->sub_tiles_flags[idxtable[t]] = *(UBYTE *)(ptr + 40 + t);
       // skip 7 bytes : zeros2
-      bh_ptr->tiles_ptr = *(const int32_t *)(ptr + 72);
-      bh_ptr->tiles_length = *(const int32_t *)(ptr + 76);
-      bh_ptr->tiles_number = *(const int32_t *)(ptr + 80);
+      bh_ptr->tiles_ptr = dt1_i32(ptr + 72);
+      bh_ptr->tiles_length = dt1_i32(ptr + 76);
+      bh_ptr->tiles_number = dt1_i32(ptr + 80);
       // skip 12 bytes : zeros3
 
       // next block header
@@ -229,8 +245,59 @@ static void dt1_reset_failed_load(int i)
 {
    if (glb_dt1[i].buffer != NULL)
       free(glb_dt1[i].buffer);
+   free(glb_dt1[i].bh_buffer);
 
    memset(&glb_dt1[i], 0, sizeof(DT1_S));
+}
+
+/* Validate every block before producing any bitmap or altering its geometry.
+ * A valid top-level table alone does not make its relative subtile pointers safe. */
+static int dt1_blocks_are_valid(int i)
+{
+   DT1_S *tileset = &glb_dt1[i];
+   BLOCK_S *blocks = tileset->bh_buffer;
+   uint64_t pixels = 0;
+   int b, s;
+   for (b = 0; b < tileset->block_num; ++b)
+   {
+      BLOCK_S *block = &blocks[b];
+      int64_t width = block->size_x, height = -(int64_t)block->size_y;
+      uint64_t table;
+      if (block->orientation == 10 || block->orientation == 11) width = 160;
+      if (block->size_y) {
+         if (block->orientation == 0 || block->orientation == 15) height = 80;
+         else if (block->orientation < 15) height -= 32;
+      }
+      if (width < 0 || height < 0 || width > INT_MAX || height > INT_MAX) return FALSE;
+      pixels += (uint64_t)width*(uint64_t)height;
+      if (pixels > DT1_PIXEL_LIMIT) return FALSE;
+      if (block->tiles_ptr < 0 || block->tiles_length < 0 || block->tiles_number < 0 ||
+          block->tiles_ptr > tileset->buff_len ||
+          block->tiles_length > tileset->buff_len-block->tiles_ptr) return FALSE;
+      table = (uint64_t)block->tiles_number*20;
+      if (table > (uint64_t)block->tiles_length) return FALSE;
+      for (s = 0; s < block->tiles_number; ++s)
+      {
+         SUB_TILE_S sub;
+         const uint8_t *data;
+         int remaining;
+         dt1_fill_subt(&sub,i,block->tiles_ptr,s);
+         if (sub.data_offset < 0 || (uint64_t)sub.data_offset < table ||
+             sub.data_offset > block->tiles_length ||
+             sub.length > block->tiles_length-sub.data_offset) return FALSE;
+         data = (const uint8_t *)tileset->buffer+block->tiles_ptr+sub.data_offset;
+         remaining = sub.length;
+         if (sub.format == 1) { if (remaining != 256) return FALSE; }
+         else while (remaining) {
+            int literal;
+            if (remaining < 2) return FALSE;
+            literal = data[1]; data += 2; remaining -= 2;
+            if (literal > remaining) return FALSE;
+            data += literal; remaining -= literal;
+         }
+      }
+   }
+   return TRUE;
 }
 
 // ==========================================================================
@@ -240,17 +307,17 @@ void dt1_fill_subt(SUB_TILE_S *ptr, int i, long tiles_ptr, int s)
    UBYTE *st_ptr;
 
    st_ptr = (UBYTE *)glb_dt1[i].buffer + tiles_ptr + (20 * s);
-   ptr->x_pos = *(WORD *)st_ptr;
-   ptr->y_pos = *(WORD *)(st_ptr + 2);
+   ptr->x_pos = (int16_t)dt1_u16(st_ptr);
+   ptr->y_pos = (int16_t)dt1_u16(st_ptr + 2);
    // skip 2 bytes : unknown1
    ptr->x_grid = *(UBYTE *)(st_ptr + 6);
    ptr->y_grid = *(UBYTE *)(st_ptr + 7);
-   ptr->format = *(WORD *)(st_ptr + 8);
+   ptr->format = dt1_u16(st_ptr + 8);
    /* The RLE length is a 16-bit field. Bytes 12-15 are reserved, and may
     * contain data in a modded DT1 without extending this payload. */
-   ptr->length = *(const uint16_t *)(st_ptr + 10);
+   ptr->length = dt1_u16(st_ptr + 10);
    // skip 2 bytes : unknown2
-   ptr->data_offset = *(const int32_t *)((UBYTE *)st_ptr + 16);
+   ptr->data_offset = dt1_i32(st_ptr + 16);
 }
 
 // ==========================================================================
@@ -573,10 +640,10 @@ int dt1_struct_update(int i)
       return FALSE;
    }
 
-   glb_dt1[i].x1 = *(const int32_t *)ptr;
-   glb_dt1[i].x2 = *(const int32_t *)((UBYTE *)ptr + 4);
-   glb_dt1[i].block_num = *(const int32_t *)((UBYTE *)ptr + 268);
-   glb_dt1[i].bh_start = *(const int32_t *)((UBYTE *)ptr + 272);
+   glb_dt1[i].x1 = dt1_i32(ptr);
+   glb_dt1[i].x2 = dt1_i32((UBYTE *)ptr + 4);
+   glb_dt1[i].block_num = dt1_i32((UBYTE *)ptr + 268);
+   glb_dt1[i].bh_start = dt1_i32((UBYTE *)ptr + 272);
 
    if (!dt1_headers_are_valid(i))
    {
@@ -612,6 +679,11 @@ int dt1_struct_update(int i)
    }
    glb_dt1[i].bh_buff_len = size;
    dt1_bh_update(i);
+   if (!dt1_blocks_are_valid(i))
+   {
+      fprintf(stderr, "invalid DT1 %s: unsafe block geometry or subtile payload\n", glb_dt1[i].name);
+      return FALSE;
+   }
    dt1_all_zoom_make(i);
    return TRUE;
 }

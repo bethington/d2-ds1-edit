@@ -423,10 +423,48 @@ add_executable(test_dc6_decode test_dc6_decode.c ../src/core/dc6.c ../src/core/i
 target_include_directories(test_dc6_decode PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_dc6_decode PRIVATE unity ds1edit_allegro)
 add_test(NAME dc6_decode COMMAND test_dc6_decode)
-add_executable(test_dcc_decode test_dcc_decode.c ../src/core/dcc.c ../src/globals.c)
+add_executable(test_dcc_decode test_dcc_decode.c ../src/core/dcc.c ../src/core/index_frame.c ../src/globals.c)
 target_include_directories(test_dcc_decode PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_dcc_decode PRIVATE unity ds1edit_allegro)
+target_compile_definitions(test_dcc_decode PRIVATE
+    DCC_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/visual")
 add_test(NAME dcc_decode COMMAND test_dcc_decode)
+add_executable(test_dt1_load test_dt1_load.c ../src/core/dt1.c
+    ../src/core/dt1_draw.c ../src/core/dt1_decode.c ../src/core/rgba_cache.c ../src/globals.c)
+target_include_directories(test_dt1_load PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dt1_load PRIVATE unity ds1edit_allegro)
+add_test(NAME dt1_load COMMAND test_dt1_load)
+add_executable(test_visual_reference_probe test_visual_reference_probe.c
+    ../src/core/dcc.c ../src/core/dc6.c ../src/core/index_frame.c ../src/core/dt1.c
+    ../src/core/dt1_draw.c ../src/core/dt1_decode.c ../src/core/rgba_cache.c ../src/globals.c)
+target_include_directories(test_visual_reference_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_visual_reference_probe PRIVATE ds1edit_allegro)
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/visual-probe-sources.json" _visual_sources)
+string(JSON _visual_source_count LENGTH "${_visual_sources}")
+math(EXPR _visual_source_last "${_visual_source_count} - 1")
+set(_visual_source_state "")
+foreach(_index RANGE 0 ${_visual_source_last})
+    string(JSON _source GET "${_visual_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _visual_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _visual_source_digest "${_visual_source_state}")
+target_compile_definitions(test_visual_reference_probe PRIVATE
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}"
+    PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>"
+    PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}"
+    PROBE_SOURCE_DIGEST="${_visual_source_digest}")
+if(Python3_Interpreter_FOUND)
+    add_test(NAME decoder_authored_replay
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.decoder_cases
+            --profile "${CMAKE_SOURCE_DIR}/test/fixtures/visual/authored-cases.json"
+            --probe "$<TARGET_FILE:test_visual_reference_probe>"
+            --out-dir "${CMAKE_BINARY_DIR}/test-results/decoder-authored")
+    set_tests_properties(decoder_authored_replay PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 120)
+endif()
 
 add_executable(test_resource_probe test_resource_probe.c
     ../src/core/resource_resolution.c ../src/core/d2install.c ../src/platform.c
@@ -485,7 +523,8 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
 
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
-            test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup test_dc6_decode test_dcc_decode)
+            test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup test_dc6_decode test_dcc_decode test_dt1_load
+            test_visual_reference_probe)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

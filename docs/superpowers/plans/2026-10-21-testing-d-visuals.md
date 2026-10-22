@@ -48,6 +48,17 @@
 - Add shared `DS1EDIT_INDEX_FRAME` in `src/core/index_frame.h`: `int32_t width, height, stride, origin_x, origin_y, frame, direction`; `uint32_t source_flags`; `size_t pixels_len`; owned `uint8_t *pixels`; and optional owned `uint8_t *write_mask` (one byte per pixel). Contracts explicitly declare index-0 transparency; DC6's literal index zero and transparent skip remain distinguishable in the write mask, including before palette remapping. Uninterpreted source flags are preserved without inventing their rendering effect. `void ds1edit_index_frames_free(DS1EDIT_INDEX_FRAME *frames, size_t count)` releases both owned buffers and the array.
 - Both `int dc6_decode_indices(const void *bytes, size_t len, int direction, DS1EDIT_INDEX_FRAME **frames, size_t *count, char *error, size_t error_cap)` and `int dcc_decode_indices(const void *bytes, size_t len, int direction, DS1EDIT_INDEX_FRAME **frames, size_t *count, char *error, size_t error_cap)` use the existing decoder algorithms factored to raw outputs; old bitmap consumers use that same path. Return 1 on success, 0 on failure, and initialize `*frames = NULL`, `*count = 0` before allocating. Do not create a second test decoder or recover indices from RGBA. If a smaller observational seam can expose existing raw buffers without parallel logic, use it and update this interface block and callers before implementation.
 - DT1 probe uses actual `dt1_add`/header/block/subtile code with the fetch seam returning the selected bytes; pure isometric/RLE functions remain independently tested.
+  DT1 cache capture has no explicit-write observer: emit a null mask and retain
+  that limitation in qualification. DT1 origins use subtile coordinates before
+  the loader's bitmap Y adjustment; emit orientation/key/rarity/animation/roof
+  metadata separately. This is a candidate observation convention, pending
+  original output-stage agreement, not a claim about the game's final placement.
+
+DCC's raw API observes the existing decoder's pixel writes and cell copies in
+optional index/mask buffers before palette conversion; it does not run a second
+bitstream decoder. It requires initialized Allegro memory-bitmap support, uses
+no display, and restores bitmap-allocation flags. Normal bitmap consumers retain
+the same shared decode path without the optional observation buffers.
 
 - [ ] Author small streams for DC6 literal/skip/row-end, empty runs, clipping, negative origins/flip, multiple frames/directions; DT1 diamond/RLE, block offsets and lengths, variants and animation; DCC signed/byte-boundary fields, repeated and changed cells across multiple frames, empty direction, and frame bounds. Assert both raw pixels and metadata. Poison output borders to detect writes outside declared bounds.
 - [ ] Run tests red, add the smallest shared raw-output seam, then run green through both raw and existing bitmap entry points. Confirm old consumers produce the same intended output on known valid authored cases.

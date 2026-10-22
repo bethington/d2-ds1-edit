@@ -42,7 +42,7 @@ static int resolve_mpq_path(const char *dir, const char *want,
 
    snprintf(out, out_cap, "%s%s%s", dir, DS1_SEP_STR, want);
    ds1_path_normalize(out);
-   fp = fopen(out, "rb");
+   fp = ds1_file_exists(out) ? fopen(out, "rb") : NULL;
    if (fp != NULL) { fclose(fp); return 1; }
 
 #ifndef WIN32
@@ -58,8 +58,8 @@ static int resolve_mpq_path(const char *dir, const char *want,
             {
                snprintf(out, out_cap, "%s%s%s", dir, DS1_SEP_STR, ent->d_name);
                ds1_path_normalize(out);
-               closedir(d);
-               return 1;
+               fp = ds1_file_exists(out) ? fopen(out, "rb") : NULL;
+               if (fp != NULL) { fclose(fp); closedir(d); return 1; }
             }
          }
          closedir(d);

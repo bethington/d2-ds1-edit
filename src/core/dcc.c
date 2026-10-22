@@ -11,6 +11,7 @@
 /* Definitions for the extern declarations in dcc.h. */
 char dcc_error[512];
 int  dcc_bits_width_table[16];
+#define DCC_INDEX_PIXEL_LIMIT (UINT64_C(64)*1024*1024)
 
 /* #define DCCINFO_SAVE_PNG */ /* Debug: saves each DCC frame as dXX-fXXX.png */
 
@@ -154,27 +155,19 @@ int dcc_frame_header_bitstream(DCC_S *dcc, DCC_BITSTREAM_S *bs, int d, int f)
       else *(UDWORD *)ptr = value;
    }
       
-   // frame box
-   dcc->frame[d][f].box.xmin = dcc->frame[d][f].xoffset;
-   dcc->frame[d][f].box.xmax =
-      dcc->frame[d][f].box.xmin + dcc->frame[d][f].width - 1;
-
-   if (dcc->frame[d][f].bottom_up) // bottom-up
+   // Validate geometry before arithmetic and before allocating any cells.
    {
-      dcc->frame[d][f].box.ymin = dcc->frame[d][f].yoffset;
-      dcc->frame[d][f].box.ymax =
-         dcc->frame[d][f].box.ymin + dcc->frame[d][f].height - 1;
+      int64_t xmin = frm->xoffset, xmax = xmin+(int64_t)frm->width-1;
+      int64_t ymin, ymax;
+      if (frm->bottom_up) { ymin = frm->yoffset; ymax = ymin+(int64_t)frm->height-1; }
+      else { ymax = frm->yoffset; ymin = ymax-(int64_t)frm->height+1; }
+      if (!frm->width || !frm->height || (uint64_t)frm->width*frm->height > DCC_INDEX_PIXEL_LIMIT ||
+          xmin < LONG_MIN || xmax > LONG_MAX || ymin < LONG_MIN || ymax > LONG_MAX)
+      { snprintf(dcc_error,sizeof dcc_error,"dcc_frame_header_bitstream(): invalid geometry/decode budget\n"); return 1; }
+      frm->box.xmin = (long)xmin; frm->box.xmax = (long)xmax;
+      frm->box.ymin = (long)ymin; frm->box.ymax = (long)ymax;
+      frm->box.width = frm->width; frm->box.height = frm->height;
    }
-   else // top-down
-   {
-      dcc->frame[d][f].box.ymax = dcc->frame[d][f].yoffset;
-      dcc->frame[d][f].box.ymin =
-         dcc->frame[d][f].box.ymax - dcc->frame[d][f].height + 1;
-   }
-   dcc->frame[d][f].box.width =
-      dcc->frame[d][f].box.xmax - dcc->frame[d][f].box.xmin + 1;
-   dcc->frame[d][f].box.height =
-      dcc->frame[d][f].box.ymax - dcc->frame[d][f].box.ymin + 1;
 
    // end
    return 0;
@@ -983,6 +976,45 @@ int dcc_save_frame(DCC_S * dcc, int d, int f, ALLEGRO_BITMAP * frm_bmp)
 }
 
 
+typedef struct DCC_INDEX_STATE {
+   uint8_t *buffer, *mask, *frame_data, *frame_mask;
+   int width, height;
+   size_t area;
+} DCC_INDEX_STATE;
+static int dcc_index_rect(DCC_INDEX_STATE *state, int x, int y, int width, int height)
+{
+   if (!state->buffer) return 1;
+   if (x < 0 || y < 0 || width <= 0 || height <= 0 || x > state->width-width || y > state->height-height)
+   { snprintf(dcc_error,sizeof dcc_error,"DCC index observation: cell outside canvas\n"); return 0; }
+   return 1;
+}
+static int dcc_index_fill(DCC_INDEX_STATE *state, int x, int y, int width, int height, uint8_t value, uint8_t written)
+{
+   int row;
+   if (!state->buffer) return 1;
+   if (!dcc_index_rect(state,x,y,width,height)) return 0;
+   for (row = 0; row < height; ++row) {
+      memset(state->buffer+(size_t)(y+row)*state->width+x,value,(size_t)width);
+      memset(state->mask+(size_t)(y+row)*state->width+x,written,(size_t)width);
+   }
+   return 1;
+}
+static int dcc_index_copy(DCC_INDEX_STATE *state, uint8_t *destination, uint8_t *destination_mask,
+                          int dx, int dy, int sx, int sy, int width, int height)
+{
+   int row, first = 0, step = 1, n;
+   if (!state->buffer) return 1;
+   if (!dcc_index_rect(state,dx,dy,width,height) || !dcc_index_rect(state,sx,sy,width,height)) return 0;
+   if (destination == state->buffer && dy > sy) { first = height-1; step = -1; }
+   for (n = 0, row = first; n < height; ++n, row += step) {
+      size_t target = (size_t)(dy+row)*state->width+dx;
+      size_t source = (size_t)(sy+row)*state->width+sx;
+      memmove(destination+target,state->buffer+source,(size_t)width);
+      memmove(destination_mask+target,state->mask+source,(size_t)width);
+   }
+   return 1;
+}
+
 // ==========================================================================
 // stage 2 of the decompression of the direction frames
 // return 0 on success, non-zero if error
@@ -996,10 +1028,22 @@ int dcc_make_frames(DCC_S * dcc, int d)
    int             nb_cell, nb_bit,
                    cell_x, cell_y, cell_idx,
                    x, y, f, c;
-   ALLEGRO_BITMAP  * frm_bmp;
+   ALLEGRO_BITMAP  * frm_bmp = NULL;
+   DCC_INDEX_STATE observed = {0};
+   int result = 1, entries_used = 0;
    char            add_error[256];
 
 
+   if (dcc->capture_indices)
+   {
+      observed.width = (int)dir->box.width; observed.height = (int)dir->box.height;
+      observed.area = (size_t)observed.width*(size_t)observed.height;
+      observed.buffer = calloc(observed.area,1); observed.mask = calloc(observed.area,1);
+      observed.frame_data = calloc(observed.area,1); observed.frame_mask = calloc(observed.area,1);
+      dcc->index_frames[d] = calloc((size_t)dcc->header.frames_per_dir,sizeof(DS1EDIT_INDEX_FRAME));
+      if (!observed.buffer || !observed.mask || !observed.frame_data || !observed.frame_mask || !dcc->index_frames[d])
+      { snprintf(dcc_error,sizeof dcc_error,"DCC: cannot allocate index observation\n"); goto done; }
+   }
    // initialised the last_w & last_h of the buffer cells
    for (c=0; c < dir->nb_cells_w * dir->nb_cells_h; c++)
    {
@@ -1015,13 +1059,14 @@ int dcc_make_frames(DCC_S * dcc, int d)
                          "bitmap of %i * %i pixels",
                          (int)dir->box.width, (int)dir->box.height
       );
-      return 1;
+      goto done;
    }
       
    // for all frames
    for (f=0; f < dcc->header.frames_per_dir; f++)
    {
       a5_clear(frm_bmp); // clear the final frame bitmap (to index 0)
+      if (observed.buffer) { memset(observed.frame_data,0,observed.area); memset(observed.frame_mask,0,observed.area); }
       frame = & dcc->frame[d][f];
       nb_cell = frame->nb_cells_w * frame->nb_cells_h;
 
@@ -1037,8 +1082,9 @@ int dcc_make_frames(DCC_S * dcc, int d)
          cell_idx  = cell_x + (cell_y * dir->nb_cells_w);
          buff_cell = & dir->buffer_ptr[cell_idx];
          
+         if (!dcc_index_rect(&observed,cell->x0,cell->y0,cell->w,cell->h)) goto done;
          // equal cell checks
-         if ((pbe->frame != f) || (pbe->frame_cell_index != c))
+         if (entries_used >= dir->pb_nb_entry || (pbe->frame != f) || (pbe->frame_cell_index != c))
          {
             // this buffer cell have an equalcell bit set to 1
             //    so either copy the frame cell or clear it
@@ -1047,6 +1093,7 @@ int dcc_make_frames(DCC_S * dcc, int d)
             {
                // different sizes
                a5_clear(cell->bmp); // set all pixels of the frame cell to 0
+               if (!dcc_index_fill(&observed,cell->x0,cell->y0,cell->w,cell->h,0,0)) goto done;
             }
             else
             {
@@ -1059,6 +1106,8 @@ int dcc_make_frames(DCC_S * dcc, int d)
                     cell->w, cell->h
                );
 
+               if (!dcc_index_copy(&observed,observed.buffer,observed.mask,
+                    cell->x0,cell->y0,buff_cell->last_x0,buff_cell->last_y0,cell->w,cell->h)) goto done;
                // copy it again, into the final frame bitmap
                a5_blit(cell->bmp, frm_bmp,
                     0, 0,
@@ -1075,6 +1124,7 @@ int dcc_make_frames(DCC_S * dcc, int d)
             {
                // fill FRAME cell to color val[0]
                a5_clear_to_color(cell->bmp, pbe->val[0]);
+               if (!dcc_index_fill(&observed,cell->x0,cell->y0,cell->w,cell->h,pbe->val[0],1)) goto done;
             }
             else
             {
@@ -1129,10 +1179,14 @@ int dcc_make_frames(DCC_S * dcc, int d)
                         if (cell_lock != NULL)
                            al_unlock_bitmap(cell->bmp);
                         al_set_target_bitmap(prev_target);
-                        return 1;
+                        goto done;
                      }
                      if (have_bmp)
                         al_put_pixel(x, y, pal_color(pbe->val[pix]));
+                     if (observed.buffer) {
+                        size_t position = (size_t)(cell->y0+y)*observed.width+cell->x0+x;
+                        observed.buffer[position] = pbe->val[pix]; observed.mask[position] = 1;
+                     }
                   }
                }
 
@@ -1150,9 +1204,11 @@ int dcc_make_frames(DCC_S * dcc, int d)
             );
 
             // next pixelbuffer entry
-            pbe++;
+            pbe++; ++entries_used;
          }
 
+         if (!dcc_index_copy(&observed,observed.frame_data,observed.frame_mask,
+              cell->x0,cell->y0,cell->x0,cell->y0,cell->w,cell->h)) goto done;
          // for the buffer cell that was used by this frame cell,
          // save the width & size of the current frame cell
          // (needed for further tests about equalcell)
@@ -1165,12 +1221,27 @@ int dcc_make_frames(DCC_S * dcc, int d)
       }
 
       // save frame
-      dcc_save_frame(dcc, d, f, frm_bmp);
+      if (dcc_save_frame(dcc, d, f, frm_bmp)) goto done;
+      if (observed.buffer)
+      {
+         DS1EDIT_INDEX_FRAME *snapshot = &dcc->index_frames[d][f];
+         snapshot->width = snapshot->stride = observed.width; snapshot->height = observed.height;
+         snapshot->origin_x = (int32_t)dir->box.xmin; snapshot->origin_y = (int32_t)dir->box.ymin;
+         snapshot->frame = f; snapshot->direction = d; snapshot->source_flags = frame->bottom_up;
+         snapshot->pixels_len = observed.area;
+         snapshot->pixels = malloc(observed.area); snapshot->write_mask = malloc(observed.area);
+         if (!snapshot->pixels || !snapshot->write_mask)
+         { snprintf(dcc_error,sizeof dcc_error,"DCC: cannot save index observation\n"); goto done; }
+         memcpy(snapshot->pixels,observed.frame_data,observed.area);
+         memcpy(snapshot->write_mask,observed.frame_mask,observed.area);
+      }
    }
 
-   // end
-   al_destroy_bitmap(frm_bmp);
-   return 0;
+   result = 0;
+done:
+   if (frm_bmp) al_destroy_bitmap(frm_bmp);
+   free(observed.buffer); free(observed.mask); free(observed.frame_data); free(observed.frame_mask);
+   return result;
 }
 
 
@@ -1183,16 +1254,18 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
    int             f;
    char            add_error[80];
    
-   // if already done, return
-   if (dcc->direction[d].bmp != NULL)
-      return 0;
-   
    // in case
-   if ((d < 0) || (d >= dcc->header.directions))
+   if (!dcc || d < 0 || d >= DCC_MAX_DIR || d >= dcc->header.directions)
    {
       sprintf(dcc_error, "dcc_dir_bitstream() : invalid direction, %i is "
                          "not in the range [0; %i]\n",
-                         d, dcc->header.directions);
+                         d, dcc ? dcc->header.directions : 0);
+      return 1;
+   }
+   if (dcc->direction[d].decode_complete) return 0;
+   if (dcc->direction[d].bmp != NULL)
+   {
+      snprintf(dcc_error, sizeof dcc_error, "dcc_dir_bitstream(): partial direction must be reloaded\n");
       return 1;
    }
 
@@ -1202,10 +1275,10 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
    bs.cur_byte    = 0;
    bs.data        = dcc->ptr + dcc->header.dir_offset[d];
    if (d == dcc->header.directions - 1)
-      bs.size = 8 * (dcc->size - dcc->header.dir_offset[d]);
+      bs.size = (UDWORD)((uint64_t)(dcc->size - dcc->header.dir_offset[d])*8);
    else
-      bs.size = 8 * (dcc->header.dir_offset[d + 1] -
-                     dcc->header.dir_offset[d]);
+      bs.size = (UDWORD)((uint64_t)(dcc->header.dir_offset[d + 1] -
+                     dcc->header.dir_offset[d])*8);
    
    // read direction datas
    if (dcc_read_bits( & bs, 32, FALSE, & dcc->direction[d].outsize_coded))
@@ -1300,10 +1373,15 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
       if (dcc->frame[d][f].box.ymax > dcc->direction[d].box.ymax)
          dcc->direction[d].box.ymax = dcc->frame[d][f].box.ymax;
    }
-   dcc->direction[d].box.width =
-      dcc->direction[d].box.xmax - dcc->direction[d].box.xmin + 1;
-   dcc->direction[d].box.height =
-      dcc->direction[d].box.ymax - dcc->direction[d].box.ymin + 1;
+   {
+      int64_t width = (int64_t)dcc->direction[d].box.xmax-dcc->direction[d].box.xmin+1;
+      int64_t height = (int64_t)dcc->direction[d].box.ymax-dcc->direction[d].box.ymin+1;
+      if (width <= 0 || height <= 0 || width > INT_MAX || height > INT_MAX ||
+          (uint64_t)width*height > DCC_INDEX_PIXEL_LIMIT/(uint64_t)dcc->header.frames_per_dir)
+      { snprintf(dcc_error,sizeof dcc_error,"dcc_dir_bitstream(): invalid canvas/decode budget\n"); return 1; }
+      dcc->direction[d].box.width = (long)width;
+      dcc->direction[d].box.height = (long)height;
+   }
 
    // optional bytes data
    if (dcc_optional_datas(dcc, & bs, d))
@@ -1317,6 +1395,14 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
    if (dcc_pixel_values_key(dcc, & bs, d))
       return 1;
 
+   // Every declared substream must fit before any derived pointer is formed.
+   {
+      uint64_t declared = (uint64_t)dcc->direction[d].equal_cell_bitstream_size+
+         dcc->direction[d].pixel_mask_bitstream_size+dcc->direction[d].encoding_type_bitstream_size+
+         dcc->direction[d].raw_pixel_bitstream_size;
+      if (bs.cur_bit_num > bs.size || declared > bs.size-bs.cur_bit_num)
+      { snprintf(dcc_error,sizeof dcc_error,"dcc_dir_bitstream(): truncated declared substreams\n"); return 1; }
+   }
    // init the other bitstreams
    dcc_init_dir_bitstream(dcc, & bs, d);
 
@@ -1364,6 +1450,7 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
       strcat(dcc_error, add_error);
       return 1;
    }
+   dcc->direction[d].decode_complete = TRUE;
    
    return 0;
 }
@@ -1425,7 +1512,7 @@ int dcc_decode(DCC_S * dcc, long dir_bitfield)
    // direction bitstream
    for (d=0; d<dcc->header.directions; d++)
    {
-      if (dir_bitfield & (1 << d))
+      if ((uint32_t)dir_bitfield & (UINT32_C(1) << d))
       {
          if (dcc_dir_bitstream(dcc, d))
             return 1;
@@ -1717,6 +1804,8 @@ void dcc_destroy(DCC_S * dcc)
    // free datas in all directions
    for (d=0; d < dcc->header.directions; d++)
    {
+      ds1edit_index_frames_free(dcc->index_frames[d],(size_t)dcc->header.frames_per_dir);
+      dcc->index_frames[d] = NULL;
       // free datas in all frames for this direction
       for (f=0; f < dcc->header.frames_per_dir; f++)
       {
@@ -1770,4 +1859,61 @@ void dcc_destroy(DCC_S * dcc)
 
    // free general structure of this dcc
    free(dcc);
+}
+
+int dcc_decode_indices(const void *bytes, size_t len, int direction,
+    DS1EDIT_INDEX_FRAME **frames, size_t *count, char *error, size_t cap)
+{
+   DCC_S *dcc = NULL;
+   DS1EDIT_INDEX_FRAME *result = NULL;
+   size_t number = 0, f, row;
+   int flags, success = 0;
+   if (frames) *frames = NULL;
+   if (count) *count = 0;
+   if (error && cap) error[0] = 0;
+   if (!frames || !count || !bytes || len > INT_MAX || len < 15 || direction < 0 || direction >= DCC_MAX_DIR)
+   { if (error && cap) snprintf(error,cap,"DCC: invalid raw decode request"); return 0; }
+   if (!al_is_system_installed())
+   { if (error && cap) snprintf(error,cap,"DCC: initialized memory bitmap runtime unavailable"); return 0; }
+   dcc = dcc_mem_load((void *)bytes,(int)len);
+   if (!dcc) goto done;
+   if (dcc_file_header(dcc)) goto done;
+   if (direction >= dcc->header.directions)
+   { snprintf(dcc_error,sizeof dcc_error,"DCC: direction outside file"); goto done; }
+   dcc->capture_indices = 1;
+   flags = al_get_new_bitmap_flags(); al_set_new_bitmap_flags(ALLEGRO_MEMORY_BITMAP);
+   success = dcc_decode(dcc,(long)(UINT32_C(1) << direction)) == 0;
+   al_set_new_bitmap_flags(flags);
+   if (!success) goto done;
+   success = 0;
+   number = (size_t)dcc->header.frames_per_dir;
+   result = calloc(number,sizeof *result);
+   if (!result) { snprintf(dcc_error,sizeof dcc_error,"DCC: cannot allocate output frames"); goto done; }
+   for (f = 0; f < number; ++f)
+   {
+      DCC_FRAME_S *source = &dcc->frame[direction][f];
+      DS1EDIT_INDEX_FRAME *captured = &dcc->index_frames[direction][f];
+      size_t x = (size_t)(source->box.xmin-dcc->direction[direction].box.xmin);
+      size_t y = (size_t)(source->box.ymin-dcc->direction[direction].box.ymin);
+      DS1EDIT_INDEX_FRAME *out = &result[f];
+      out->width = out->stride = (int32_t)source->width; out->height = (int32_t)source->height;
+      out->origin_x = (int32_t)source->box.xmin; out->origin_y = (int32_t)source->box.ymin;
+      out->source_flags = source->bottom_up; out->direction = direction; out->frame = (int32_t)f;
+      out->pixels_len = (size_t)out->width*(size_t)out->height;
+      out->pixels = malloc(out->pixels_len); out->write_mask = malloc(out->pixels_len);
+      if (!out->pixels || !out->write_mask)
+      { snprintf(dcc_error,sizeof dcc_error,"DCC: cannot allocate cropped frame"); goto done; }
+      for (row = 0; row < (size_t)out->height; ++row)
+      {
+         size_t offset = (y+row)*(size_t)captured->stride+x;
+         memcpy(out->pixels+row*out->stride,captured->pixels+offset,(size_t)out->width);
+         memcpy(out->write_mask+row*out->stride,captured->write_mask+offset,(size_t)out->width);
+      }
+   }
+   *frames = result; *count = number; result = NULL; success = 1;
+done:
+   if (!success && error && cap) snprintf(error,cap,"%s",dcc_error[0] ? dcc_error : "DCC decode unavailable");
+   ds1edit_index_frames_free(result,number);
+   dcc_destroy(dcc);
+   return success;
 }

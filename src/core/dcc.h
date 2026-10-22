@@ -6,6 +6,7 @@
 #define _DCC_INFO_H_
 
 #include "ui/compat.h"
+#include "core/index_frame.h"
 
 
 #define DCC_MAX_DIR    32
@@ -133,6 +134,7 @@ typedef struct DCC_DIRECTION_S
 
    // not in file, for my own purpose
    DCC_BOX_S       box;
+   int             decode_complete;
 } DCC_DIRECTION_S;
 
 typedef struct DCC_HEADER_S
@@ -153,9 +155,11 @@ typedef struct DCC_S
 {
    UBYTE           * ptr; // copy of the dcc in mem
    long            size;  // size of the dcc in mem (in bytes)
+   int             capture_indices; /* observational sidecar, before palette conversion */
    DCC_HEADER_S    header;
    DCC_DIRECTION_S direction [DCC_MAX_DIR];
    DCC_FRAME_S     frame     [DCC_MAX_DIR] [DCC_MAX_FRAME];
+   DS1EDIT_INDEX_FRAME *index_frames[DCC_MAX_DIR]; /* allocated only for observation */
    DCC_BOX_S       box;
 } DCC_S;
 
@@ -179,5 +183,7 @@ void    dcc_debug                  (DCC_S * dcc);
 DCC_S * dcc_disk_load              (char * dcc_name);
 DCC_S * dcc_mem_load               (void * mem_ptr, int mem_size);
 void    dcc_destroy                (DCC_S * dcc);
+int dcc_decode_indices(const void *bytes, size_t len, int direction,
+    DS1EDIT_INDEX_FRAME **frames, size_t *count, char *error, size_t error_cap);
 
 #endif

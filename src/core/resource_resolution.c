@@ -11,6 +11,7 @@
 int misc_load_mpq_file(char *filename, char **buffer, long *buf_len, int output)
 {
    int i, entry, max;
+   void *loaded = NULL;
 
    if (buffer == NULL || buf_len == NULL) return -1;
    *buffer = NULL;
@@ -34,8 +35,9 @@ int misc_load_mpq_file(char *filename, char **buffer, long *buf_len, int output)
       entry = mod_load_in_mem(
           glb_config.mod_dir[i],
           glb_ds1edit.strtmp,
-          buffer,
+          &loaded,
           buf_len);
+      *buffer = loaded;
       if (entry != -1)
       {
          if (output)
@@ -52,9 +54,10 @@ int misc_load_mpq_file(char *filename, char **buffer, long *buf_len, int output)
          glb_mpq = &glb_mpq_struct[i];
          entry = mpq_batch_load_in_mem(
              glb_ds1edit.strtmp,
-             buffer,
+             &loaded,
              buf_len,
              output);
+         *buffer = loaded;
          if (entry != -1)
          {
             if (output)
