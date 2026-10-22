@@ -223,6 +223,7 @@ set(SOURCES
     src/render/canvas.c
     src/render/spritecache.c
     src/render/sw_tables.c
+    src/render/present.c
     # editor/
     src/editor/tiles.c
     src/editor/selection_logic.c

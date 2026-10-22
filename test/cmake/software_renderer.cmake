@@ -55,3 +55,18 @@ ds1edit_sw_add_test(render_spritecache_fixtures test_render_spritecache_fixtures
 ds1edit_sw_pure_test(test_render_sw_tables test_render_sw_tables.c
     ${_sw}/sw_tables.c ${_core}/palette.c)
 ds1edit_sw_add_test(render_sw_tables test_render_sw_tables)
+# --- Task 6: present ---------------------------------------------------------
+ds1edit_visual_test(test_render_present ALLEGRO SOURCES test_render_present.c
+    ${_sw}/present.c ${_sw}/canvas.c ${_vsup} ${_vglobals})
+ds1edit_sw_add_test(render_present test_render_present)
+
+# Display readback of the locked present path, one run per driver. Windowed
+# only; each prints IGNORED when no display can be created.
+ds1edit_visual_test(test_render_present_readback ALLEGRO SOURCES test_render_present_readback.c
+    ${_sw}/present.c ${_sw}/canvas.c ${_vglobals})
+add_test(NAME render_present_readback_d3d COMMAND test_render_present_readback d
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+add_test(NAME render_present_readback_opengl COMMAND test_render_present_readback g
+         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+set_tests_properties(render_present_readback_d3d render_present_readback_opengl
+    PROPERTIES LABELS display TIMEOUT 60)
