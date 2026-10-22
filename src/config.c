@@ -12,6 +12,7 @@
 #include "config.h"
 #include "core/export_presets.h"
 #include "core/compose_presets.h"
+#include "render/render_select.h"
 
 // ==========================================================================
 // create a new config file
@@ -85,6 +86,14 @@ void ini_create(char *ininame)
        "full_screen   = YES\n"
        "screen_width  = 800\n"
        "screen_height = 600\n"
+       "\n"
+       "\n"
+       "; map renderer: software composes the map in 8-bit palette indices on\n"
+       "; the CPU and uploads one finished frame (no 3D acceleration needed);\n"
+       "; gpu draws every tile through the graphics driver; auto picks software\n"
+       "; when the driver is a software rasterizer (WARP, llvmpipe, GDI Generic)\n"
+       "; ======================================================================\n"
+       "renderer = gpu\n"
        "\n"
        "\n"
        "; Try to use this refresh rate, if possible. Not all drivers are able to\n"
@@ -303,7 +312,8 @@ void ini_read(char *ininame)
       T_INT,
       T_GAM,
       T_YES,
-      T_ZOOM
+      T_ZOOM,
+      T_RENDERER
    } TYPE_E;
    static struct // 'static' because we need to keep the default string values
    {
@@ -325,6 +335,7 @@ void ini_read(char *ininame)
            {"patch_d2", T_MPQ, &glb_config.mpq_file[MPQ_SLOT_PATCH_D2], ""},
            {"mod_dir", T_MOD, &glb_config.mod_dir[0], ""},
            {"full_screen", T_YES, &glb_config.fullscreen, "YES"},
+           {"renderer", T_RENDERER, &glb_config.renderer, "gpu"},
            {"screen_width", T_INT, &glb_config.screen.width, (void *)800},
            {"screen_height", T_INT, &glb_config.screen.height, (void *)600},
            {"refresh_rate", T_INT, &glb_config.screen.refresh, (void *)60},
@@ -476,6 +487,18 @@ void ini_read(char *ininame)
       case T_ZOOM:
          if (strlen(str))
             *((int *)datas[i].data_ptr) = config_zoom_from_string(str);
+         break;
+
+      // renderer = software | gpu | auto
+      case T_RENDERER:
+         n = render_select_parse(str);
+         if (n < 0)
+         {
+            fprintf(stderr, "ini_read(): renderer = %s is not software, gpu or auto; "
+                            "using gpu\n", str);
+            n = DS1EDIT_RENDERER_GPU;
+         }
+         *((int *)datas[i].data_ptr) = n;
          break;
       }
       i++;

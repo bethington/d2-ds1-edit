@@ -80,6 +80,15 @@ screen_width  = 1280
 screen_height = 720
 
 
+; Map renderer. software composes the map in 8-bit palette indices on the
+; CPU and uploads one finished frame per refresh -- use it on virtual
+; machines, Remote Desktop, or any machine without a working 3D driver.
+; gpu draws every tile through the graphics driver. auto picks software
+; when the driver is a software rasterizer (WARP, llvmpipe, GDI Generic).
+; Valid values: software, gpu, auto. Default: gpu.
+renderer = gpu
+
+
 ; Try to use this refresh rate, if possible. Not all drivers can control
 ; this at all, and even when they can, not all rates will be possible on
 ; all hardware, so the actual settings may differ from what you requested.

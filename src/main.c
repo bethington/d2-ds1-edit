@@ -54,6 +54,8 @@ October 30 2011 :
 #include "core/palette.h"
 #include "ui/interface.h"
 #include "render/preview.h"
+#include "render/render_select.h"
+#include "render/display_device.h"
 #include "cli/cli.h"
 #include "platform.h"
 #include "ui/ui_assets.h"
@@ -990,29 +992,6 @@ static ALLEGRO_DISPLAY * ds1edit_try_create_display(void)
 }
 
 
-/* Does this OpenGL renderer string name a software rasterizer?
- *
- * "GDI Generic" is Microsoft's OpenGL 1.1 fallback, handed out when no vendor
- * ICD is installed or when the context could not reach the real card -- over
- * a remote desktop session, say. Mesa's llvmpipe/softpipe/swrast are the same
- * situation on Linux. Any of them draw the map correctly, at well under one
- * frame per second. */
-static int ds1edit_renderer_is_software(const char *renderer)
-{
-   static const char *software[] = {
-       "GDI Generic", "llvmpipe", "softpipe", "swrast", "Software Rasterizer"};
-   size_t i;
-
-   if (renderer == NULL)
-      return 0;
-
-   for (i = 0; i < sizeof(software) / sizeof(software[0]); i++)
-      if (strstr(renderer, software[i]) != NULL)
-         return 1;
-
-   return 0;
-}
-
 /* Record which graphics driver -- and which actual GPU -- the display ended
  * up on.
  *
@@ -1049,32 +1028,23 @@ static void ds1edit_report_display_driver(ALLEGRO_DISPLAY *d)
            al_get_display_width(d), al_get_display_height(d), driver,
            (flags & ALLEGRO_FULLSCREEN) ? ", fullscreen" : "");
 
-#ifdef DS1EDIT_HAVE_GL
-   if (flags & ALLEGRO_OPENGL)
    {
-      /* Targeting the backbuffer makes this display's context current, which
-         glGetString needs -- ask before that and the strings can come back
-         NULL. */
-      const char *vendor;
-      const char *renderer;
+      char device[256];
 
-      al_set_target_backbuffer(d);
-      vendor   = (const char *) glGetString(GL_VENDOR);
-      renderer = (const char *) glGetString(GL_RENDERER);
-
-      snprintf(glb_display_driver, sizeof(glb_display_driver), "%s: %s",
-               driver, renderer ? renderer : "?");
-      fprintf(stderr, "display: renderer \"%s\", vendor \"%s\"\n",
-              renderer ? renderer : "?", vendor ? vendor : "?");
-
-      if (ds1edit_renderer_is_software(renderer))
-         fprintf(stderr,
-                 "display: WARNING -- that is a software rasterizer, not a "
-                 "GPU. Expect well under one frame per second. Install the "
-                 "graphics vendor's driver, and run on the machine's own "
-                 "console rather than a remote desktop session.\n");
+      if (display_device_name(d, device, sizeof(device)))
+      {
+         if (flags & ALLEGRO_OPENGL)
+            snprintf(glb_display_driver, sizeof(glb_display_driver), "%s: %s",
+                     driver, device);
+         fprintf(stderr, "display: renderer \"%s\"\n", device);
+         if (render_select_is_software_device(device))
+            fprintf(stderr,
+                    "display: WARNING -- that is a software rasterizer, not a "
+                    "GPU. With renderer = gpu expect well under one frame per "
+                    "second; set renderer = software (or auto) in Ds1edit.ini, "
+                    "or install the graphics vendor's driver.\n");
+      }
    }
-#endif /* DS1EDIT_HAVE_GL */
 
    fprintf(stderr,
            "display: if the map area is black but the status bar draws, "
@@ -1848,6 +1818,10 @@ int main(int argc, char *argv[])
       fprintf(stderr, "done\n");
    }
 
+   /* No display yet (and none at all in headless mode): auto cannot see the
+      device here, so it means gpu until the display exists. */
+   render_select_set_active(render_select_resolve(glb_config.renderer, NULL));
+
    // headless mode : render one frame and save to file, then exit
    if (glb_ds1edit.cmd_line.headless_mode == TRUE)
    {
@@ -1908,6 +1882,24 @@ int main(int argc, char *argv[])
              glb_config.fullscreen ? "Fullscreen" : "Windowed");
          ds1edit_error(tmp);
       }
+   }
+
+   /* Pick the map renderer now that the bound device is known. */
+   {
+      char device[256];
+      int  active;
+
+      if (!display_device_name(a5_display, device, sizeof(device)))
+         device[0] = 0;
+      active = render_select_resolve(glb_config.renderer, device[0] ? device : NULL);
+      render_select_set_active(active);
+      printf("renderer: %s (renderer = %s, device \"%s\")\n",
+             render_select_name(active), render_select_name(glb_config.renderer),
+             device[0] ? device : "unknown");
+      fprintf(stderr, "renderer: %s (renderer = %s, device \"%s\")\n",
+              render_select_name(active), render_select_name(glb_config.renderer),
+              device[0] ? device : "unknown");
+      fflush(stdout);
    }
 
    sprintf(

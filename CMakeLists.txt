@@ -224,6 +224,8 @@ set(SOURCES
     src/render/spritecache.c
     src/render/sw_tables.c
     src/render/present.c
+    src/render/render_select.c
+    src/render/display_device.c
     # editor/
     src/editor/tiles.c
     src/editor/selection_logic.c

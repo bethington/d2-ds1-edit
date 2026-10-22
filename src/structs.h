@@ -164,6 +164,7 @@ extern GAMMA_S glb_gamma_str[GC_MAX];
 typedef struct CONFIG_S
 {
    int      fullscreen;
+   int      renderer;     // DS1EDIT_RENDERER_* (render/render_select.h): renderer = software|gpu|auto
    char     * d2_install;   // optional D2 install dir; auto-detected if empty
    char     * pd2_dir;      // optional Project Diablo 2 folder; auto-detected if empty
    int      use_pd2;        // D2_USE_PD2_AUTO / _YES / _NO
