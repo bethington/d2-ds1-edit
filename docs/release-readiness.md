@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 41 of 42
+**Hold release.** The isolated `release/113c-testing` worktree passes 42 of 43
 Windows CTest suites, including recorded original-game palette replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
@@ -20,7 +20,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 163 Python tests and 41/42 CTest suites; source-line coverage remains
+run passed 163 Python tests and 42/43 CTest suites; source-line coverage remains
 unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -62,6 +62,16 @@ Shared-comparator controls detect a seven-bit tile mask, identity orientation
 table, wrong AnimData record stride and case-sensitive hash. These are authored
 checks; original PL2 channel interpretation and original AnimData/decoder
 observations remain unavailable. D1 is not fully qualified.
+
+D2 now has eight real DC6 cases covering indexed pixels, signed origins,
+direction/frame ordering, short rows, required-prefix truncations, invalid
+offsets/runs, clipped bitmap writes and explicit literal-versus-skip masks.
+They pass native Windows and MSVC x86 AddressSanitizer. A reproduced animation
+loader bug accepted an over-wide run and cached partial output; it now uses the
+checked raw parser and publishes only a complete direction. DCC/DT1 raw output,
+composition/export integration and independent original decoder observations
+are still pending. DC6 source flip flags are preserved; their game effect is
+unverified and no new flip interpretation has been invented.
 
 ## Implementation progress
 

@@ -419,6 +419,11 @@ target_compile_definitions(test_animdata_lookup PRIVATE
     ANIMDATA_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/animdata-authored.bin")
 add_test(NAME animdata_lookup COMMAND test_animdata_lookup)
 
+add_executable(test_dc6_decode test_dc6_decode.c ../src/core/dc6.c ../src/core/index_frame.c ../src/globals.c)
+target_include_directories(test_dc6_decode PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_dc6_decode PRIVATE unity ds1edit_allegro)
+add_test(NAME dc6_decode COMMAND test_dc6_decode)
+
 add_executable(test_resource_probe test_resource_probe.c
     ../src/core/resource_resolution.c ../src/core/d2install.c ../src/platform.c
     ../src/mpq/MpqView.c ../src/mpq/Dcl_tbl.c ../src/mpq/Explode.c ../src/mpq/Wav_unp.c)
@@ -476,7 +481,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
 
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
-            test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup)
+            test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup test_dc6_decode)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

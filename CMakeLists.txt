@@ -193,6 +193,7 @@ set(SOURCES
     src/core/ds1.c
     src/core/ds1_objects.c
     src/core/resource_resolution.c
+    src/core/index_frame.c
     src/core/ds1_save_io.c
     src/core/ds1_manager.c
     src/core/asset_export.c
