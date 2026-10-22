@@ -3,10 +3,34 @@
 Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 [GitHub releases page](https://github.com/bethington/d2-ds1-edit/releases).
 
-## Unreleased
+## 2.2.0
+
+### Added
+
+- **Install auto-detection, including Project Diablo 2.** With `d2_install`
+  blank the editor now finds Diablo II from, in order, `HKCU\Software\Blizzard
+  Entertainment\Diablo II`, the HKLM key (64-bit and WOW6432Node views), the
+  `Diablo II` Uninstall entry (HKCU, HKLM, WOW6432Node), then common folders.
+  Trailing slashes are normalised and an invalid registry path falls through to
+  the next step. Project Diablo 2 is found from `pd2_dir`, its Uninstall entry
+  or the `ProjectD2` folder next to Diablo II. New `use_pd2 = auto | yes | no`
+  (default `auto`): when PD2 is in use its archives (`pd2data`, `pd2maps`,
+  `pd2assets`, `pd2monchars`, `ProjectD2\patch_d2`) are searched after `mod_dir`
+  and before `patch_d2`, `d2exp`, `d2data`, `d2char`. Startup logs which data
+  set is active. Windows reads the registry; Linux and macOS probe common
+  folders. The CLI gains `--pd2-dir=` and `--use-pd2=`. The scripted vanilla
+  lanes (smoke, render cases, frame-rate test) pin `use_pd2 = no`.
+- **Frame-rate test.** `scripts/perf/fps_test.py` measures render time per map,
+  driver and window size, fails on memory-bitmap draws or >16.7 ms at 1080p,
+  and can profile failing cases with WPR or perf. Local CTest `perf_fps`.
 
 ### Fixed
 
+- **The GPU path is guarded against silent slowdowns.** Every bitmap draw now
+  checks for a memory bitmap on a video target and warns once; `--selftest`
+  fails on any, and reports frame-time percentiles (`--selftest-report=`). The
+  display-lost/found events restore bitmaps to the GPU, and exit frees them
+  first (OpenGL exit 2.6 s to 0.14 s on a large map).
 - **Saving a map is safer.** A save now goes through a staging file, keeps a
   backup, and rolls back if anything fails. A failed save shows an error and
   leaves the editor open with your edits intact; it no longer ends the program.
@@ -25,6 +49,13 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 - **Saving a project copy** handles sibling folders that share a name prefix,
   over-long paths and trailing separators, and a project copy now finds its
   preset.
+- **Maps outside the area lists keep their folder's Act palette.** A DS1 with no
+  preset or LvlTypes row and no act field of its own had been drawn with the Act 1
+  palette; the browser group's Act is now used as a last resort.
+- **The core golden screenshots are rebuilt from vanilla 1.13c inputs.** Five of
+  the six references were regenerated (the old ones encoded the previous tile
+  variant choice, and `act5_town` was a PD2 mod render); all six pass at
+  tolerance 4.
 - **Tile variants are picked by rarity as the game does**
   (`misc_check_tiles_conflicts`). Some maps drew a different variant of a tile
   than the original game.
