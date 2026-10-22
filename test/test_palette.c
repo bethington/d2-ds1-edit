@@ -55,7 +55,7 @@ void test_d2_palette_basic_conversion(void)
     d2_pal[2] = 0;
     d2_pal[3] = 0;
 
-    /* Set index 1 to red (255,0,0) */
+    /* PL2 display RGB: index 1 is red (255,0,0). */
     d2_pal[4] = 255;
     d2_pal[5] = 0;
     d2_pal[6] = 0;
@@ -67,7 +67,7 @@ void test_d2_palette_basic_conversion(void)
     d2_pal[10] = 0;
     d2_pal[11] = 0;
 
-    /* Set index 3 to blue (0,0,255) */
+    /* Index 3 is blue (0,0,255). */
     d2_pal[12] = 0;
     d2_pal[13] = 0;
     d2_pal[14] = 255;
@@ -113,6 +113,41 @@ void test_d2_palette_basic_conversion(void)
     }
 }
 
+void test_act3_bog_ground_uses_pl2_display_order(void)
+{
+    uint8_t pl2_base[1024] = {0};
+    RGBA_PALETTE pal;
+
+    /* Act 3 Pal.PL2 entry 230 is 20,16,4. BogE.ds1 uses this index for
+     * ground: it must render brown, not the blue 4,16,20. */
+    pl2_base[230 * 4 + 0] = 20;
+    pl2_base[230 * 4 + 1] = 16;
+    pl2_base[230 * 4 + 2] = 4;
+    palette_d2_to_rgba(pl2_base, sizeof(pl2_base), NULL, &pal);
+
+    TEST_ASSERT_EQUAL_UINT8(20, pal.colors[230].r);
+    TEST_ASSERT_EQUAL_UINT8(16, pal.colors[230].g);
+    TEST_ASSERT_EQUAL_UINT8(4, pal.colors[230].b);
+}
+
+void test_act1_header_red_uses_pl2_display_order(void)
+{
+    uint8_t pl2_base[1024] = {0};
+    RGBA_PALETTE pal;
+
+    /* All five shipped act PL2s use 252,44,0 at index 98. The editor's
+     * top header uses that index for red labels; a channel swap makes it
+     * blue (0,44,252). */
+    pl2_base[98 * 4 + 0] = 252;
+    pl2_base[98 * 4 + 1] = 44;
+    pl2_base[98 * 4 + 2] = 0;
+    palette_d2_to_rgba(pl2_base, sizeof(pl2_base), NULL, &pal);
+
+    TEST_ASSERT_EQUAL_UINT8(252, pal.colors[98].r);
+    TEST_ASSERT_EQUAL_UINT8(44, pal.colors[98].g);
+    TEST_ASSERT_EQUAL_UINT8(0, pal.colors[98].b);
+}
+
 void test_gamma_correction_applied(void)
 {
     uint8_t d2_pal[1024];
@@ -126,7 +161,7 @@ void test_gamma_correction_applied(void)
     for (i = 0; i < 256; i++)
         gamma_table[i] = (uint8_t)(i / 2);
 
-    /* Set index 1 to (200, 100, 50) */
+    /* PL2 display RGB for (200, 100, 50). */
     d2_pal[4] = 200;
     d2_pal[5] = 100;
     d2_pal[6] = 50;
@@ -153,7 +188,7 @@ void test_identity_gamma_no_change(void)
     for (i = 0; i < 256; i++)
         gamma_table[i] = (uint8_t)i;
 
-    /* Set index 10 to (42, 84, 168) */
+    /* PL2 display RGB for (42, 84, 168). */
     d2_pal[40] = 42;
     d2_pal[41] = 84;
     d2_pal[42] = 168;
@@ -329,6 +364,8 @@ int main(void)
     /* Palette conversion */
     RUN_TEST(test_null_palette_produces_grayscale);
     RUN_TEST(test_d2_palette_basic_conversion);
+    RUN_TEST(test_act3_bog_ground_uses_pl2_display_order);
+    RUN_TEST(test_act1_header_red_uses_pl2_display_order);
     RUN_TEST(test_gamma_correction_applied);
     RUN_TEST(test_identity_gamma_no_change);
 

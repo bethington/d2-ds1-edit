@@ -453,7 +453,7 @@ split by layer.
 | 8–13 | `prop2` | **`sub_index`** | — | — | — | — | — | — | — |
 | 14–15 | `prop2 & 0xC0` | **never set** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | 16 | `prop3 & 0x01` | unknown | 239 | 0 | 1 | 20 | 2 | 0 | 0 |
-| 17 | `prop3 & 0x02` | **Unwalkable** | 152 115 | 185 | 150 | 9 062 | 26 | 65 | 20 |
+| 17 | `prop3 & 0x02` | **Unwalkable** | 152 515 | 185 | 150 | 9 062 | 26 | 65 | 20 |
 | 18–19 | `prop3 & 0x0C` | **never set** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | 20–25 | `prop3>>4`, `prop4 & 0x03` | **`main_index`** | — | — | — | — | — | — | — |
 | 26 | `prop4 & 0x04` | unknown — **not part of `main_index`** | 1 | 0 | 1 | 44 | 37 | 0 | 0 |

@@ -25,9 +25,10 @@ DS1Edit is a level editor for Diablo II, allowing creation and modification of g
 - **[Troubleshooting](reference/troubleshooting.md)** - Common issues and solutions
 - **[COF Pipeline](guides/cof-pipeline-1.13c.md)** - COF animation pipeline, reverse-engineered from the 1.13c DLLs
 
-### Project Reports
-- Reports in [internal/](internal/) document historical analysis
-  and migration work (Allegro integration, data analysis, etc.)
+### Design Plans
+- Plans in [plans/](plans/) record the design reasoning behind shipped
+  features -- MPQ integration, character composition, export presets and
+  progress. Kept for intent, not maintained as current documentation.
 
 ## Quick Reference
 

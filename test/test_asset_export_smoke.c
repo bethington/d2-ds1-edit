@@ -230,6 +230,17 @@ static void test_dt1_header_bounds_validation(void)
       valid_dt1_header_fixture,
       (long) sizeof(valid_dt1_header_fixture)));
 
+   /* The second dword is flags, not a fixed "minor version" of 6. */
+   * (int32_t *) (valid_dt1_header_fixture + 4) = 7;
+   TEST_ASSERT_TRUE(asset_export_dt1_header_looks_valid(
+      valid_dt1_header_fixture,
+      (long) sizeof(valid_dt1_header_fixture)));
+   * (int32_t *) (valid_dt1_header_fixture + 4) = 8;
+   TEST_ASSERT_FALSE(asset_export_dt1_header_looks_valid(
+      valid_dt1_header_fixture,
+      (long) sizeof(valid_dt1_header_fixture)));
+   * (int32_t *) (valid_dt1_header_fixture + 4) = 6;
+
    * (int32_t *) (valid_dt1_header_fixture + 268) = 2;
    TEST_ASSERT_FALSE(asset_export_dt1_header_looks_valid(
       valid_dt1_header_fixture,

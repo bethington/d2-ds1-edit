@@ -175,7 +175,8 @@ void dt1_bh_update(int i)
    for (b = 0; b < glb_dt1[i].block_num; b++)
    {
       bh_ptr->direction = *(const int32_t *)ptr;
-      bh_ptr->roof_y = *(WORD *)(ptr + 4);
+      /* D2Client zero-extends this roof offset from the DT1's 16-bit word. */
+      bh_ptr->roof_y = *(const uint16_t *)(ptr + 4);
       bh_ptr->sound = *(UBYTE *)(ptr + 6);
       bh_ptr->animated = *(UBYTE *)(ptr + 7);
       bh_ptr->size_y = *(const int32_t *)(ptr + 8);
@@ -208,7 +209,9 @@ static int dt1_headers_are_valid(int i)
       return FALSE;
    if (glb_dt1[i].buff_len < DT1_FIXED_HEADER_SIZE)
       return FALSE;
-   if (glb_dt1[i].x1 != 7 || glb_dt1[i].x2 != 6)
+   /* The second dword is flags, not a minor version. Bit 0 can be set on
+    * serialized tile resources; the disk layout we decode has bits 1/2 set. */
+   if (glb_dt1[i].x1 != 7 || (glb_dt1[i].x2 & ~1) != 6)
       return FALSE;
    if (glb_dt1[i].block_num < 0 || glb_dt1[i].bh_start < 0)
       return FALSE;
@@ -243,7 +246,9 @@ void dt1_fill_subt(SUB_TILE_S *ptr, int i, long tiles_ptr, int s)
    ptr->x_grid = *(UBYTE *)(st_ptr + 6);
    ptr->y_grid = *(UBYTE *)(st_ptr + 7);
    ptr->format = *(WORD *)(st_ptr + 8);
-   ptr->length = *(const int32_t *)(st_ptr + 10);
+   /* The RLE length is a 16-bit field. Bytes 12-15 are reserved, and may
+    * contain data in a modded DT1 without extending this payload. */
+   ptr->length = *(const uint16_t *)(st_ptr + 10);
    // skip 2 bytes : unknown2
    ptr->data_offset = *(const int32_t *)((UBYTE *)st_ptr + 16);
 }

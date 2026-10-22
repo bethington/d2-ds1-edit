@@ -7,6 +7,7 @@
 #include "core/cof.h"
 #include "editor/paths.h"
 #include "editor/objects.h"
+#include "editor/selection_logic.h"
 #include "ui/input.h"
 
 
@@ -1680,6 +1681,7 @@ int editobj_identical_lab_del(int ds1_idx, int o)
 int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
 {
    static int  old_ds1_idx = -1, old_t, old_o, cur_type;
+   static int  box_active = FALSE, box_start_x, box_start_y;
    static enum {OM_NONE, OM_NEW, OM_ADD, OM_DEL, OM_MOV, OM_EDT, OM_INS} old_mode;
    int         t=0, o=0, redraw = FALSE;
    static int  start_cx, start_cy, start_mx, start_my;
@@ -1702,6 +1704,7 @@ int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
    // environement managment
    if (ds1_idx != old_ds1_idx)
    {
+      box_active = FALSE;
       // init the backup datas, the very first time
       if (old_ds1_idx == -1)
       {
@@ -1771,6 +1774,9 @@ int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
    else if (old_mode != OM_MOV)
    {
       // NOT moving obj or label
+
+      if (!(mb & 1))
+         box_active = FALSE;
       
       if (editobj_over_obj_lab(ds1_idx, & t, & o, cx, cy, mx, my))
          redraw = TRUE;
@@ -1779,9 +1785,15 @@ int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
       {
          // button 1 pressed (& not moving obj or label)
 
-         if (key_pressed(KEY_ALT) || key_pressed(KEY_ALTGR))
+         if (box_active || key_pressed(KEY_ALT) || key_pressed(KEY_ALTGR))
          {
-            if (o != -1)
+            /* Alt-drag from an unselected point adds all object centers in
+             * the rectangle. Starting on a selected object still moves it. */
+            if (!box_active && o != -1 &&
+                ((cur_type == 1 && t == 1 &&
+                  IS_SELECTED(glb_ds1[ds1_idx].obj[o].label.flags)) ||
+                 (cur_type == 2 && t == 2 &&
+                  IS_SELECTED(glb_ds1[ds1_idx].obj[o].flags))))
             {
                // moving objects / labels
                start_cx = cx;
@@ -1805,6 +1817,27 @@ int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
                      editobj_prepare_undo(ds1_idx);
                      editobj_prepare_moving(ds1_idx);
                      old_mode = OM_MOV;
+                  }
+               }
+            }
+            else
+            {
+               if (!box_active)
+               {
+                  box_active = TRUE;
+                  box_start_x = cx;
+                  box_start_y = cy;
+                  cur_type = 2;
+               }
+               for (i = 0; i < glb_ds1[ds1_idx].obj_num; i++)
+               {
+                  OBJ_S *obj = &glb_ds1[ds1_idx].obj[i];
+                  if (!IS_SELECTED(obj->flags) &&
+                      selection_point_in_box(box_start_x, box_start_y,
+                                             cx, cy, obj->x, obj->y))
+                  {
+                     SET_SELECTED(obj->flags);
+                     redraw = TRUE;
                   }
                }
             }
@@ -2014,7 +2047,10 @@ int editobj_handler(int ds1_idx, int cx, int cy, int mx, int my, int mb)
             redraw = TRUE;
             anim_update_gfx(FALSE);
          }
-         else if (key_pressed(KEY_U) && (key_pressed(KEY_LCONTROL) || key_pressed(KEY_RCONTROL)))
+         else if (input_undo_shortcut_hit(input_properties_panel_owns_undo(
+                     glb_ds1edit.props_panel_visible,
+                     glb_ds1edit.props_panel.editing,
+                     glb_ds1edit.props_panel.pending_count)))
          {
             // undo last modification (movement / copy / delete / edit)
             if (glb_ds1[ds1_idx].can_undo_obj)

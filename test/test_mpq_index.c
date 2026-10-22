@@ -129,6 +129,26 @@ void test_find_respects_ds1_count(void)
    TEST_ASSERT_NULL    (mpq_index_find_by_ds1_name_in(arr, 1, "unused.ds1", NULL));
 }
 
+void test_full_path_chooses_matching_preset_over_same_basename(void)
+{
+   PRESET_ENTRY_S arr[2];
+   const PRESET_ENTRY_S *hit;
+
+   seed(&arr[0], 836, "Act 4 - Lava", "Act4/Lava/LavaX.ds1");
+   seed(&arr[1], 900, "Act 5 - Lava", "ACT4\\Expansion\\lavaX.ds1");
+
+   hit = mpq_index_find_by_ds1_path_in(arr, 2,
+      "data/global/tiles/act4/expansion/LAVAX.DS1", NULL);
+   TEST_ASSERT_NOT_NULL(hit);
+   TEST_ASSERT_EQUAL_INT(900, hit->def);
+   hit = mpq_index_find_by_ds1_path_in(arr, 2,
+      "D:\\mods\\data\\Global\\Tiles\\ACT4\\Expansion\\lavaX.ds1", NULL);
+   TEST_ASSERT_NOT_NULL(hit);
+   TEST_ASSERT_EQUAL_INT(900, hit->def);
+   TEST_ASSERT_NULL(mpq_index_find_by_ds1_path_in(arr, 2,
+      "Act1/Other/LavaX.ds1", NULL));
+}
+
 
 int main(void)
 {
@@ -140,6 +160,7 @@ int main(void)
    RUN_TEST(test_find_scans_all_file_slots);
    RUN_TEST(test_find_misses_return_null);
    RUN_TEST(test_find_respects_ds1_count);
+   RUN_TEST(test_full_path_chooses_matching_preset_over_same_basename);
 
    return UNITY_END();
 }

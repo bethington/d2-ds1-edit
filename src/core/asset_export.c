@@ -381,7 +381,9 @@ int asset_export_dt1_header_looks_valid(const void *buffer, long len)
    memcpy(&block_num, bytes + 268, sizeof(block_num));
    memcpy(&bh_start,  bytes + 272, sizeof(bh_start));
 
-   if (x1 != 7 || x2 != 6)
+   /* x2 is a flags dword. A serialized DT1 may set bit 0 in addition to
+    * the usual disk-layout bits 1 and 2. */
+   if (x1 != 7 || (x2 & ~1) != 6)
       return 0;
    if (block_num < 0 || bh_start < 0)
       return 0;

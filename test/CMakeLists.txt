@@ -2,10 +2,17 @@
 add_library(unity STATIC unity/unity.c)
 target_include_directories(unity PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/unity)
 
-# Placeholder test (validates the test infrastructure)
-add_executable(test_placeholder test_placeholder.c)
-target_link_libraries(test_placeholder PRIVATE unity)
-add_test(NAME placeholder COMMAND test_placeholder)
+add_executable(test_selection_logic test_selection_logic.c ../src/editor/selection_logic.c)
+target_link_libraries(test_selection_logic PRIVATE unity)
+target_include_directories(test_selection_logic PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME selection_logic COMMAND test_selection_logic)
+
+add_executable(test_editor_selection test_editor_selection.c
+    ../src/editor/tiles.c ../src/editor/selection_logic.c)
+target_link_libraries(test_editor_selection PRIVATE unity ds1edit_allegro)
+target_include_directories(test_editor_selection PRIVATE
+    ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/mpq)
+add_test(NAME editor_selection COMMAND test_editor_selection)
 
 # Export helpers: screenshot naming regression checks
 add_executable(test_export_common test_export_common.c ../src/core/export_common.c)

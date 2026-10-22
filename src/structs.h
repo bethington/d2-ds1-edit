@@ -1156,7 +1156,7 @@ extern DS1_S * glb_ds1;
 typedef struct BLOCK_S
 {
    long       direction;
-   WORD       roof_y;
+   UWORD      roof_y;
    UBYTE      sound;
    UBYTE      animated;
    long       size_y;

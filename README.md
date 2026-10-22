@@ -4,6 +4,44 @@ A level editor for Diablo II that allows creation and modification of game maps 
 
 DS1Edit is a continuation of [Paul Siramy's `win_ds1edit`](http://paul.siramy.free.fr/_divers/ds1/dl_ds1edit.html), the Diablo II community's DS1 editor since 2002, ported from Allegro 4 to Allegro 5 and extended. See [Acknowledgments](#acknowledgments) and [NOTICE](NOTICE).
 
+## Configure once. Launch. Choose your map.
+
+Point DS1Edit at your Diablo II installation in `Ds1edit.ini`, then launch the
+editor and choose maps from its built-in browser. Everyday use needs no
+command-line arguments, map IDs, or separate launcher.
+
+![DS1Edit displaying Harrogath, with the Act and map browser on the left and the properties panel on the right](docs/assets/images/editor-harrogath.png)
+
+*The editor in action: browse maps by Act, edit the map, and
+inspect its properties in the same window.*
+
+### Why try this continuation?
+
+- **Easier to get started:** one install-folder setting resolves the standard
+  game archives; maps and assets load directly from your MPQs.
+- **Quicker iteration:** GPU-accelerated rendering and tilesets that stay loaded
+  when switching maps. The [2.1.0 release measurements](https://github.com/bethington/d2-ds1-edit/releases/tag/v2.1.0)
+  improved first-map loading from 23.3 seconds to 0.5 seconds, and another map
+  sharing its tileset from 9.4 seconds to 2 milliseconds compared with earlier
+  builds of this continuation.
+- **Built-in map discovery:** browse areas grouped by Act, including an Unlisted
+  group for map fragments the game tables do not name.
+- **A workflow for your mod:** loose files in a configured mod folder take
+  priority over base-game assets, without repacking archives.
+- **Modern platform support:** Windows, Linux, and macOS builds, plus a map
+  viewport that grows when you resize the window.
+- **More export options:** full-map PNGs, tile and sprite frame exports, and
+  layered animation composition to animated PNG.
+
+<details>
+<summary>See a full-map PNG export of Harrogath</summary>
+
+![Full-map Harrogath render exported by DS1Edit](docs/assets/images/harrogath-map-export.png)
+
+*An existing reference render showing full-map PNG output.*
+
+</details>
+
 ## Download
 
 **[Download the latest release](https://github.com/bethington/d2-ds1-edit/releases/latest)** — Windows, Linux, and macOS builds are published for every tag.
@@ -37,22 +75,21 @@ You need your own copy of Diablo II (Classic or LoD) — the editor reads tiles 
 
 ## Quick Start
 
-```bash
-# Prerequisites: Visual Studio 2019+, vcpkg with Allegro 5
-vcpkg install allegro5:x86-windows
+1. [Download the latest release](https://github.com/bethington/d2-ds1-edit/releases/latest)
+   for your platform and unpack it. See the runtime dependencies above.
+2. Copy `Ds1edit.ini.sample` to `Ds1edit.ini` beside the executable and set your
+   Diablo II install folder:
 
-# Build
-cmake --preset default
-cmake --build --preset release
+   ```ini
+   d2_install = C:\Diablo2
+   ```
 
-# Configure (first run)
-cd bin
-copy Ds1edit.ini.sample Ds1edit.ini
-# Edit Ds1edit.ini to set your Diablo II MPQ paths
+3. Launch `ds1edit.exe` on Windows, or `ds1edit` on Linux/macOS, with no arguments.
+   Choose a map from the built-in browser.
 
-# Run
-bin\ds1edit.exe assets\act5_town.ini
-```
+You do not need to enter a DS1 path, LevelType ID, or LevelDef value to browse
+and open maps. Command-line options remain available for automation and direct
+file opening. To compile the editor yourself, see [Building](#building).
 
 ## Features
 
@@ -68,8 +105,8 @@ bin\ds1edit.exe assets\act5_town.ini
 ## Building
 
 ```bash
-# Windows -- vcpkg + Visual Studio
-cmake --preset default           # Configure (uses vcpkg toolchain)
+# Windows -- Visual Studio 2022 (x86); uses build/vcpkg_installed/x86-windows
+cmake --preset default           # Configure the VS2022 build in tmp/build-vs2022
 cmake --build --preset dev       # Dev build (optimized + debug symbols)
 cmake --build --preset release   # Release build (full optimization + LTCG)
 
@@ -99,7 +136,7 @@ cmake --preset macos && cmake --build --preset macos
 ## Testing
 
 ```bash
-ctest --preset default                          # Unit tests (4 tests, <0.2s)
+ctest --preset default                          # Unit tests
 python scripts/run_golden_tests.py --core       # Golden screenshot tests
 ```
 
@@ -171,6 +208,29 @@ patch_d2 = C:\Diablo2\patch_d2.mpq
 ```
 
 See the sample file for all available settings (resolution, scroll speed, gamma, etc.).
+
+### Example: a Project Diablo 2 editing workspace
+
+For an installation with the base game's MPQs in `C:\Diablo2` and PD2 in
+`C:\Diablo2\ProjectD2`, edit these settings in `Ds1edit.ini`:
+
+```ini
+d2_install = C:\Diablo2
+patch_d2 = C:\Diablo2\ProjectD2\patch_d2.mpq
+mod_dir = C:\D2Modding\PD2Workspace
+```
+
+Use your actual paths. `d2_install` selects the base archives, `patch_d2`
+overrides the patch archive, and `mod_dir` selects a folder of loose files.
+Preserve the game's directory structure inside the workspace, for example
+`data\global\excel\LvlTypes.txt` for a table or `data\global\tiles\...` for
+maps and tilesets. The workspace's files take priority over the selected MPQs.
+
+**PD2 archive support:** this example does not automatically load PD2's
+additional archives, such as `pd2data.mpq` and `pd2maps.mpq`. PD2-specific maps,
+tables, and assets needed for this workflow must be provided as loose files in
+the workspace. Extra archive entries stored in `project.ini` are not currently
+connected to the archive-loading path; this is not a complete PD2 archive preset.
 
 ## Troubleshooting
 

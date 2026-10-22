@@ -1,0 +1,189 @@
+# Release readiness review
+
+Review started 2026-10-21 against the current working tree, including its
+pre-existing staged, unstaged, and untracked changes. This is an initial
+release-risk assessment, not a claim that every source line has been reviewed.
+No release has been published and no version has been changed.
+
+## Current verdict
+
+**Hold release.** The Windows Release build and all 29 CTest suites pass, but
+five of six core golden screenshots fail at the documented tolerance. Important
+map-integrity paths also lack automated coverage, and the screenshot runner
+has reproduced false-success conditions.
+
+## Verification performed
+
+| Check | Result | Local evidence (gitignored) |
+| --- | --- | --- |
+| Configure Windows VS 2022 x86 | Pass with installed dependencies | `tmp/build-vs2022/` |
+| Build Release, parallelism 4 | Pass | `tmp/release-baseline-build.log` |
+| CTest after Release build, timeout 120 seconds | 29/29 suites passed, 102.30 seconds | `tmp/release-verified-tests.log` |
+| Initial sandboxed CTest invocation | 28 passed; project suite timed out at 90 seconds | `tmp/release-baseline-tests.log` |
+| Core golden comparisons, tolerance 4, zoom 1:4 | 1 passed, 5 failed, 0 skipped | `tmp/release-baseline-golden.log` |
+| CPack ZIP | Pass; 122 entries, eight DLLs, license and notices present | `tmp/release-baseline-package.log`, `tmp/release-review-packages/` |
+| ZIP game-data exclusion inspection | No `tiles/`, `excel/`, checked palette/cache files, or MPQs detected | ZIP inspection during review |
+| Extracted ZIP `help` | Exit 0; expected CLI verbs present | `tmp/release-package-smoke/` |
+| Act 1 GUI `--selftest=30` | Exit 0; OpenGL initialized on NVIDIA renderer | `tmp/release-gui-smoke.log` |
+
+The first CTest invocation overlapped the build and is not the authoritative
+post-build result. The subsequent complete run above is the baseline. The
+project timeout did not recur outside the sandbox; its cause is not established.
+
+The build tools were not on the shell PATH. CMake/CTest/CPack were run from
+CLion's bundled CMake directory. MSBuild required execution outside the sandbox
+to read Windows SDK metadata. The uv Python shim points to a missing interpreter;
+the installed Microsoft Store Python 3.13 interpreter with Pillow 12.3 was used
+directly. These are local environment issues, not demonstrated product defects.
+
+### Golden screenshot results
+
+| Map | Result | Differing pixels | Maximum channel difference |
+| --- | --- | --- | --- |
+| act1_town | Fail | 147,096 / 1,920,800 (7.66%) | 93 |
+| act1_cave | Pass | 0 / 290,000 | 0 |
+| act2_desert | Fail | 5,615 / 858,000 (0.65%) | 135 |
+| act3_jungle | Fail | 133,464 / 879,120 (15.18%) | 68 |
+| act4_fortress | Fail | 5,238 / 382,800 (1.37%) | 90 |
+| act5_town | Fail | 132,110 / 1,344,800 (9.82%) | 159 |
+
+No golden references were updated. These failures establish a mismatch, not its
+cause. Rendering regressions, different game-data versions, configuration, and
+animation nondeterminism must be distinguished before changing references or
+tolerance.
+
+## Findings
+
+### High: screenshot checks can report success without successful rendering
+
+`scripts/run_golden_tests.py` returns zero whenever `failed == 0`, even if every
+selected map was skipped. An isolated invocation with a missing fixture printed
+`0 passed, 0 failed, 1 skipped` and returned zero.
+
+`render_headless()` ignores the renderer's process status and accepts any
+nonempty output file. With a mocked renderer returning exit 1 and an existing
+nonempty output file, it returned `True`. The current comment deliberately
+tolerates teardown failures; that makes this unsuitable as a strict release gate.
+
+Add regression tests for missing references and INIs, empty map selection,
+nonzero renderer exits, timeouts, and absent/invalid output. Define strict
+release behavior explicitly and preserve diagnostic output on failure.
+
+### High: map loading and saving lack integrity tests
+
+No current CTest target links `src/core/ds1.c`. The reader dereferences header
+fields before checking file size, uses unbounded `strlen` on filename records,
+and consumes object/path records without complete range checks. This is a
+source-review finding; a runtime crash has not yet been reproduced in this audit.
+
+`ds1_save()` writes the destination after renaming the previous map into a
+backup, ignores `fwrite` results, and ignores `fclose` failure. Failed writes can
+therefore escape detection. The original backup helps recovery but does not
+establish that the saved destination is valid.
+
+Add synthetic, redistributable fixtures exercising supported legacy versions,
+multiple tile layers, objects, paths, groups, save/reload preservation, backups,
+temporary saves, and project redirection. Add truncated/corrupt inputs and
+controlled write failures. Preserve known tolerated legacy optional tails
+(including incomplete group records) rather than rejecting all historical files.
+
+### High: undo and object/path editing lack direct tests
+
+The selection integration tests replace undo functions with stubs. No CTest
+target links `src/editor/undo.c`, `objects.c`, or `paths.c`. Selection assertions
+therefore do not prove that an edit can be undone or that saved objects and
+paths retain their values. Add tests that execute the actual edit/undo code on
+small in-memory maps and verify data restoration and multiple-map isolation.
+
+### Medium: CI does not validate extracted packages or display startup
+
+The build workflow runs CTest on three operating systems. The release workflow
+also runs CTest before CPack, but performs no extracted-package smoke test.
+Neither workflow runs golden screenshots or the display-creating `--selftest`.
+
+The Windows ZIP inspection passed on this developer machine. A clean-machine
+test remains necessary: the executable uses the dynamic MSVC runtime, while
+the package's eight DLLs do not include VCRUNTIME140 and dependency collection
+excludes System32. Startup on this host cannot prove the package needs no
+redistributable on another host.
+
+Add archive-content assertions, extracted executable CLI tests, paths containing
+spaces, and runtime-dependency checks. Use synthetic fixtures in public CI and
+keep tests requiring a licensed game installation in an explicit local lane.
+
+### Medium: macOS bundle build and packaging differ
+
+The build assembles `bin/ds1edit.app`, but CPack install rules install only the
+plain executable and assets. The bundle provides the identity used by the
+project's Input Monitoring integration. Decide whether the released package
+must include this entry point and verify that artifact on macOS.
+
+`cmake/macos/Info.plist.in` substitutes `@DS1EDIT_VERSION_STR@`, but the root
+CMake file only defines that name as a C preprocessor definition, not a CMake
+variable. With the current defaults the configured bundle version is empty.
+This is a source-review finding; a native macOS build was not run here.
+
+### Medium: test and build instructions are stale
+
+README lists a deleted placeholder test and only three substantive suites;
+there are currently 29 suites. BUILDING advertises CMake 3.20 while the project
+requires 3.21. Its dev-build example then runs a Release-only test preset.
+Some runtime-data guidance still describes the pre-MPQ workflow and `data/`.
+
+Update these instructions after the test commands and release gates settle.
+
+## Testing completeness
+
+The inventory contains 84 production C files, 30 `test_*.c` files (one is a
+stub helper), and 249 `RUN_TEST` registrations across 29 CTest suites. This is
+an inventory, **not a line or branch coverage percentage**. No instrumented
+coverage measurement has been performed.
+
+| Area | Current evidence | Significant gap |
+| --- | --- | --- |
+| Compose/export helpers | Many Unity suites, APNG structure checks | Real decoder/MPQ integration and exported pixel validation |
+| Palette/cache/DT1 pixels | Focused unit suites | Full DT1 loader and malformed file coverage |
+| Selection and input edges | Pure logic and selection integration | Actual undo, object/path edits, GUI event integration |
+| Project/preferences | File round-trip and path tests | Save-path integration through the real DS1 writer |
+| CLI | Five smoke cases | Data-independent validation of more verbs and quoted paths |
+| DS1 persistence | No direct CTest suite | Round trips, historical versions, corruption, write failures |
+| Rendering | 42 stored PNG references; six core comparisons run locally | Five current core mismatches; determinism and CI integration |
+| Packaging | CPack jobs; local ZIP generated and inspected | Clean-machine runtime closure, extracted-package startup, native macOS artifact |
+
+## Release exit criteria to implement
+
+1. Reconcile the five core golden mismatches with recorded evidence; do not
+   silently regenerate references or raise tolerance.
+2. Add regression tests for the reproduced screenshot-runner false successes.
+3. Establish DS1 save/load and actual undo regression suites, plus prioritized
+   malformed-input and write-failure cases. Fix defects those tests demonstrate.
+4. Add automated package-content and extracted-startup checks and version
+   consistency checks before release artifacts can reach the publish job.
+5. Record native Linux and macOS build/test/package results for this revision
+   if the release retains all three advertised platform targets.
+6. Record a successful local GUI selftest and a short manual edit/save/reopen/
+   undo checklist against a licensed installation. Unit and screenshot checks
+   alone cannot establish usable display and input behavior.
+7. Report instrumented coverage with exclusions and explicit untested areas;
+   use covered release-critical behavior as the criterion, not an invented
+   percentage inferred from suite counts.
+
+The maintainer confirmed vanilla Diablo II 1.13c as the current compatibility
+target. Other game versions and mod distributions are outside the initial
+equivalence baseline. Historical DS1 file-format versions present in the
+vanilla 1.13c archives remain part of this target.
+
+Reference comparisons must identify the original 1.13c binaries and input
+archives by hash; the mixed local `assets/tiles/` tree is not a vanilla reference
+corpus. The editor's advertised Windows, Linux, and macOS platforms are a
+separate dimension from the supported game version.
+
+The maintainer also selected recorded reference results for everyday CI plus
+live original-game comparisons before releases. The full proposed behavior
+matrix, evidence contracts, work packages, and release qualification criteria
+are in the [vanilla 1.13c testing design](superpowers/specs/2026-10-21-vanilla-113c-testing-design.md).
+The complete design passed an independent builder review and was approved by
+the maintainer on 2026-10-21, including the three-platform scope and core release
+qualification profile. The [implementation roadmap and six package plans](superpowers/plans/2026-10-21-vanilla-113c-testing.md)
+are written for execution review. No new automated tests or product fixes have
+been implemented during this initial assessment.

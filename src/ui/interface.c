@@ -170,7 +170,8 @@ void interfac_user_handler(int start_ds1_idx)
             }
             else if (event.type == ALLEGRO_EVENT_KEY_CHAR)
             {
-               /* Ctrl+Enter = Apply, Ctrl+Z = Discard */
+               /* Ctrl+Enter applies pending properties; Ctrl+Z discards an
+                * active property edit and otherwise undoes a map edit. */
                if (glb_ds1edit.props_panel_visible &&
                    (event.keyboard.modifiers & ALLEGRO_KEYMOD_CTRL))
                {
@@ -180,10 +181,17 @@ void interfac_user_handler(int start_ds1_idx)
                      if (glb_ds1edit.props_panel.pending_count > 0)
                         props_panel_apply();
                   }
-                  else if (event.keyboard.keycode == ALLEGRO_KEY_Z)
+                  else if (event.keyboard.keycode == ALLEGRO_KEY_Z &&
+                           input_properties_panel_owns_undo(
+                               glb_ds1edit.props_panel_visible,
+                               glb_ds1edit.props_panel.editing,
+                               glb_ds1edit.props_panel.pending_count))
                   {
                      glb_ds1edit.props_panel.pending_count = 0;
                      glb_ds1edit.props_panel.editing = FALSE;
+                     /* The panel consumed this press; do not also undo the
+                      * map when its pending state is cleared below. */
+                     a5_key_hit[ALLEGRO_KEY_Z] = 0;
                   }
                }
                else if (glb_ds1edit.props_panel.editing ||
@@ -1385,8 +1393,11 @@ void interfac_user_handler(int start_ds1_idx)
          }
       }
 
-      // CTRL + U : undo tiles modification
-      if (key_pressed(KEY_U) && (key_pressed(KEY_LCONTROL) || key_pressed(KEY_RCONTROL)))
+      // Ctrl+Z / Ctrl+U: undo tiles modification
+      if (input_undo_shortcut_hit(input_properties_panel_owns_undo(
+              glb_ds1edit.props_panel_visible,
+              glb_ds1edit.props_panel.editing,
+              glb_ds1edit.props_panel.pending_count)))
       {
          if (glb_ds1edit.mode == MOD_T)
          {
@@ -1698,8 +1709,8 @@ void interfac_user_handler(int start_ds1_idx)
             }
             else if (tmp_sel.start == FALSE)
             {
-               if ((key_pressed(KEY_I)) &&
-                   (cx != old_identical_x) && (cy != old_identical_y))
+               if (key_pressed(KEY_I) &&
+                   (cx != old_identical_x || cy != old_identical_y))
                {
                   // for all the tiles Identical to the visible ones
 
@@ -1718,7 +1729,8 @@ void interfac_user_handler(int start_ds1_idx)
                      // new selection (delete previous one)
                      itype = IT_NEW;
                   }
-                  edittile_identical(ds1_idx, itype, cx, cy);
+                  edittile_identical(ds1_idx, itype, cx, cy,
+                      key_pressed(KEY_ALT) || key_pressed(KEY_ALTGR));
                   old_identical_x = cx;
                   old_identical_y = cy;
                }

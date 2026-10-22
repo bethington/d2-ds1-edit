@@ -1619,13 +1619,13 @@ void wedit_keep_tile(int ds1_idx, int x, int y,
    undo_new_tile_buffer(ds1_idx);
 
    for (n = 0; n < glb_ds1[ds1_idx].floor_num; n++)
-      u->dat_flg.f[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4;
+      u->dat_flg.f[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4 | DF_BT;
 
    for (n = 0; n < glb_ds1[ds1_idx].shadow_num; n++)
-      u->dat_flg.s[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4;
+      u->dat_flg.s[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4 | DF_BT;
 
    for (n = 0; n < glb_ds1[ds1_idx].wall_num; n++)
-      u->dat_flg.w[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4 | DF_OR;
+      u->dat_flg.w[n] = DF_P1 | DF_P2 | DF_P3 | DF_P4 | DF_OR | DF_BT;
 
    undo_add_this_tile_to_buffer(ds1_idx, x, y, src_f_ptr, src_w_ptr, src_s_ptr);
    undo_close_tile_buffer(ds1_idx);

@@ -219,6 +219,7 @@ set(SOURCES
     src/render/gfx.c
     # editor/
     src/editor/tiles.c
+    src/editor/selection_logic.c
     src/editor/objects.c
     src/editor/paths.c
     src/editor/undo.c
