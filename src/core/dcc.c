@@ -33,122 +33,43 @@ void dcc_init(void)
 // copy 'bytes_number' bytes into 'dest' from the current byte position
 //    in the bitstream
 // return 0 on success, non-zero if error
-int dcc_read_bytes(DCC_BITSTREAM_S * bs, int bytes_number, void * dest)
+int dcc_read_bytes(DCC_BITSTREAM_S *bs, int bytes_number, void *dest)
 {
    int i;
-
-   // in case
-   if (bs->cur_bit)
+   if (!bs || bytes_number < 0 || (bytes_number && (!dest || !bs->data)))
+   { snprintf(dcc_error, sizeof dcc_error, "dcc_read_bytes(): invalid request\n"); return 1; }
+   if (bs->cur_bit || bs->cur_bit_num > bs->size ||
+       (UDWORD)bytes_number > (bs->size-bs->cur_bit_num)/8)
+   { snprintf(dcc_error, sizeof dcc_error, "dcc_read_bytes(): unaligned or truncated byte stream\n"); return 1; }
+   for (i = 0; i < bytes_number; ++i)
    {
-      sprintf(dcc_error, "dcc_read_bytes() : bytes reading must be aligned "
-                         "on a byte boundary (cur_bit = %i)\n", bs->cur_bit);
-      return 1;
-   }
-   
-   // copy bytes
-   for (i=0; i < bytes_number; i++)
-   {
-      if (bs->cur_bit_num >= bs->size)
-      {
-         sprintf(dcc_error, "dcc_read_bytes() : want to read behind "
-                            "the end (%li >= %li)\n",
-                            (long)bs->cur_bit_num, (long)bs->size);
-         return 1;
-      }
-      * (((UBYTE *) dest) + i) = bs->data[bs->cur_byte];
-      bs->cur_byte ++;
+      ((UBYTE *)dest)[i] = bs->data[bs->cur_byte++];
       bs->cur_bit_num += 8;
    }
-
-   // end
    return 0;
 }
 
-
-// ==========================================================================
-// copy 'bits_number' bits into 'dest' from the current byte & bit position
-//    in the bitstream
-// is_signed = TRUE / FALSE
-// the dest variable MUST BE 32 bits width
-// return 0 on success, non-zero if error
-int dcc_read_bits(DCC_BITSTREAM_S * bs, int bits_number, int is_signed,
-                  UDWORD * dest )
+// ========================================================================== 
+// Read up to one 32-bit word, LSB first. Signed values remain 32-bit bit
+// patterns; callers widening into host long must explicitly sign-extend them.
+int dcc_read_bits(DCC_BITSTREAM_S *bs, int bits_number, int is_signed, UDWORD *dest)
 {
-   int b, dest_bit = 0, dest_byte = 0;
-
-
-   // init to zero
-   * dest = 0;
-   
-/*
-   // no bits to read
-   if (bits_number == 0)
-      return 0; // reading 0 bits is NOT an error, this is to avoid some
-                // checks if the data is 0 bit size before reading them,
-                // this check is done here
-
-   TODO ? : if want to read a bitstream which don't exists (size = 0),
-      return a 0. Seems a good idea. Might remove many further checks...
-*/
-
-   // in case
-   if (bits_number < 0)
+   int bit;
+   if (!dest) { snprintf(dcc_error, sizeof dcc_error, "dcc_read_bits(): missing output\n"); return 1; }
+   *dest = 0;
+   if (!bs || bits_number < 0 || bits_number > 32 || bs->cur_bit > 7 ||
+       bs->cur_bit_num > bs->size || (UDWORD)bits_number > bs->size-bs->cur_bit_num ||
+       (bits_number && !bs->data))
+   { snprintf(dcc_error, sizeof dcc_error, "dcc_read_bits(): invalid or truncated bit stream\n"); return 1; }
+   if (!bits_number) return 0;
+   for (bit = 0; bit < bits_number; ++bit)
    {
-      sprintf(dcc_error, "dcc_read_bits() : can't read %i bits\n",
-         bits_number);
-      return 1;
+      if (bs->data[bs->cur_byte] & (1u << bs->cur_bit)) *dest |= UINT32_C(1) << bit;
+      ++bs->cur_bit_num;
+      if (++bs->cur_bit == 8) { bs->cur_bit = 0; ++bs->cur_byte; }
    }
-
-   if (bits_number > 32)
-   {
-      sprintf(dcc_error, "dcc_read_bits() : can't read more than 32 bits "
-                         "at once\n");
-      return 1;
-   }
-
-   // copy all necessary bits
-   for (b=0; b < bits_number; b++)
-   {
-      if (bs->cur_bit_num >= bs->size)
-      {
-         sprintf(dcc_error, "dcc_read_bits() : want to read behind "
-                            "the end (%li >= %li)\n",
-                            (long)bs->cur_bit_num, (long)bs->size);
-         return 1;
-      }
-
-      // copy 1 bit
-      if ( bs->data[bs->cur_byte] & (1 << bs->cur_bit) )
-         * (((UBYTE *) dest) + dest_byte) |= (1 << dest_bit);
-
-      // prepare next bit to read
-      dest_bit++;
-      if (dest_bit >= 8)
-      {
-         dest_bit = 0;
-         dest_byte++;
-      }
-      bs->cur_bit++;
-      bs->cur_bit_num++;
-      if (bs->cur_bit >= 8)
-      {
-         bs->cur_bit = 0;
-         bs->cur_byte++;
-      }
-   }
-
-   // signed value handle
-   if (is_signed == FALSE)
-      return 0;
-      
-   // else it's a signed value (1 bit value will be 0 or -1, NOT 1)
-   // so check if we have read a negative value
-   if ((* dest) & (1 << (bits_number-1)) )
-   {
-      // negative : extend its sign
-      (* dest) |= ~ ((1 << bits_number) - 1);
-   }
-
+   if (is_signed && bits_number < 32 && (*dest & (UINT32_C(1) << (bits_number-1))))
+      *dest |= UINT32_MAX << bits_number;
    return 0;
 }
 
@@ -161,6 +82,7 @@ int dcc_frame_header_bitstream(DCC_S *dcc, DCC_BITSTREAM_S *bs, int d, int f)
    DCC_DIRECTION_S * dir = & dcc->direction[d];
    DCC_FRAME_S     * frm = & dcc->frame[d][f];
    int             sign, width=0, i;
+   UDWORD          value;
    void            * ptr = NULL;
    char            add_error[80], str[30];
 
@@ -221,12 +143,15 @@ int dcc_frame_header_bitstream(DCC_S *dcc, DCC_BITSTREAM_S *bs, int d, int f)
             strcpy(str, "bottom_up");
             break;
       }
-      if (dcc_read_bits(bs, dcc_bits_width_table[width], sign, ptr))
+      if (dcc_read_bits(bs, dcc_bits_width_table[width], sign, &value))
       {
          sprintf(add_error, "frame header %i, %s\n", f, str);
          strcat(dcc_error, add_error);
          return 1;
       }
+      if (i == 3) frm->xoffset = (int32_t)value;
+      else if (i == 4) frm->yoffset = (int32_t)value;
+      else *(UDWORD *)ptr = value;
    }
       
    // frame box
@@ -1446,44 +1371,34 @@ int dcc_dir_bitstream(DCC_S * dcc, int d)
 
 // ==========================================================================
 // read dcc file header
-int dcc_file_header(DCC_S * dcc)
+int dcc_file_header(DCC_S *dcc)
 {
-   DCC_BITSTREAM_S bs;
-   int             i;
-   
-   if (dcc->header.already_decoded == TRUE)
-      return 0;
-      
-   bs.cur_bit     = 0;
-   bs.cur_bit_num = 0;
-   bs.cur_byte    = 0;
-   bs.data        = dcc->ptr;
-   bs.size        = 8 * dcc->size;
-   
-   if (dcc_read_bytes( & bs, 1, & dcc->header.file_signature))
-      return 1;
-      
-   if (dcc_read_bytes( & bs, 1, & dcc->header.version))
-      return 1;
-
-   if (dcc_read_bytes( & bs, 1, & dcc->header.directions))
-      return 1;
-
-   if (dcc_read_bytes( & bs, 4, & dcc->header.frames_per_dir))
-      return 1;
-
-   if (dcc_read_bytes( & bs, 4, & dcc->header.tag))
-      return 1;
-
-   if (dcc_read_bytes( & bs, 4, & dcc->header.final_dc6_size))
-      return 1;
-
-   for (i=0; i < dcc->header.directions; i++)
-      if (dcc_read_bytes( & bs, 4, & dcc->header.dir_offset[i]))
-         return 1;
-
-   // end
-   dcc->header.already_decoded = TRUE;
+   DCC_BITSTREAM_S bs = {0};
+   DCC_HEADER_S parsed = {0};
+   uint32_t frames, tag, final_size, offset;
+   int i;
+   if (!dcc || !dcc->ptr || dcc->size < 15 || (uint64_t)dcc->size > UINT32_MAX/8)
+   { snprintf(dcc_error, sizeof dcc_error, "dcc_file_header(): invalid file buffer/size\n"); return 1; }
+   if (dcc->header.already_decoded == TRUE) return 0;
+   bs.data = dcc->ptr; bs.size = (UDWORD)((uint64_t)dcc->size*8);
+   if (dcc_read_bytes(&bs,1,&parsed.file_signature) || dcc_read_bytes(&bs,1,&parsed.version) ||
+       dcc_read_bytes(&bs,1,&parsed.directions) || dcc_read_bytes(&bs,4,&frames) ||
+       dcc_read_bytes(&bs,4,&tag) || dcc_read_bytes(&bs,4,&final_size)) return 1;
+   if (parsed.file_signature != 0x74 || parsed.version != 6 || tag != 1 ||
+       !parsed.directions || parsed.directions > DCC_MAX_DIR || !frames || frames > DCC_MAX_FRAME ||
+       15u+4u*parsed.directions > (uint64_t)dcc->size)
+   { snprintf(dcc_error, sizeof dcc_error, "dcc_file_header(): invalid identity/counts\n"); return 1; }
+   for (i = 0; i < parsed.directions; ++i)
+   {
+      if (dcc_read_bytes(&bs,4,&offset)) return 1;
+      if (offset < 15u+4u*parsed.directions || offset >= (uint64_t)dcc->size ||
+          (i && offset <= (uint64_t)parsed.dir_offset[i-1]))
+      { snprintf(dcc_error, sizeof dcc_error, "dcc_file_header(): invalid direction offset\n"); return 1; }
+      parsed.dir_offset[i] = (long)offset;
+   }
+   parsed.frames_per_dir = frames; parsed.tag = tag; parsed.final_dc6_size = final_size;
+   parsed.already_decoded = TRUE;
+   dcc->header = parsed; /* Bounds are established before publishing loop limits. */
    return 0;
 }
 

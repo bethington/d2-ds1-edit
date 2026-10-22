@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 42 of 43
+**Hold release.** The isolated `release/113c-testing` worktree passes 43 of 44
 Windows CTest suites, including recorded original-game palette replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
@@ -20,7 +20,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 163 Python tests and 42/43 CTest suites; source-line coverage remains
+run passed 163 Python tests and 43/44 CTest suites; source-line coverage remains
 unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -72,6 +72,13 @@ checked raw parser and publishes only a complete direction. DCC/DT1 raw output,
 composition/export integration and independent original decoder observations
 are still pending. DC6 source flip flags are preserved; their game effect is
 unverified and no new flip interpretation has been invented.
+
+Nine DCC bit/header cases now pass on Windows and Ubuntu x86_64 with GCC
+undefined-behaviour checks. They reproduced invalid signed shifts, a negative
+offset lost by four-byte writes into an eight-byte Linux `long`, and unsafe
+header counts/offsets. The shared parser fixes are verified on both platforms.
+This Ubuntu subset uses extracted SDK headers and discards uncalled bitmap
+code; it is not a full Linux editor, decoder-frame or package qualification.
 
 ## Implementation progress
 
