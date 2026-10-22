@@ -15,18 +15,17 @@ which is gitignored. They are game data and are never committed.
 | Source | What it gave |
 | --- | --- |
 | Ghidra, `diablo2:/Vanilla/1.13c/*.dll`, read only | Decompiled and disassembled blitters, table builders, renderer function table, draw loop |
-| d2-fleet member `10.0.10.30:8800` (`lod-113c`) | Idle, on the title screen, running the **D2Gdi** renderer. Function bytes, the live pointer table, every live colour table, two backbuffer snapshots, the presented frame, and call timings |
+| d2-fleet member `10.0.10.30:8800` (`lod-113c`) | Idle, running the **D2Gdi** renderer. On the title screen and, with the maintainer's approval, in a single-player game in the Rogue Encampment (character "Anchor", parked at world position 5638, 5521). Function bytes, the live pointer table, every live colour table for two palettes, backbuffer snapshots, the presented frames, and call timings |
 | `Pal.PL2` / `pal.dat` from the vanilla MPQs | The tables the game loads, used to check the formulas for all five acts |
 
-All 53 listed functions in loaded modules have byte-identical live and file
+All 58 listed functions in loaded modules have byte-identical live and file
 copies (`live_bytes_match` in the contract). D2DDraw was not loaded on the
 member, so its two functions are static evidence only.
 
-I could not get **in-game** evidence. Entering a game needs a click on the
-member, and this session's permission policy refused `fleet_click`. So there is
-no Rogue Encampment snapshot and no in-game frame time. Everything about the
-world draw loop below comes from static analysis only. Details are under
-[Unknowns](#unknowns).
+The world draw loop's *structure* below comes from static analysis; its timing
+and the in-game tables and backbuffer were measured live. After the captures
+the character was saved and exited, and the member was left on the title
+screen, as found.
 
 Addresses are Ghidra addresses at the preferred image bases (D2CMP
 `0x6fe10000`, D2Gdi `0x6f870000`, D2Gfx `0x6fa80000`, D2Win `0x6f8e0000`,
@@ -134,6 +133,8 @@ source pixels vanish and bright ones cover.
   identical to `Sky\Pal.PL2` and to the formulas: 0 differences in each. D2Gfx's
   private copy of the darkness rows (`0x6fa91678`, used by the tile blitters)
   is also identical.
+- **Live (Rogue Encampment, act 1 palette).** The same tables, read in game,
+  are identical to `act1\Pal.PL2` and to the formulas: 0 differences in each.
 - **All five acts.** Every formula above reproduces `act1..act5\Pal.PL2` with 0
   differences.
 - **Controls.** Reading the alpha table transposed (`[src][dst]`) gives 65,072
@@ -285,9 +286,19 @@ is skipped. The source is darkened before the blend. A shadow tile
 From D2Client `0x6fb3b110` (the world draw). Walls, roofs, shadows and units
 are first bucketed into an N×N grid of bins (`ctx + 0xeaa8`, side
 `ctx + 0xeab0`) by `0x6fb2a5d0`. A bin index is
-`(row - origin_y) * N + (col - origin_x)`, taken from the tile's or unit's world
-position (for tiles, `row - 1`). Bins are drawn in increasing index order, so
-row-major.
+`(row - origin_y) * N + (col - origin_x)`. Bins are drawn in increasing index
+order, so row-major.
+
+**A bin is one DS1 tile, not a sub-tile.** Both tiles and units go through
+D2Common ordinal 10512 (`0x6fd9da40`), which maps a world pixel `(x, y)` to
+`col = floor((2y + x) / 160)`, `row = floor((2y - x) / 160)`. A tile drawn at
+`x = (tx - ty) * 80`, `y = (tx + ty) * 40` therefore lands in bin `(tx, ty)`.
+Wall and roof tiles use `(col, row - 1)`. A unit uses the tile under its
+position (the same call, at `0x6fb2a8b4`).
+
+**Units inside one bin are not depth-sorted.** `0x6fb2a500` appends each unit
+to the bin's list (`+0x18`). The order is rooms in visit order, then within a
+room its unit list (next pointer at unit `+0xe8`).
 
 1. **Lower walls**, orientations 16–19 (`0x6fb4ec10`): every bin, each bin's
    list sorted by layer (`0x6fb29e20`).
@@ -348,6 +359,14 @@ PNG on every static pixel (the button rectangle has 0 differences; only the
 animated snow and flames differ between reads). The PNG's palette equals the
 captured `RGBQUAD` table.
 
+Checked in game (Rogue Encampment). Entering the game reallocated the DIB; it
+is still 800×600 with stride 800. The backbuffer read straight after the
+presented PNG differs in 14,493 of 480,000 pixels, all in the animated world
+area (rows 0–551). The 47-row control panel (rows 553–599) is identical. The
+uploaded `RGBQUAD` and `PALETTEENTRY` tables equal the act 1 PL2 base palette
+in all 256 entries, so at the default gamma setting no gamma correction is
+applied to the palette.
+
 **D2DDraw** (static evidence only): `SetCooperativeLevel(0x11)` (exclusive,
 fullscreen), `CreatePalette(DDPCAPS_8BIT)`, then `BltFast` of the 8-bit back
 surface and `Flip` (`0x6f8c82f0`). The palette's `SetEntries` is called only
@@ -381,14 +400,50 @@ fleet traces. Each record is the time spent inside the call.
 | BeginScene, D2Gdi `0x6f877180` | 200 | 0 µs | 1 µs | 12 µs |
 
 The title screen composes a full 800×600 frame (background, animated overlays,
-buttons) in about **0.4 ms**. Present is 87 % of the frame. I did not measure an
-in-game world frame. Scaled by pixel count, 800×600 to 1920×1080 is 4.32×, so
-the same work would be about 1.6 ms compose and 10 ms GDI present. At 1080p the
-present dominates, not the compose.
+buttons) in about **0.4 ms**. Present is 87 % of the frame.
+
+In game, Rogue Encampment, character standing still, 400 consecutive calls of
+each:
+
+| Call | Median | p90 | Max |
+| --- | --- | --- | --- |
+| Whole game frame, D2Client `0x6faf4230` | 3.62 ms | 3.91 ms | 4.58 ms |
+| World draw, D2Client `0x6fb3b110` | 1.00 ms | 1.09 ms | 1.35 ms |
+| — floors `0x6fac4050` | 0.53 ms | 0.58 ms | 0.72 ms |
+| — shadow pass `0x6fb4f270` | 0.15 ms | 0.20 ms | 0.30 ms |
+| — walls + units `0x6fb4ee90` | 0.16 ms | 0.19 ms | 0.27 ms |
+| — roofs `0x6fac3a00` | 0.01 ms | 0.01 ms | 0.05 ms |
+| BeginScene clear, D2Gdi `0x6f877180` | 0.07 ms | 0.12 ms | 0.21 ms |
+| Present, D2Gdi `0x6f876b40` | 2.31 ms | 2.50 ms | 3.15 ms |
+
+The medians add up: 1.00 world + 0.07 clear + 2.31 present = 3.38 of the
+3.62 ms frame. The remaining ~0.24 ms is the UI, automap and text; I inferred
+that from the sums and did not trace it separately. So the game composes an
+800×600 world frame in about **1.3 ms**, and present is 64 % of its frame.
+Floors are half the world draw: they are Gouraud-shaded per pixel, because the
+low-quality flag was 0.
+
+Scaled by pixel count, 800×600 to 1920×1080 is 4.32×: about 5.6 ms compose
+and 10 ms GDI present. At 1080p the present still dominates.
 
 All traces were disarmed (they stopped on their record limits). The member's
 own trace spill file `Z:\state\d2trace.1.jsonl` holds the records. The member
 was left on the title screen, as found.
+
+## The two D2Gfx settings flags
+
+The D2Gfx settings block is at `0x6fa90be0`.
+
+- **`+0x08`, low quality** (`0x6fa90be8`). It is set by D2Gfx ordinal 10062 and
+  toggled by 10053. Game.exe toggles it at start-up (`0x407754`) when byte
+  `+0x0b` of its command-line structure is set; that is `-lq`. D2Client
+  `0x6fb0a940` also toggles it, which I take to be an in-game option (inferred).
+  When it is 1, every tile block is lit flat. Observed: 0.
+- **`+0x14`, Blended Shadows** (`0x6fa90bf4`). It is set by D2Gfx ordinal 10033,
+  called from D2Client `0x6fb13580` / `0x6fb135b0`, which read and write the
+  registry value `Diablo II\Blended Shadows`. When it is 1, unit shadows and
+  shadow tiles go through `alpha_src75`; when it is 0, the unit shadow is solid
+  index 0 and shadow tiles are copied. Observed: 1.
 
 ## What the editor must match
 
@@ -410,18 +465,13 @@ was left on the title screen, as found.
 
 ## Unknowns
 
-- **In-game captures.** There is no Rogue Encampment backbuffer or palette
-  snapshot and no in-game draw-loop timing. Missing capability: permission to
-  send input to the member (`fleet_click` on SINGLE PLAYER, then the character
-  "Anchor"), which this session's auto-mode policy refused. With that, the
-  `scripts`-side capture (`--frame`) and the D2Client `0x6faf4230` trace would
-  give both.
-- What sets the D2Gfx settings flags `+0x08` (no Gouraud) and `+0x14`
-  (translucent shadows). Observed: 0 and 1.
+Settled in game: the backbuffer and palette, live act 1 tables, in-game
+timing, bin size (one tile), unit order within a bin (append order), and both
+settings flags. What remains open:
+
 - That the wall layer field `(flags >> 14) & 7` equals the DS1 layer index + 1
   is inferred (floors use 1–2, the roof pass walks 1–4). I did not trace the
   D2Common code that sets it.
-- The world-to-bin conversion goes through an undecoded D2Common import, so
-  whether bins are tiles or sub-tiles is not settled.
-- The order of units inside one bin beyond list insertion order.
+- That D2Client `0x6fb0a940` is the in-game "Lighting Quality" option. It
+  toggles the low-quality flag, but I did not trace the menu binding.
 - What consumes slot 71.

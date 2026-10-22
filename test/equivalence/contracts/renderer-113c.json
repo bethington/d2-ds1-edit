@@ -530,6 +530,51 @@
    "role": "ddraw_bltfast_flip_palette_update",
    "live_bytes_match": null,
    "live_note": "module not loaded on member (renderer is D2Gdi)"
+  },
+  {
+   "module": "D2Common.dll",
+   "rva": "0x4da40",
+   "ghidra_address": "0x6fd9da40",
+   "size": 115,
+   "function_bytes_sha256": "3115bdf9e317a12e8a743713c0e0e1de1e2753a4e4793e409964cbb5cc0dc681",
+   "role": "ord10512_world_pixel_to_tile_bin",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x7a500",
+   "ghidra_address": "0x6fb2a500",
+   "size": 193,
+   "function_bytes_sha256": "72e6d70ec2c08b04eb1599b2df079abddd6daa21ac24e6dbaeeba1e753faa71e",
+   "role": "add_unit_to_bin_append",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x63580",
+   "ghidra_address": "0x6fb13580",
+   "size": 35,
+   "function_bytes_sha256": "cbb94a88940d57c3e4dc8b2a2fa219af5646b6929e36b66ee4380bbb06fdbee7",
+   "role": "load_blended_shadows_registry",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xb240",
+   "ghidra_address": "0x6fa8b240",
+   "size": 12,
+   "function_bytes_sha256": "99f433d76637ef1dd30e8089d4891e2877ad05bb0cb86f03a601ce1fc483b5b4",
+   "role": "ord10033_set_blended_shadows_flag",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xb220",
+   "ghidra_address": "0x6fa8b220",
+   "size": 19,
+   "function_bytes_sha256": "e12d963bc4c683718e92c88b114b50ccc6e510e4083e4e509a8f859d58e863ff",
+   "role": "ord10053_toggle_low_quality_flag",
+   "live_bytes_match": true
   }
  ],
  "nearest_colour": {
@@ -788,6 +833,46 @@
     "d2gfx_tile_darkness_copy_0x6fa91678": "== darkness32, 0/8192",
     "transposed_alpha_src75": "65072/65536 differ (indexing is not symmetric)"
    }
+  },
+  "live_capture_in_game": {
+   "screen": "Rogue Encampment, single player, character parked at world (5638, 5521), town-neutral",
+   "loaded_palette": "data\\global\\palette\\act1\\Pal.PL2",
+   "act1_pl2_sha256": "de848a8dfef15e9d8481af985fdaf02087653916493d2f308a336b70a0eb6549",
+   "captured_sha256": {
+    "gdi_rgbquad.bin": "d76edc3b81393fe8606a48dffd189556561d632fc8f0d6c432e2dd59d1fe4426",
+    "gdi_palentry.bin": "c03053f8716bd2195e65b1aa9f43212fde7fd71895c953f1d18ea521f721c776",
+    "alpha0.bin": "6bb427820c1b63cb46579bf414de1d14706d3c41f6ad68e164fd0bccab0ea621",
+    "alpha1.bin": "7baf9ff83aa924fb095c3e0296f37616d056b0dfa24f086e31576a6db9a840b8",
+    "alpha2.bin": "2865dbff675b96d85afa5df86c81c324ef329e3a435e598714dce9097af82ca3",
+    "dark49.bin": "0284b0991055773c3318ac82ae8c8275a89fac2b04c788d6a8eb168c9ffad37a",
+    "tints13.bin": "286bdcc35f7b15ea9e5108736f9fcce463aa5614e8cae4f17596d2287ec56da1",
+    "add.bin": "bfa41777c366a3fd94f25936d676e5a228042ab0002add6bb6a6a6027cc71aad",
+    "mul.bin": "a83464a14699ea966f9ced90833e95a923a5c42a6f91de511055d7fd47a5ff3e",
+    "screen.bin": "d5e0d30561777459348ca21906bf02add61715b4dcaf31e14696aacfd45c62f6",
+    "ramp68.bin": "6fa95b36df45a7885dbc7669ea88ac31e5d47c955d8bfcd467fc0b2e06ca0e6e",
+    "misc69.bin": "41552679bf0e67b460ba1d906b94f39ee46ce3cb5b22e513e7f82fc95762506a",
+    "t70.bin": "d22e464e0cc4e712e415aaad71a2501fad9602cc9293468c7033014140320eed",
+    "t71.bin": "9663ccb9a936868b93b4b1d1334add08906da610b69c6c4898834e1fa4dc4346",
+    "gfx_dark_copy.bin": "89799bfe3f039b3bd97e26e3b833dfc25441adb550f3c542e9bf8bd2dd9b9803",
+    "gfx_gouraud.bin": "b4a8319938b94becb0360829becfa6e8e431e212852c68e062ce31bb4c19e5ef",
+    "backbuffer_town.bin": "9a18ef7d24b1f9a4382cfd3edabb8015bc9389bacbfa7bb7c7c9cb24d6404d81",
+    "gdi_rgbquad_town.bin": "d76edc3b81393fe8606a48dffd189556561d632fc8f0d6c432e2dd59d1fe4426"
+   },
+   "verification": {
+    "alpha_src75": "live == act1 PL2 == formula, 0/65536",
+    "alpha_src50": "0/65536",
+    "alpha_src25": "0/65536",
+    "additive": "0/65536",
+    "multiply": "0/65536",
+    "luminance_alpha": "0/65536",
+    "darkness32": "0/8192",
+    "highlight16": "0/4096",
+    "self_ramp": "0/256",
+    "slot70": "formula 0/256",
+    "slot71": "formula 0/256",
+    "d2gfx_tile_darkness_copy": "== darkness32, 0/8192",
+    "uploaded_palette": "RGBQUAD and PALETTEENTRY tables == act1 PL2 base palette, 256/256 (default gamma: no correction applied)"
+   }
   }
  },
  "draw_modes": {
@@ -831,7 +916,8 @@
   },
   "present_gdi": "SetDIBColorTable(256 RGBQUAD = PALETTEENTRY with R/B swapped) + SelectPalette + RealizePalette + StretchBlt(SRCCOPY) to the client rect + GdiFlush",
   "present_ddraw": "SetCooperativeLevel(0x11 exclusive|fullscreen), CreatePalette(DDPCAPS_8BIT); BltFast 8-bit back surface, then Flip; palette SetEntries only when marked dirty",
-  "frame_check": "title-screen backbuffer indices == fleet_frame PNG indices for every static pixel (button rectangle 0 differences; only animated snow/flame pixels differ between the two reads); PNG palette == RGBQUAD table"
+  "frame_check": "title-screen backbuffer indices == fleet_frame PNG indices for every static pixel (button rectangle 0 differences; only animated snow/flame pixels differ between the two reads); PNG palette == RGBQUAD table",
+  "frame_check_in_game": "Rogue Encampment backbuffer (800x600, stride 800; the DIB was reallocated on entering the game) vs the presented PNG read straight after: 14,493 of 480,000 pixels differ, all in the animated world area (rows 0..551); the 47-row control panel (rows 553..599) is identical; PNG palette == RGBQUAD"
  },
  "draw_order": {
   "source": "D2Client 0x6fb3b110",
@@ -843,7 +929,17 @@
    "roofs (orientation 15): layer 1 across all bins, then 2, 3, 4",
    "lights, weather, fade"
   ],
-  "bins": "N*N grid (ctx+0xeaa8, side ctx+0xeab0), index = (row - origin_y)*N + (col - origin_x) from the tile/unit world position (row - 1 for tiles); iterated in increasing index, row-major"
+  "bins": "N*N grid (ctx+0xeaa8, side ctx+0xeab0), index = (row - origin_y)*N + (col - origin_x); iterated in increasing index, row-major",
+  "bin_unit": "one bin per DS1 TILE (not sub-tile): D2Common ordinal 10512 (0x6fd9da40) maps a world pixel (x, y) to col = floor((2y + x)/160), row = floor((2y - x)/160); for a tile at x = (tx-ty)*80, y = (tx+ty)*40 that is (tx, ty). Wall/roof tiles use (col, row - 1); units use the tile under their position (same function, D2Client 0x6fb2a8b4)",
+  "unit_order_in_bin": "append order (D2Client 0x6fb2a500 appends to the bin's +0x18 list): rooms in visit order, inside a room its unit list (next pointer unit+0xe8); no depth sort inside a bin"
+ },
+ "settings_flags": {
+  "d2gfx_0x6fa90be8": "'low quality': set by D2Gfx ordinal 10062 / toggled by 10053; Game.exe 0x407754 toggles it at start-up when command-line struct byte +0x0b is set (-lq); D2Client 0x6fb0a940 also toggles it (in-game option, inferred). 1 = all tile blocks flat-lit",
+  "d2gfx_0x6fa90bf4": "'Blended Shadows': D2Gfx ordinal 10033 called by D2Client 0x6fb13580/0x6fb135b0, which read/write registry value HKCU\\...\\Diablo II\\Blended Shadows; 1 = shadows through alpha_src75, 0 = solid index 0 / opaque shadow tiles",
+  "observed": {
+   "low_quality": 0,
+   "blended_shadows": 1
+  }
  },
  "timing": {
   "member": "10.0.10.30:8800, Wine container (Z:\\state paths), GDI renderer, title screen only",
@@ -865,19 +961,59 @@
    "median": 0,
    "max": 12
   },
-  "in_game_frame": "not measured: entering a game needs input on the member, refused by this session's permission policy"
+  "in_game_rogue_encampment_us": {
+   "n": 400,
+   "frame_D2Client_0x6faf4230": {
+    "median": 3617,
+    "p90": 3909,
+    "max": 4582
+   },
+   "world_draw_D2Client_0x6fb3b110": {
+    "median": 1004,
+    "p90": 1088,
+    "max": 1351
+   },
+   "floors_0x6fac4050": {
+    "median": 525,
+    "p90": 584,
+    "max": 721
+   },
+   "shadow_pass_0x6fb4f270": {
+    "median": 148,
+    "p90": 201,
+    "max": 300
+   },
+   "walls_and_units_0x6fb4ee90": {
+    "median": 157,
+    "p90": 191,
+    "max": 270
+   },
+   "roofs_0x6fac3a00": {
+    "median": 11,
+    "p90": 13,
+    "max": 49
+   },
+   "begin_scene_clear_D2Gdi_0x6f877180": {
+    "median": 72,
+    "p90": 116,
+    "max": 212
+   },
+   "present_D2Gdi_0x6f876b40": {
+    "median": 2314.5,
+    "p90": 2496,
+    "max": 3154
+   },
+   "note": "medians: world 1.00 ms + clear 0.07 + present 2.31 = 3.38 of the 3.62 ms frame; the remaining ~0.24 ms is UI/automap/text (inferred from the sums, not traced separately). Compose ~1.3 ms, present ~2.3 ms (64 % of the frame) at 800x600"
+  }
  },
  "unknowns": [
-  "in-game backbuffer snapshot (Rogue Encampment): fleet_click to enter a game was refused",
-  "in-game draw-loop timing (same reason)",
-  "what sets D2Gfx settings +0x08 (gouraud off) and +0x14 (translucent shadows); observed 0 and 1",
   "meaning of the 0x1c000 layer bits on walls (inferred: DS1 layer index + 1)",
-  "unit order inside one bin beyond insertion order",
   "consumer of pointer-table slot 71",
-  "the world-to-bin coordinate conversion (tile versus sub-tile units) is behind an undecoded D2Common import"
+  "that D2Client 0x6fb0a940 is the in-game Lighting Quality option (it toggles the low-quality flag; menu binding not traced)"
  ],
  "limitations": [
-  "live tables were captured for the Sky (title) palette only; act palettes are verified from their PL2 files, which the game loads verbatim, and from the formulas"
+  "live tables were captured for the Sky (title) and act 1 (Rogue Encampment) palettes; acts 2-5 are verified from their PL2 files, which the game loads verbatim, and from the formulas",
+  "timings are from one Wine-hosted member using GDI; per-call durations, no frame timestamps"
  ],
- "digest": "fc4237a3a076748e0e7bf98a5aaa9de7932dcf944b4206ec534e892839834fac"
+ "digest": "6bda679f5af4553cf90d08582e843e80399026dca1478cd87b4620f105ad0965"
 }
