@@ -1,0 +1,883 @@
+{
+ "schema": "ds1edit.renderer-reference/1",
+ "contract_style": "ds1edit.contract/1",
+ "id": "renderer-113c",
+ "kind": "original-renderer-facts",
+ "target": "vanilla-113c",
+ "status": "reference-recovered",
+ "recovered_at": "2026-10-22",
+ "evidence_note": "Static: Ghidra project diablo2:/Vanilla/1.13c, read only. Live: d2-fleet member 10.0.10.30:8800 'lod-113c' (idle, title screen, D2Gdi renderer). Every listed function in a loaded module matched the shipped DLL byte for byte (live_bytes_match). Raw captured bytes stay under tmp/reference-capture/ (gitignored); this file carries hashes, formulas and scalars only. Narrative: docs/reference/d2-software-renderer.md.",
+ "binaries": {
+  "D2CMP.dll": {
+   "size": 163840,
+   "sha256": "2ee205f484161c5ed854f30aed12565a7ac3e97fd1a838e697aaefe4dc349756"
+  },
+  "D2Gdi.dll": {
+   "size": 53248,
+   "sha256": "8737430c828031b29e8c5e59684faba050a7bf3c7cae38d34fa530212cd16047"
+  },
+  "D2Gfx.dll": {
+   "size": 77824,
+   "sha256": "50284647a28e8839028e8acb021a6ebe48c006e431139969ccd0fe126e6e8811"
+  },
+  "D2Win.dll": {
+   "size": 147456,
+   "sha256": "a9afb52d5116f77534f3e83eeb71e6d2d980a6b1c59be5dd38d503c2334730fb"
+  },
+  "D2Client.dll": {
+   "size": 1093632,
+   "sha256": "dd8bc6025de921216a97c17f97cd1a50fbb85926e838ec60e13451448836d906"
+  },
+  "D2DDraw.dll": {
+   "size": 69632,
+   "sha256": "32be89c456cd229c5eb9873c0488515539e6a22062b9ab5c2166af16eb05909c"
+  }
+ },
+ "functions": [
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x10270",
+   "ghidra_address": "0x6fe20270",
+   "size": 1171,
+   "function_bytes_sha256": "0b58c9d3ef51d6bcdfaedb1eabcf16eca00c7686118557aa37b817a75eeac7fa",
+   "role": "rle_sprite_blit_dispatch(C_path_and_asm_selector)",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x11890",
+   "ghidra_address": "0x6fe21890",
+   "size": 301,
+   "function_bytes_sha256": "66a1a705909b5dd7260642cd508863cf36da94aa94583fbee85f0141f8d1ffde",
+   "role": "ord10015_blit_cel_hclipped",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x11780",
+   "ghidra_address": "0x6fe21780",
+   "size": 259,
+   "function_bytes_sha256": "00c7c701be3a6f5e1e40cab1ebe44f7651e8e16b43f1271114fe2c5eba472e88",
+   "role": "ord10080_blit_cel_vclipped",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x12480",
+   "ghidra_address": "0x6fe22480",
+   "size": 245,
+   "function_bytes_sha256": "88625b860a5f33d6cd8cb479734b6191677c5e807f9bad22cc7932d1219ea313",
+   "role": "ord10072_blit_cel_shadow",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xfec0",
+   "ghidra_address": "0x6fe1fec0",
+   "size": 391,
+   "function_bytes_sha256": "5aee01c15ffbe51a61d240cc4a290213b7de14a01d5b057a7d85dfa4be76c52a",
+   "role": "shadow_silhouette_rle_blit",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xf8a0",
+   "ghidra_address": "0x6fe1f8a0",
+   "size": 473,
+   "function_bytes_sha256": "a516a5f26ce32256ed270d5c9caaf83dca9f21206eb38605b58b11ccd83e582b",
+   "role": "asm_blit_dark_then_blend_full",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x9d30",
+   "ghidra_address": "0x6fe19d30",
+   "size": 112,
+   "function_bytes_sha256": "83931990311c2210742ec01205318118263a2a6cdb1be5aeb729f9f3b9611ee4",
+   "role": "ord10049_find_nearest_palette_color",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xb930",
+   "ghidra_address": "0x6fe1b930",
+   "size": 195,
+   "function_bytes_sha256": "3cc50edd251f9a8ae13f8013995c35f4678c4bfe273f2be9546da766e1776c20",
+   "role": "ord10042_build_palette_transform_tables",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xa070",
+   "ghidra_address": "0x6fe1a070",
+   "size": 316,
+   "function_bytes_sha256": "76b937ce2d9e5ce609bf1e1aead1ae1de46daa13e2c2c64332b92df93d613d76",
+   "role": "gen_alpha_tables",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x9e60",
+   "ghidra_address": "0x6fe19e60",
+   "size": 106,
+   "function_bytes_sha256": "1c7e8f9e2e78e73fc2d12928b170a002021c3271b36ecb9b62240b2d85a5531c",
+   "role": "gen_darkness_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x9dc0",
+   "ghidra_address": "0x6fe19dc0",
+   "size": 147,
+   "function_bytes_sha256": "f03c723c5444084cce88c03ea0a81b3431c7d5294a89a295ff21c5f63a7785d5",
+   "role": "gen_highlight_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xa640",
+   "ghidra_address": "0x6fe1a640",
+   "size": 196,
+   "function_bytes_sha256": "975d3f957c29248ffae787e6a54a953c83d313114ff0766008575d9e5cfb4f29",
+   "role": "gen_additive_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0x9fa0",
+   "ghidra_address": "0x6fe19fa0",
+   "size": 201,
+   "function_bytes_sha256": "e45091b61c7c6672d9e49790bf5b6483cbdc80f4138fbe97fef184b838fea825",
+   "role": "gen_multiply_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2CMP.dll",
+   "rva": "0xa490",
+   "ghidra_address": "0x6fe1a490",
+   "size": 431,
+   "function_bytes_sha256": "e18dc41834eb00b2cfc940f54af9f5ad3bd21841591d1ad74d4379b18d1357aa",
+   "role": "gen_luminance_alpha_table_0x5b500_and_ramp_0x6b500",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x62e0",
+   "ghidra_address": "0x6f8762e0",
+   "size": 90,
+   "function_bytes_sha256": "77dfca8668956adbfa1f6cd995afea324c99575eb75adcd88f06e07574aaa535",
+   "role": "drawmode_to_blend_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x65e0",
+   "ghidra_address": "0x6f8765e0",
+   "size": 229,
+   "function_bytes_sha256": "5d0e76ac6e5b7691eb4dbf2c6e55555df9e84c894a7963d256ecf143dcadb069",
+   "role": "renderer_fn33_DrawImage",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x64d0",
+   "ghidra_address": "0x6f8764d0",
+   "size": 258,
+   "function_bytes_sha256": "3720efa8864550b544db8ff2a7c1b704ef0896d40216c3bdae1dfb4275621202",
+   "role": "renderer_fn34_DrawShiftedImage",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x6360",
+   "ghidra_address": "0x6f876360",
+   "size": 186,
+   "function_bytes_sha256": "49e386a82730cd5eb1b80ed76f001f4ab11ecd03f66761592f8626309a7041fb",
+   "role": "renderer_fn36_DrawShadow",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x5e50",
+   "ghidra_address": "0x6f875e50",
+   "size": 279,
+   "function_bytes_sha256": "5dd77737ed1529ad5ee2cf1b2e196a4607b44c6479587ef02a85a8dd4522d357",
+   "role": "renderer_fn39_DrawWallTile",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x5f70",
+   "ghidra_address": "0x6f875f70",
+   "size": 284,
+   "function_bytes_sha256": "a0f06ae6e6dbe15d25e63a68d77ca6b01425496a865ae0b28b17341f17fcecf6",
+   "role": "renderer_fn40_DrawTransWallTile",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x60a0",
+   "ghidra_address": "0x6f8760a0",
+   "size": 276,
+   "function_bytes_sha256": "00fa2ffca292e2f7d32b19e1e67ce87ba6da7d1249be1039449a593e793d3390",
+   "role": "renderer_fn41_DrawShadowTile",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x7f30",
+   "ghidra_address": "0x6f877f30",
+   "size": 94,
+   "function_bytes_sha256": "03a198d9bb2cf0ae6ea040b3dc50ba6a2a1b41309ca874f24c8d65eac844d2bb",
+   "role": "renderer_fn31_DrawGroundTile",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x6d00",
+   "ghidra_address": "0x6f876d00",
+   "size": 236,
+   "function_bytes_sha256": "45aa4fee95881628948536b036c413fc166d978ef54e8007e074230e3847eb49",
+   "role": "create_8bit_topdown_dib_backbuffer",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x7180",
+   "ghidra_address": "0x6f877180",
+   "size": 118,
+   "function_bytes_sha256": "c05c30629238c6066e5f4809232255107fd34fa754296f977a465be7063bae79",
+   "role": "renderer_fn6_BeginScene_clear",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x6b40",
+   "ghidra_address": "0x6f876b40",
+   "size": 196,
+   "function_bytes_sha256": "8691389a88395b8e69105711065d577e3fb4848afe69880962bbf13da9503bc1",
+   "role": "renderer_fn8_present_SetDIBColorTable_StretchBlt",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x6a50",
+   "ghidra_address": "0x6f876a50",
+   "size": 81,
+   "function_bytes_sha256": "acc8c484013b1257ddc2b77b468df0e90edfb02aa610297f250607e41b3a15d0",
+   "role": "renderer_fn28_SetPalette",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gdi.dll",
+   "rva": "0x6a30",
+   "ghidra_address": "0x6f876a30",
+   "size": 29,
+   "function_bytes_sha256": "cf9f5d62924310498d9728e95991d5110ed30d926680e90fc873f24044e3b401",
+   "role": "renderer_fn29_SetPaletteTables_72_pointers",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xa960",
+   "ghidra_address": "0x6fa8a960",
+   "size": 647,
+   "function_bytes_sha256": "ee7e7aa77096e89fcbefaf5a80432fe22557b3c44493c42c844ca50e9aee0ef7",
+   "role": "tile_fn_0x0c_ground_tile_blocks",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xa760",
+   "ghidra_address": "0x6fa8a760",
+   "size": 284,
+   "function_bytes_sha256": "bc20159c05ac21ac550fd281272b1f6ab9ae7038f94eeef04a1f1c87030ca9cb",
+   "role": "iso_floor_block_flat_dark_clipped",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xa5d0",
+   "ghidra_address": "0x6fa8a5d0",
+   "size": 385,
+   "function_bytes_sha256": "160f22bd8d9f3b2cbafe7a90a1698fe29f4ac1e4dd48be3679934dab10d29f48",
+   "role": "iso_floor_block_gouraud_clipped",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0x93e0",
+   "ghidra_address": "0x6fa893e0",
+   "size": 401,
+   "function_bytes_sha256": "59d86c8a86864726317bffaa2224e28c41c2d0440ff43a0eaac0b0caedf47ecf",
+   "role": "iso_floor_block_flat_dark_unclipped",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xabf0",
+   "ghidra_address": "0x6fa8abf0",
+   "size": 435,
+   "function_bytes_sha256": "366449b297ca80faa0c3a32cd76f44b21a5713dc7115ff39ad4b2e72010be8c2",
+   "role": "tile_fn_0x10_wall_block_lit",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0xa890",
+   "ghidra_address": "0x6fa8a890",
+   "size": 193,
+   "function_bytes_sha256": "871ba4df72951265dae74159c5780ebd005648b15b7289c973693e34dbb09a1b",
+   "role": "tile_fn_0x08_wall_block_flat_dark",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0x9bf0",
+   "ghidra_address": "0x6fa89bf0",
+   "size": 452,
+   "function_bytes_sha256": "b9354029eeb9dfe8b10cd6d27090649fc85cb1fa3daf3600c8f47aa41f313f39",
+   "role": "tile_fn_0x04_wall_block_copy",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0x99c0",
+   "ghidra_address": "0x6fa899c0",
+   "size": 545,
+   "function_bytes_sha256": "455528eee718775f2f3e894464e07b18e026766794ced26ba4a73118b6ab46f7",
+   "role": "tile_fn_0x14_shadow_block_alpha",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0x9660",
+   "ghidra_address": "0x6fa89660",
+   "size": 853,
+   "function_bytes_sha256": "cf01ba8fffc13ed6604a603a113f47627e3d53efdd199d86b9e65a103ae86a4d",
+   "role": "tile_fn_0x18_trans_wall_block_alpha_lit",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Gfx.dll",
+   "rva": "0x9dc0",
+   "ghidra_address": "0x6fa89dc0",
+   "size": 197,
+   "function_bytes_sha256": "0bf7c03abedde65633109c1841520c16007ec7c9ea3b16e94fea9941a53dd2ce",
+   "role": "gouraud_interp_table_init",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Win.dll",
+   "rva": "0xef20",
+   "ghidra_address": "0x6f8eef20",
+   "size": 771,
+   "function_bytes_sha256": "0a5f5be99cc68e2470c3549c92ea68c37eb1e28c3220db97eecd026c3b7f6a13",
+   "role": "load_pl2_into_tables",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Win.dll",
+   "rva": "0xee60",
+   "ghidra_address": "0x6f8eee60",
+   "size": 177,
+   "function_bytes_sha256": "03bb323304d13df41b11cfdb56fec6f3c621d20f802926bc4edcd8691b492139",
+   "role": "build_72_pointer_table",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Win.dll",
+   "rva": "0xf2d0",
+   "ghidra_address": "0x6f8ef2d0",
+   "size": 122,
+   "function_bytes_sha256": "7a161a89894ba3323d97401fb58d131af74de10d0cf12705d7570834f0a2329f",
+   "role": "ord10065_load_act_palette",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Win.dll",
+   "rva": "0x187e0",
+   "ghidra_address": "0x6f8f87e0",
+   "size": 408,
+   "function_bytes_sha256": "2f1e0b85e47131259f82d86f3625aea10ec9772688a59e15c9e0c55fbb33fff3",
+   "role": "ord10024_menu_frame",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x8b110",
+   "ghidra_address": "0x6fb3b110",
+   "size": 453,
+   "function_bytes_sha256": "68dec0487b8ccfcc1202869b8785eefd7f0b862bfc0ee8be89bb3ae1525a5dfa",
+   "role": "world_frame_draw",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x9ec10",
+   "ghidra_address": "0x6fb4ec10",
+   "size": 441,
+   "function_bytes_sha256": "bfacc4d3f598c93b6c42fd2d460c1c4ee3909632ddb6c585a9e7564889eb2cc8",
+   "role": "draw_lower_walls_per_bin",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x14050",
+   "ghidra_address": "0x6fac4050",
+   "size": 881,
+   "function_bytes_sha256": "c72807925da16fcb36bae08c6b0ebd2d20e16f2f44803d4246909f48b7a3d40b",
+   "role": "draw_floors_per_room_layer1_then_2",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x9f270",
+   "ghidra_address": "0x6fb4f270",
+   "size": 374,
+   "function_bytes_sha256": "8587275240e658811ff3d10d24b2487f21e1856bb9b686e2bf1cb7d78a8c86a0",
+   "role": "draw_shadow_pass_per_bin",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x9ee90",
+   "ghidra_address": "0x6fb4ee90",
+   "size": 876,
+   "function_bytes_sha256": "4ca0880493d908b1a09809c5b83917377fb20416850da4eea045eeafc7041210",
+   "role": "draw_walls_then_units_per_bin",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x13a00",
+   "ghidra_address": "0x6fac3a00",
+   "size": 654,
+   "function_bytes_sha256": "c05627eb188c77d7e44bc964e0973b854f8f39a1460733219a8800a15c6b1314",
+   "role": "draw_roofs_layer1to4",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x7a5d0",
+   "ghidra_address": "0x6fb2a5d0",
+   "size": 1043,
+   "function_bytes_sha256": "90dfe52534dba8193a110af56adf509a88dca1e6e48d29d9fbdcd08b1fc062f0",
+   "role": "bin_assignment",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x7a340",
+   "ghidra_address": "0x6fb2a340",
+   "size": 439,
+   "function_bytes_sha256": "20e4a69f2a5f7c14ff522f201ee56c2b81afced6fa93a58913b740f959287faa",
+   "role": "add_wall_sorted_by_layer",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x79d30",
+   "ghidra_address": "0x6fb29d30",
+   "size": 231,
+   "function_bytes_sha256": "e0710978b209f59224d609ff08c54e2e657b00238fdc9f4c9a3bcf3ba2db320d",
+   "role": "add_roof_sorted_by_layer",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x79e20",
+   "ghidra_address": "0x6fb29e20",
+   "size": 256,
+   "function_bytes_sha256": "ef92fb10ecb160616b647c920e55c163020a3316159c9bbe2f418a42d9db65c4",
+   "role": "add_lower_wall_sorted_by_layer",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x6dfe0",
+   "ghidra_address": "0x6fb1dfe0",
+   "size": 437,
+   "function_bytes_sha256": "a835e3548e4a3e16dafd9c36db040967119adbd1f1086354ea28ce006cad8a29",
+   "role": "cof_layer_draw_mode",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2Client.dll",
+   "rva": "0x6c490",
+   "ghidra_address": "0x6fb1c490",
+   "size": 1690,
+   "function_bytes_sha256": "51321108da7ecff6f9603465ad3e0619b4d10fbbb887e366def15538eef689ec",
+   "role": "draw_unit_cof_layers",
+   "live_bytes_match": true
+  },
+  {
+   "module": "D2DDraw.dll",
+   "rva": "0x8c40",
+   "ghidra_address": "0x6f8c8c40",
+   "size": 112,
+   "function_bytes_sha256": "d67daec6cd7c0c0218c7f93ef4908259bf4e775d6876135c86b38b3793f22e38",
+   "role": "ddraw_exclusive_8bit_palette_setup",
+   "live_bytes_match": null,
+   "live_note": "module not loaded on member (renderer is D2Gdi)"
+  },
+  {
+   "module": "D2DDraw.dll",
+   "rva": "0x82f0",
+   "ghidra_address": "0x6f8c82f0",
+   "size": 266,
+   "function_bytes_sha256": "c33f60c8a4d025c05abccd904708c374743cab9113d78b9566ccad72207f8482",
+   "role": "ddraw_bltfast_flip_palette_update",
+   "live_bytes_match": null,
+   "live_note": "module not loaded on member (renderer is D2Gdi)"
+  }
+ ],
+ "nearest_colour": {
+  "function": "D2CMP.dll rva 0x9d30 (ordinal 10049)",
+  "rule": "argmin over ALL 256 entries (index 0 included) of (R-r)^2+(G-g)^2+(B-b)^2, strict < so the first minimum wins; entries are the PL2 base palette, 4 bytes R,G,B,pad",
+  "note": "every table generator calls it as (palette, 256, r, g, b). palette_find_closest (src/core/palette.c) skips index 0; using it reproduces exactly the 354/4016/7 act1 mismatches and must not be used to generate game tables"
+ },
+ "tables": {
+  "source": "data\\global\\palette\\<name>\\Pal.PL2 loaded verbatim by D2Win LoadPaletteFromArchive (D2Win rva 0xef20) and copied region by region; only slots 70/71 are computed at load",
+  "indexing": "blend tables are read as T[256*dst + src] (D2CMP 0x6fe20270: *d = T10[*d*0x100 + s]; asm variants identical); byte at PL2 offset + 256*dst + src",
+  "formulas": {
+   "alpha_src75": {
+    "pl2_offset": "0x3500",
+    "rgb": "(D*(255-191) + S*191) // 255 per channel"
+   },
+   "alpha_src50": {
+    "pl2_offset": "0x13500",
+    "rgb": "(D*(255-127) + S*127) // 255"
+   },
+   "alpha_src25": {
+    "pl2_offset": "0x23500",
+    "rgb": "(D*(255-63) + S*63) // 255"
+   },
+   "additive": {
+    "pl2_offset": "0x33500",
+    "rgb": "min(D+S, 255)"
+   },
+   "multiply": {
+    "pl2_offset": "0x43500",
+    "rgb": "(D*S) // 255"
+   },
+   "luminance_alpha": {
+    "pl2_offset": "0x5b500",
+    "rgb": "m = max(S.r,S.g,S.b); (D*(255-m) + S*m) // 255",
+    "note": "not a screen blend; source alpha is its own brightest channel"
+   },
+   "darkness32": {
+    "pl2_offset": "0x400",
+    "rows": 32,
+    "row_for_level": "0x400 + (L-1)*256, L = 1..32",
+    "rgb": "(C*L) >> 5"
+   },
+   "highlight16": {
+    "pl2_offset": "0x2400",
+    "rows": 16,
+    "rgb": "C + ((255-C)*L >> 4), L = 1..16"
+   },
+   "self_ramp": {
+    "pl2_offset": "0x6b500",
+    "rgb": "per channel c' = c + trunc((hi32(c*0x55555555) - c)/2) for c > 0, 0 for c = 0"
+   },
+   "slot70_brighten": {
+    "computed_by": "D2Win LoadPaletteFromArchive",
+    "rgb": "min(C*170//100, 255)",
+    "used_by": "draw mode 7 (hovered unit) as the source table"
+   },
+   "slot71_red_only": {
+    "computed_by": "D2Win LoadPaletteFromArchive",
+    "rgb": "(C.r, 0, 0)",
+    "used_by": "unknown"
+   }
+  },
+  "per_act": {
+   "act1": {
+    "pl2_sha256": "de848a8dfef15e9d8481af985fdaf02087653916493d2f308a336b70a0eb6549",
+    "pl2_size": 443175,
+    "regions_sha256": {
+     "alpha_src75": "6bb427820c1b63cb46579bf414de1d14706d3c41f6ad68e164fd0bccab0ea621",
+     "alpha_src50": "7baf9ff83aa924fb095c3e0296f37616d056b0dfa24f086e31576a6db9a840b8",
+     "alpha_src25": "2865dbff675b96d85afa5df86c81c324ef329e3a435e598714dce9097af82ca3",
+     "additive": "bfa41777c366a3fd94f25936d676e5a228042ab0002add6bb6a6a6027cc71aad",
+     "multiply": "a83464a14699ea966f9ced90833e95a923a5c42a6f91de511055d7fd47a5ff3e",
+     "luminance_alpha": "d5e0d30561777459348ca21906bf02add61715b4dcaf31e14696aacfd45c62f6",
+     "darkness32": "89799bfe3f039b3bd97e26e3b833dfc25441adb550f3c542e9bf8bd2dd9b9803",
+     "highlight16": "7be6156a4211cb3c4373e0ec3162b5e6c31e47d8f84d0964b1d29b5f89dee5bc",
+     "self_ramp": "6fa95b36df45a7885dbc7669ea88ac31e5d47c955d8bfcd467fc0b2e06ca0e6e"
+    },
+    "formula_mismatches_full_256_search": {
+     "alpha_src75": 0,
+     "alpha_src50": 0,
+     "alpha_src25": 0,
+     "additive": 0,
+     "multiply": 0,
+     "luminance_alpha": 0,
+     "darkness32": 0,
+     "self_ramp": 0
+    },
+    "formula_mismatches_if_index0_skipped": {
+     "darkness32": 354,
+     "multiply": 4016,
+     "alpha_src75": 7
+    },
+    "unit_shadow_table_equals_darkness_level": 8
+   },
+   "act2": {
+    "pl2_sha256": "29f8b8f8b638a032ca5218a292aaa8cbfdf73077a7be39d2b2076ab134fd2eaa",
+    "pl2_size": 443175,
+    "regions_sha256": {
+     "alpha_src75": "2c0b949cdb474ec2ea34e7f7ed9962d639d7d27c638ccb58aea3fc0a1dfc32b0",
+     "alpha_src50": "9a0cee327e86fd2bf034d48ded3f990822e08906e1557b418c16a1fbd531b50f",
+     "alpha_src25": "a7e4f594679676794fc723b485c6ad9d88a7afc5956e96b7ff2a4d4c3ed4e427",
+     "additive": "25ea2595fc88216ffb9c19480b1963b01167ae80ca176f96f73ad19ed840e34a",
+     "multiply": "51b50797fc700d79d1c9edea8a7ab4de6257ff9df0363baf65862a15e4d8cbed",
+     "luminance_alpha": "772d282c144f00bd3f32d73313cfe4bfaa3d6d409f47fbf3bb5281cba34e6294",
+     "darkness32": "2bf37df7510d46726e67eee1e23a13dc8823c9e0e40161ba9cd60747d3bb3077",
+     "highlight16": "a08627d920f934ca53b6955531580ac0d3520d594e0bf4a4fe70d6ab3f5284d4",
+     "self_ramp": "c89d5cebc8c4e025804751105785ac0280e66dab426d321b83eae500293e32f1"
+    },
+    "formula_mismatches_full_256_search": {
+     "alpha_src75": 0,
+     "alpha_src50": 0,
+     "alpha_src25": 0,
+     "additive": 0,
+     "multiply": 0,
+     "luminance_alpha": 0,
+     "darkness32": 0,
+     "self_ramp": 0
+    },
+    "formula_mismatches_if_index0_skipped": {
+     "darkness32": 299,
+     "multiply": 2888,
+     "alpha_src75": 6
+    },
+    "unit_shadow_table_equals_darkness_level": 8
+   },
+   "act3": {
+    "pl2_sha256": "53aaf8e15a6377ad2ba6bbbda160eb94c0b32077ec3e6c97b876d51cfe18f7e5",
+    "pl2_size": 443175,
+    "regions_sha256": {
+     "alpha_src75": "82b1f1fecdbba5205cf40de13f2b5a25d779280da1f9aa7b2c93d19b67c73816",
+     "alpha_src50": "00321a851f47c7f65835036f764a04ce415cde7674e32ead2b4a69abf3dbbe20",
+     "alpha_src25": "356d849e8f756c894d3400b55fa4690eb886c3cca8accaad9848b6d1c938bc10",
+     "additive": "11204943038535a9377f3c7a7e0ccaf425636eb8557df339e65abe9248393bdd",
+     "multiply": "152c556b07c2bbe0217fa59cbe5059b67f622b46c6dd591cc0e898e376453000",
+     "luminance_alpha": "342e5b603b461719f1951e506092cf05def57018e7826afb30fed9457a537e88",
+     "darkness32": "8bf43ff996c1a46b1eb97ed5de75ff9122c38a30447bcd01fce222ad694f1f08",
+     "highlight16": "7205b549e6ab2b400784148dd323ebe0eb757552def34b3eea7048e5c8888520",
+     "self_ramp": "988c17cb37ce77f84a83bf26304c5567802e2402dca1d380ceb36e1f0c5c7388"
+    },
+    "formula_mismatches_full_256_search": {
+     "alpha_src75": 0,
+     "alpha_src50": 0,
+     "alpha_src25": 0,
+     "additive": 0,
+     "multiply": 0,
+     "luminance_alpha": 0,
+     "darkness32": 0,
+     "self_ramp": 0
+    },
+    "formula_mismatches_if_index0_skipped": {
+     "darkness32": 377,
+     "multiply": 4934,
+     "alpha_src75": 9
+    },
+    "unit_shadow_table_equals_darkness_level": 8
+   },
+   "act4": {
+    "pl2_sha256": "535ff49fda8cca0611302ef33784a265da542d73162fbbe0a01ecd0b05257085",
+    "pl2_size": 443175,
+    "regions_sha256": {
+     "alpha_src75": "9cc7ef370eec5f7590b378d2c3b75114b92ba03750019253e3f7737d13516dfe",
+     "alpha_src50": "bb02140c132ad8492d031c38692c43343cad31bbd003ce49ac1786e80f5970a3",
+     "alpha_src25": "08169380f0eba8532b7aab75da8e7c0660797efe1cc4ebe5566e8e579ba13f72",
+     "additive": "b268b47c82a60fad46679d7f3693dd492846824e7d138a0c88eb5695830ca572",
+     "multiply": "6ff2d0565d52e01216b7a37ac28e66503237a604715c81aec8e3ca579f6a3cf3",
+     "luminance_alpha": "785f1ce3b93644af85cd03ea60c9c54ee0a18f9ccc531519d322b971f4cef139",
+     "darkness32": "569bb91864c4cd3327767a6f3fbba38f8b7ead2801c2efc938d2aa2aeae4a7b2",
+     "highlight16": "ddfee4af09a4b85bf21aec0bbdf4f58c8ab0519983935c38a943c0fab0f7e7a8",
+     "self_ramp": "133e236959970744b5db7f4e77ebfe9479e1f95d1a4ca0d38712fc3a017c937d"
+    },
+    "formula_mismatches_full_256_search": {
+     "alpha_src75": 0,
+     "alpha_src50": 0,
+     "alpha_src25": 0,
+     "additive": 0,
+     "multiply": 0,
+     "luminance_alpha": 0,
+     "darkness32": 0,
+     "self_ramp": 0
+    },
+    "formula_mismatches_if_index0_skipped": {
+     "darkness32": 332,
+     "multiply": 3782,
+     "alpha_src75": 10
+    },
+    "unit_shadow_table_equals_darkness_level": 8
+   },
+   "act5": {
+    "pl2_sha256": "f8d27569a4d8311ea7ad32df06fd5beece323ec0e3a6cac150935d5ee96f46f0",
+    "pl2_size": 443175,
+    "regions_sha256": {
+     "alpha_src75": "449da4c7d3dd231851e945e4583b6a03cefe266170a797b4934d8ab3cae1d100",
+     "alpha_src50": "50e753920b5000feb5024eb38d594fb39f6e03839e3a935cd9df770385b6732c",
+     "alpha_src25": "db05d9df868549005b09ff1ddc5c0c24c3139c0778fc15c815148d1023ccd542",
+     "additive": "0e84b7b5a27549c74ff324fc27fcb1848a7baeebf8b17456d27788f9caf8f44c",
+     "multiply": "396456eab5838f22bbe9c3437cbac248f14b7cf7f6244232ffd385a19f569df9",
+     "luminance_alpha": "5cfd26d6236143562b44175359e0e5ec070c8976a92f673cd59fced5e4c537fd",
+     "darkness32": "2a0e1d91df7e7298349f76d63aed2a1f98aef4472b1a8c92908ee7a6e107dd87",
+     "highlight16": "727fd9318bb6217146d26078bdd5b5f017fca92f9ea79cba503e855a39db5d27",
+     "self_ramp": "88675229976531f436779e8c1c256e1108ee1e55185dd4040025f702ae2e7d1e"
+    },
+    "formula_mismatches_full_256_search": {
+     "alpha_src75": 0,
+     "alpha_src50": 0,
+     "alpha_src25": 0,
+     "additive": 0,
+     "multiply": 0,
+     "luminance_alpha": 0,
+     "darkness32": 0,
+     "self_ramp": 0
+    },
+    "formula_mismatches_if_index0_skipped": {
+     "darkness32": 310,
+     "multiply": 3100,
+     "alpha_src75": 6
+    },
+    "unit_shadow_table_equals_darkness_level": 8
+   }
+  },
+  "live_capture": {
+   "screen": "title screen; loaded palette = data\\global\\palette\\Sky\\Pal.PL2",
+   "sky_pl2_sha256": "f4f3099ae4038e9b980628943067539e6f7ddc455db697d8505f64fe9db9a25c",
+   "captured_sha256": {
+    "gdi_rgbquad.bin": "f6a70b522339b53a6907bd8070c6921d4a2bafb79e9a5fe58dfc7c0a3c3df78d",
+    "gdi_palentry.bin": "312bf8a6399aad6f532ede51745bb457e7a0c907df4fc89dd180d0bb59ea13ad",
+    "alpha0.bin": "421186f17b86332f0d2b688298b80c2c7ecd0458b660d4a9d342951a3aa08c5d",
+    "alpha1.bin": "df4483dcd7f52169df6d6e3a3485d9e991df6212ba0f83e87ad1fe7f1d606614",
+    "alpha2.bin": "4f3555f16759d502d0597888d486b37492bd238f40ec967a9d9aaaa1ff7532a3",
+    "dark49.bin": "46066863b1e2d9c1c20d79eb182a9db36fa023d509453a2055e1d389d7dbe8c8",
+    "tints13.bin": "cdbdcd62497956ebc2a9290df1589dae48b9f075bdfabb6377c17098dfdc2b3f",
+    "add.bin": "23b694bc6fa8b7f8cd072be7ef9a191751606ece97243eab6d65648b138f83f4",
+    "mul.bin": "fdaffd1417e1f104e3c39a9af9eecd088b03b3c5c2b002c502eed1143e088389",
+    "screen.bin": "900611c9b5f508474f9f69bf114742b669649ff8bfe1b553f855acd32b7b1afa",
+    "ramp68.bin": "0db6036e4ab794a9a01dbac0f17075b16e0caa599cf1f4b92105d5d35439e945",
+    "misc69.bin": "41552679bf0e67b460ba1d906b94f39ee46ce3cb5b22e513e7f82fc95762506a",
+    "t70.bin": "296a43f0e95b2f60ab0e033440f95f3cc9fb860194c1d353a7a383dd84b16777",
+    "t71.bin": "be628ead166b4896e655368eecfa2115ae4a27769a680748f1f0e5a0946bd020",
+    "gfx_dark_copy.bin": "18d1f7051fdda97b252fb3ff09a0fb8ca5efd98c96df89038c147293b181faa9",
+    "gfx_gouraud.bin": "b4a8319938b94becb0360829becfa6e8e431e212852c68e062ce31bb4c19e5ef",
+    "backbuffer_menu.bin": "7f2006c781e16a15ac0a1fed060cffdb55305f191aa7d0c402a947f87a8c62f4",
+    "gdi_rgbquad_menu.bin": "f6a70b522339b53a6907bd8070c6921d4a2bafb79e9a5fe58dfc7c0a3c3df78d"
+   },
+   "pointer_table": "D2Gdi 0x6f87c558, 72 dwords from D2Win SetupPaletteColorTables: [0..2] alpha 0x3500/0x13500/0x23500, [3..34] darkness L1..32, [35..50] highlight, [51] 0x3400, [52..64] tints, [65] additive, [66] multiply, [67] 0x5b500, [68] 0x6b500, [69] 0x6b600, [70] brighten, [71] red-only",
+   "verification": {
+    "alpha_src75": "live == Sky PL2 == formula, 0/65536 differ",
+    "alpha_src50": "0/65536",
+    "alpha_src25": "0/65536",
+    "additive": "0/65536",
+    "multiply": "0/65536",
+    "luminance_alpha": "0/65536",
+    "darkness32": "0/8192",
+    "highlight16": "0/4096",
+    "self_ramp": "0/256",
+    "slot70": "formula 0/256",
+    "slot71": "formula 0/256",
+    "d2gfx_tile_darkness_copy_0x6fa91678": "== darkness32, 0/8192",
+    "transposed_alpha_src75": "65072/65536 differ (indexing is not symmetric)"
+   }
+  }
+ },
+ "draw_modes": {
+  "selector": "D2Gdi 0x6f8762e0 (mode in EAX)",
+  "cof_trans_b_to_mode": "D2Client 0x6fb1dfe0: if COF layer byte +300 (transparent) != 0 then mode = layer byte +0x12d (trans_b) else mode 5",
+  "map": {
+   "0": "alpha_src25 (slot 2, 0x23500)",
+   "1": "alpha_src50 (slot 1, 0x13500)",
+   "2": "alpha_src75 (slot 0, 0x3500)",
+   "3": "additive (slot 65, 0x33500)",
+   "4": "multiply (slot 66, 0x43500)",
+   "5": "no table: opaque",
+   "6": "luminance_alpha (slot 67, 0x5b500)",
+   "7": "no blend table; source table = slot 70 brighten (hovered unit; light doubled, min 0x40)"
+  },
+  "pixel": "d = BLEND ? BLEND[256*d + SRC(s)] : SRC(s); with BLEND: SRC(s) = DARK ? DARK[s] : (SHIFT ? SHIFT[s] : s); without BLEND: SRC(s) = DARK[SHIFT[s]] with absent tables skipped"
+ },
+ "light_selection": {
+  "sprites": "light byte l: l == 255 -> no darkness table; else darkness row (l >> 3), i.e. level (l>>3)+1",
+  "tiles": "block corner lights l0..l3, level = l >> 3; flat if |l1-l0|+|l3-l0|+|l2-l1| < 10 (or D2Gfx settings +0x08 != 0); flat at row 31 -> plain copy; flat otherwise -> darkness row; else per-pixel interpolated row through the D2Gfx 32x32x32 table at 0x6fa95450",
+  "walls": "DrawWallTile passes per-32px-column lights (l[x>>5], l[(x>>5)+1]): left-to-right gradient"
+ },
+ "shadows": {
+  "unit_shadow": "D2Gdi DrawShadow 0x6f876360 -> D2CMP 0x6fe1fec0: every second source row, each output row 1 px further left (shear); d = T[256*d + 0] with T = alpha_src75 when D2Gfx settings +0x14 != 0 (observed 1), else solid index 0",
+  "equivalent_table": "T[256*d + 0] == darkness level 8 row (PL2 0x400 + 7*256) in all five act palettes",
+  "shadow_tile": "D2Gdi DrawShadowTile -> D2Gfx 0x6fa899c0 alpha 0xc0: d = alpha_src75[256*d + s] (settings +0x14 != 0) else plain copy",
+  "trans_wall": "alpha byte a: a >= 0xc0 alpha_src75, >= 0x80 alpha_src50, >= 0x40 alpha_src25, < 0x40 skipped; source darkened first"
+ },
+ "rle": {
+  "sprite": "per row: byte b; b & 0x80: skip (b & 0x7f), b == 0x80 ends the row; else copy b literal bytes. Frame flag bit0 == 0 -> rows go bottom-up (pitch negated)",
+  "dt1_block_rle": "pairs (skip, count) then count bytes; (0,0) ends a row; 32 rows per block",
+  "dt1_iso_floor": "15 rows, x offsets 14,12,..,0,..,14, widths 4..32..4, 256 bytes; every byte is written through a darkness row (index 0 is not transparent)",
+  "clip": "sprites: whole rows vertically against [0,height), runs clipped to [clipL,clipR) = [0,width); tiles: viewport rectangle kept in D2Gfx globals"
+ },
+ "backbuffer": {
+  "gdi": "CreateDIBSection 8bpp top-down (biHeight = -h), stride = width; 640x480, 800x600, 1344x700; BeginScene(clear) zeroes (h-47)*w bytes",
+  "observed": {
+   "width": 800,
+   "height": 600,
+   "stride": 800
+  },
+  "present_gdi": "SetDIBColorTable(256 RGBQUAD = PALETTEENTRY with R/B swapped) + SelectPalette + RealizePalette + StretchBlt(SRCCOPY) to the client rect + GdiFlush",
+  "present_ddraw": "SetCooperativeLevel(0x11 exclusive|fullscreen), CreatePalette(DDPCAPS_8BIT); BltFast 8-bit back surface, then Flip; palette SetEntries only when marked dirty",
+  "frame_check": "title-screen backbuffer indices == fleet_frame PNG indices for every static pixel (button rectangle 0 differences; only animated snow/flame pixels differ between the two reads); PNG palette == RGBQUAD table"
+ },
+ "draw_order": {
+  "source": "D2Client 0x6fb3b110",
+  "steps": [
+   "lower walls (orientation 16-19), per bin, each bin list sorted by layer",
+   "floors: per room, layer 1 then layer 2",
+   "shadow pass per bin: death-mode/flagged units (corpses), unit shadows, shadow tiles (orientation 13), insertion order",
+   "main pass per bin: walls (other orientations, sorted by layer bits ascending, stable) then the units of that bin",
+   "roofs (orientation 15): layer 1 across all bins, then 2, 3, 4",
+   "lights, weather, fade"
+  ],
+  "bins": "N*N grid (ctx+0xeaa8, side ctx+0xeab0), index = (row - origin_y)*N + (col - origin_x) from the tile/unit world position (row - 1 for tiles); iterated in increasing index, row-major"
+ },
+ "timing": {
+  "member": "10.0.10.30:8800, Wine container (Z:\\state paths), GDI renderer, title screen only",
+  "present_us": {
+   "n": 200,
+   "median": 2380,
+   "p90": 2701,
+   "max": 2936,
+   "function": "D2Gdi 0x6f876b40"
+  },
+  "menu_frame_us": {
+   "n": 300,
+   "median": 2747.5,
+   "p90": 3085,
+   "max": 3565,
+   "function": "D2Win ordinal 10024 0x6f8f87e0 (compose + present)"
+  },
+  "begin_scene_us": {
+   "median": 0,
+   "max": 12
+  },
+  "in_game_frame": "not measured: entering a game needs input on the member, refused by this session's permission policy"
+ },
+ "unknowns": [
+  "in-game backbuffer snapshot (Rogue Encampment): fleet_click to enter a game was refused",
+  "in-game draw-loop timing (same reason)",
+  "what sets D2Gfx settings +0x08 (gouraud off) and +0x14 (translucent shadows); observed 0 and 1",
+  "meaning of the 0x1c000 layer bits on walls (inferred: DS1 layer index + 1)",
+  "unit order inside one bin beyond insertion order",
+  "consumer of pointer-table slot 71",
+  "the world-to-bin coordinate conversion (tile versus sub-tile units) is behind an undecoded D2Common import"
+ ],
+ "limitations": [
+  "live tables were captured for the Sky (title) palette only; act palettes are verified from their PL2 files, which the game loads verbatim, and from the formulas"
+ ],
+ "digest": "fc4237a3a076748e0e7bf98a5aaa9de7932dcf944b4206ec534e892839834fac"
+}
