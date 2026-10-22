@@ -31,8 +31,12 @@ results; they do not validate PL2 decoding or full screenshots.
 
 The corpus builder hashes explicit original binaries/archives and effective
 resources through the corrected MPQ reader. The initial scan catalogued 2,276
-DS1 files; final manifest verification is in progress. Enumeration limitations
-and unresolved dependencies remain visible rather than being treated as a pass.
+DS1 files. The final manifest hashes 29,688 effective resources and reports no
+DS1-header metadata errors. Its digest is
+`551d6e76f545a48d7166809effe38a6ac583d33bcbfdd97a570874be666f6aca`.
+The patch archive has no listfile, and
+`data\global\tiles\expansion\siege\debris.dt1` remains unresolved. These limits
+block corpus qualification; the generator returned 1 rather than a false pass.
 See the [behavior ledger](testing/behavior-ledger.md) and
 [pilot evidence](../test/equivalence/palette-pilot.md).
 

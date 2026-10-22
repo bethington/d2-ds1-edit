@@ -1,6 +1,6 @@
 # Reference Identity and Equivalence Pilot Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Establish one independent original-game/editor comparison, portable replay, and the shared evidence interfaces used by later packages.
 
@@ -49,11 +49,11 @@ Later packages may add contract `kind` adapters without changing these semantics
 
 **Interfaces:** Shared interfaces above; `compare_case` lives in `compare.py`. CLI `python -m scripts.equivalence.compare --contract PATH --baseline PATH --capture PATH --actual PATH --out PATH`, exits 0 agreement, 1 mismatch, 2 invalid/unavailable inputs.
 
-- [ ] Write tests for matching one-vector outputs, first differing integer/byte, return equal but memory write different, missing output, wrong baseline/contract/adapter digest, modified payload, duplicate vector ID, no vectors, unknown normalization, partial axes, and masked pointer-address differences only under an explicit rule. Assert status, first failure field/path, and bounded coverage.
-- [ ] Run `python -m unittest discover -s test/python -p test_equivalence_contracts.py -v` and confirm missing interfaces fail.
-- [ ] Implement strict schema/digest validation, recursive field comparison, explicit normalization registry, and CLI. Compare relevant memory buffers even when returns agree. Required unknown/partial input axes yield `partial` instead of `pass`.
-- [ ] Run tests green, then replace actual output with a constant and verify at least one nonconstant expected case returns `mismatch`. Preserve a test proving raw call count does not inflate distinct-vector coverage.
-- [ ] Commit task-owned files after review.
+- [x] Write tests for matching one-vector outputs, first differing integer/byte, return equal but memory write different, missing output, wrong baseline/contract/adapter digest, modified payload, duplicate vector ID, no vectors, unknown normalization, partial axes, and masked pointer-address differences only under an explicit rule. Assert status, first failure field/path, and bounded coverage.
+- [x] Run `python -m unittest discover -s test/python -p test_equivalence_contracts.py -v` and confirm missing interfaces fail.
+- [x] Implement strict schema/digest validation, recursive field comparison, explicit normalization registry, and CLI. Compare relevant memory buffers even when returns agree. Required unknown/partial input axes yield `partial` instead of `pass`.
+- [x] Run tests green, then replace actual output with a constant and verify at least one nonconstant expected case returns `mismatch`. Preserve a test proving raw call count does not inflate distinct-vector coverage.
+- [x] Commit task-owned files after review.
 
 ## Task 2: Build a local, reproducible vanilla corpus manifest
 
@@ -65,11 +65,11 @@ Later packages may add contract `kind` adapters without changing these semantics
 - Use `D2Archive.namelist(extra_names=...)`, `has`, and `read` via a lazy local import. Select explicit ordered `patch_d2.mpq`, `d2exp.mpq`, `d2data.mpq`, `d2char.mpq` for editor resource resolution; record additional archives only when a declared case consumes them.
 - Normalize virtual paths for hashing/lookup to lower-case backslashes; preserve the original spelling as metadata. Never convert those to host paths for archive lookup. Reject filesystem traversal/absolute extracted member paths.
 
-- [ ] Test with fake archives: same name in patch/base resolves patch; case variants deduplicate; mod overlay is absent; changed DLL or archive changes baseline digest; missing required archives/binaries fails; unreadable listfile records an enumeration limitation and blocks a required incomplete corpus; supplementary named paths can be hash-resolved despite listfile omission; invalid extracted names cannot escape owned scratch.
-- [ ] Run baseline tests red; implement deterministic sorting, streaming file hashes, effective-byte hashes, dependency table/tileset path inventory, and explicit enumeration limitations. Do not hardcode the historical 2,276 DS1 count as acceptance.
-- [ ] Run tests green without importing `mpyq`; then run `python tools/d2mpq.py selfcheck --version <explicit-1.13c-directory>` in the local lane and generate a manifest from that same directory. Record effective asset counts and unresolved paths, not just the label 1.13c.
-- [ ] Verify the existing mixed `assets/tiles/` is never read by the baseline generator; inspect the manifest for overlays/preferences and local-only payload locations.
-- [ ] Commit code/tests/documented local dependency, keeping manifests with local paths and game payloads under `tmp/` unless sanitized and deliberately selected for a tracked identity-only fixture.
+- [x] Test with fake archives: same name in patch/base resolves patch; case variants deduplicate; mod overlay is absent; changed DLL or archive changes baseline digest; missing required archives/binaries fails; unreadable listfile records an enumeration limitation and blocks a required incomplete corpus; supplementary named paths can be hash-resolved despite listfile omission; invalid extracted names cannot escape owned scratch.
+- [x] Run baseline tests red; implement deterministic sorting, streaming file hashes, effective-byte hashes, dependency table/tileset path inventory, and explicit enumeration limitations. Do not hardcode the historical 2,276 DS1 count as acceptance.
+- [x] Run tests green without importing `mpyq`; then run `python tools/d2mpq.py selfcheck --version <explicit-1.13c-directory>` in the local lane and generate a manifest from that same directory. Record effective asset counts and unresolved paths, not just the label 1.13c.
+- [x] Verify the existing mixed `assets/tiles/` is never read by the baseline generator; inspect the manifest for overlays/preferences and local-only payload locations.
+- [x] Commit code/tests/documented local dependency, keeping manifests with local paths and game payloads under `tmp/` unless sanitized and deliberately selected for a tracked identity-only fixture.
 
 ## Task 3: Prove one original-game comparison and capture authored vectors
 
@@ -81,13 +81,13 @@ Later packages may add contract `kind` adapters without changing these semantics
 - `invoke(contract: dict, vector: dict) -> dict` verifies target module/function bytes and relocations, uses declared scratch state/ABI, returns named values and watched writes.
 - Capture CLI requires explicit `--baseline`, `--fleet-root`, `--host`, `--port`, `--out`; authentication comes from the existing environment variable and is never printed or stored in artifacts.
 
-- [ ] Before native invocation, inspect original `D2CMP.dll` nearest-colour routine at RVA `0x9d30` using identified Ghidra/REA evidence. Record the actual calling convention, arguments, palette memory order, search-count semantics, return index, tie policy, relocations, and hidden state in the contract's ABI recipe. Do not trust source parameter names as channel-order evidence.
-- [ ] Write mocked-adapter tests refusing wrong original bytes, wrong ABI recipe, missing privileged/reference capability, process death, timeout, empty vectors, truncated vector sets, and out-of-range indices. Also test a compare with equal returns but unexpected writes.
-- [ ] Generate authored inputs: 256 entries with distinct RGB values `(i, (73*i)%256, (151*i)%256)`; opaque nonzero entries, transparent index 0; exact-colour queries for indices 1–255; RGB grid using channel values 0/127/255; separate duplicate/equidistant-colour cases. Deduplicate identical queries in coverage.
-- [ ] Declare the editor's exclusion of transparent index 0 explicitly. If the original routine can be asked to search entries 1–255, normalize its relative index by the declared offset and test that normalization. If this input domain or ABI cannot be established, record the exact unavailable capability and replan this native task from observed evidence. Do not quietly substitute a different routine while keeping a nearest-colour contract or claim the mocked pilot complete.
-- [ ] Implement probe/capture through existing transport. Capture original answers independently, run the editor probe, and compare outputs. An observed difference is investigated and regression-tested; never overwrite expected results with candidate answers.
-- [ ] Run a constant-result control and a channel-swap control, showing divergent vector IDs. Controls with no observable effect are rejected as ineffective controls.
-- [ ] Commit authored inputs, contract, probe/tests, and small original scalar-result capture with provenance; keep original DLLs out of the fixture set. Package B cannot finish on mocked evidence alone.
+- [x] Before native invocation, inspect original `D2CMP.dll` nearest-colour routine at RVA `0x9d30` using identified Ghidra/REA evidence. Record the actual calling convention, arguments, palette memory order, search-count semantics, return index, tie policy, relocations, and hidden state in the contract's ABI recipe. Do not trust source parameter names as channel-order evidence.
+- [x] Write mocked-adapter tests refusing wrong original bytes, wrong ABI recipe, missing privileged/reference capability, process death, timeout, empty vectors, truncated vector sets, and out-of-range indices. Also test a compare with equal returns but unexpected writes.
+- [x] Generate authored inputs: 256 entries with distinct RGB values `(i, (73*i)%256, (151*i)%256)`; opaque nonzero entries, transparent index 0; exact-colour queries for indices 1–255; RGB grid using channel values 0/127/255; separate duplicate/equidistant-colour cases. Deduplicate identical queries in coverage.
+- [x] Declare the editor's exclusion of transparent index 0 explicitly. If the original routine can be asked to search entries 1–255, normalize its relative index by the declared offset and test that normalization. If this input domain or ABI cannot be established, record the exact unavailable capability and replan this native task from observed evidence. Do not quietly substitute a different routine while keeping a nearest-colour contract or claim the mocked pilot complete.
+- [x] Implement probe/capture through existing transport. Capture original answers independently, run the editor probe, and compare outputs. An observed difference is investigated and regression-tested; never overwrite expected results with candidate answers.
+- [x] Run a constant-result control and a channel-swap control, showing divergent vector IDs. Controls with no observable effect are rejected as ineffective controls.
+- [x] Commit authored inputs, contract, probe/tests, and small original scalar-result capture with provenance; keep original DLLs out of the fixture set. Package B cannot finish on mocked evidence alone.
 
 ## Task 4: Replay reference cases portably and expose later adapters
 
@@ -95,8 +95,8 @@ Later packages may add contract `kind` adapters without changing these semantics
 
 **Interfaces:** `replay(contract_path: Path, baseline_path: Path, capture_path: Path, probe_exe: Path, out_dir: Path) -> dict`; CLI `python -m scripts.equivalence.replay --contract PATH --baseline PATH --capture PATH --probe EXE --out-dir PATH`. All native probe execution uses argument lists and owned temporary paths.
 
-- [ ] Test replay with fleet/MPQ imports disabled, a missing probe, paths containing spaces, changed input/capture hash, nonzero probe status with an output file present, reordered query IDs, and wrong output cardinality.
-- [ ] Implement replay using only captured reference results, authored fixtures, and the candidate probe. Record candidate executable/source identity in the result and reject missing required capture metadata.
-- [ ] Register `equivalence_palette_replay` with CTest label `portable` on all three platforms. Run targeted Python tests, build the probe, then `ctest --preset default -R 'equivalence_palette_replay|palette' --output-on-failure` and equivalent CI presets.
-- [ ] Run one live revalidation against the same original baseline and a known-good candidate, followed by one controlled wrong candidate/result; archive pass and mismatch evidence under different run IDs.
-- [ ] Document exact replay/capture commands and the finite tested domain, update the behavior ledger, and commit. Downstream plans consume the shared result/schema interfaces without inventing new verdict meanings.
+- [x] Test replay with fleet/MPQ imports disabled, a missing probe, paths containing spaces, changed input/capture hash, nonzero probe status with an output file present, reordered query IDs, and wrong output cardinality.
+- [x] Implement replay using only captured reference results, authored fixtures, and the candidate probe. Record candidate executable/source identity in the result and reject missing required capture metadata.
+- [x] Register `equivalence_palette_replay` with CTest label `portable` on all three platforms. Run targeted Python tests, build the probe, then `ctest --preset default -R 'equivalence_palette_replay|palette' --output-on-failure` and equivalent CI presets.
+- [x] Run one live revalidation against the same original baseline and a known-good candidate, followed by one controlled wrong candidate/result; archive pass and mismatch evidence under different run IDs.
+- [x] Document exact replay/capture commands and the finite tested domain, update the behavior ledger, and commit. Downstream plans consume the shared result/schema interfaces without inventing new verdict meanings.
