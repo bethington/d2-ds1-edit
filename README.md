@@ -160,6 +160,7 @@ On Linux/macOS, use the matching `linux`/`macos` build and test presets.
 - `ds1_save`, `ds1_save_cases` - Save fault recovery and independent serialized-field checks
 - `editor_undo`, `object_path_edits` - Real editing/undo and saved object/path preservation
 - `ds1_objects` - Real object-capacity growth and maps with more than 100 objects
+- `resource_resolution`, `d2install`, `project` - Archive/overlay order, actual TXT fallback, installation and safe project paths
 
 The authored cases need no game installation. Version 2/3 maps can be opened,
 but saving and autosaving them is blocked until their tag-layer conversion is
@@ -170,6 +171,8 @@ still fails complete preservation qualification. Release remains on hold.
 The local [DS1 corpus and original-loader lanes](test/equivalence/ds1-corpus.md)
 keep parsing/dependency evidence separate from original-game equivalence.
 The original-loader calling interface is unverified and cannot produce a pass.
+The separate [resource byte/owner profile](test/equivalence/resource-corpus.md)
+compares actual native MPQ extraction with the identified independent reader.
 
 ### Golden Screenshot Tests
 Renders maps in headless mode and compares against reference PNGs in `test/golden/`.

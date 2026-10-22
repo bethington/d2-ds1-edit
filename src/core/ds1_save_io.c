@@ -55,6 +55,8 @@ int ds1_save_with_io(int index, int temporary, const DS1_SAVE_IO *io,
     {
         redirected = project_redirect_ds1_save_path(glb_ds1[index].name,
                                                      destination, sizeof destination);
+        if (redirected < 0)
+            return fail(error, cap, "Cannot resolve save path", glb_ds1[index].name);
         if (redirected && !project_ensure_parent_dirs(destination))
             return fail(error, cap, "Cannot create save directories", destination);
     }

@@ -395,6 +395,45 @@ target_include_directories(test_project PRIVATE
 target_compile_definitions(test_project PRIVATE DS1EDIT_VERSION_STR="${PROJECT_VERSION}")
 add_test(NAME project COMMAND test_project)
 
+add_executable(test_d2install test_d2install.c ../src/core/d2install.c)
+target_link_libraries(test_d2install PRIVATE unity editor_test_state)
+if(WIN32)
+    target_link_libraries(test_d2install PRIVATE advapi32)
+endif()
+add_test(NAME d2install COMMAND test_d2install)
+
+add_executable(test_resource_resolution test_resource_resolution.c
+    ../src/core/resource_resolution.c support/txtread_test_unit.c)
+target_include_directories(test_resource_resolution PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_resource_resolution PRIVATE unity ds1edit_allegro)
+add_test(NAME resource_resolution COMMAND test_resource_resolution)
+
+add_executable(test_resource_probe test_resource_probe.c
+    ../src/core/resource_resolution.c ../src/core/d2install.c ../src/platform.c
+    ../src/mpq/MpqView.c ../src/mpq/Dcl_tbl.c ../src/mpq/Explode.c ../src/mpq/Wav_unp.c)
+target_include_directories(test_resource_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_resource_probe PRIVATE ds1edit_allegro ZLIB::ZLIB)
+if(WIN32)
+    target_link_libraries(test_resource_probe PRIVATE advapi32)
+endif()
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/resource-probe-sources.json" _resource_sources)
+string(JSON _resource_source_count LENGTH "${_resource_sources}")
+math(EXPR _resource_source_last "${_resource_source_count} - 1")
+set(_resource_source_state "")
+foreach(_index RANGE 0 ${_resource_source_last})
+    string(JSON _source GET "${_resource_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _resource_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _resource_source_digest "${_resource_source_state}")
+target_compile_definitions(test_resource_probe PRIVATE
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}"
+    PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>"
+    PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}"
+    PROBE_SOURCE_DIGEST="${_resource_source_digest}")
+
 
 # Input edge detection and modal isolation. Guards the two rules the old
 # Allegro 4 spin-waits enforced by blocking -- fire once per press, and do not
@@ -424,7 +463,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
         COMMENT "Copying Allegro DLLs to the test output directory"
     )
 
-    foreach(_t test_rgba_cache test_asset_export_smoke test_project test_input_edges
+    foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
             test_editor_undo test_object_path_edits)
         if(TARGET ${_t})

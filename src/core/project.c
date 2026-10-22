@@ -298,11 +298,11 @@ const char *find_tiles_suffix(const char *path)
 }
 
 // Case-insensitive prefix match, accepting both slash styles as equivalent.
-static int path_starts_with(const char *path, const char *prefix)
+static int path_starts_with(const char *path, const char *prefix, size_t prefix_len)
 {
-   int i;
+   size_t i;
    if (path == NULL || prefix == NULL) return 0;
-   for (i = 0; prefix[i] != 0; i++)
+   for (i = 0; i < prefix_len; i++)
    {
       char a = path[i];
       char b = prefix[i];
@@ -311,32 +311,47 @@ static int path_starts_with(const char *path, const char *prefix)
       if (b == '/')  b = '\\';
       if (tolower((unsigned char) a) != tolower((unsigned char) b)) return 0;
    }
-   return 1;
+   return path[i] == 0 || path[i] == '/' || path[i] == '\\' ||
+          (i > 0 && (prefix[i - 1] == '/' || prefix[i - 1] == '\\'));
 }
 
 int project_redirect_ds1_save_path(const char *src, char *dst, int dst_cap)
 {
    const char *suffix;
+   size_t root_len, src_len;
    int n;
 
-   if (src == NULL || dst == NULL || dst_cap < 2) return 0;
+   if (src == NULL || dst == NULL || dst_cap < 2)
+   {
+      if (dst != NULL && dst_cap > 0) dst[0] = 0;
+      errno = EINVAL;
+      return -1;
+   }
 
-   // Default: no change.
-   strncpy(dst, src, dst_cap - 1);
-   dst[dst_cap - 1] = 0;
+   // Never leave a usable-looking truncated destination, even on pass-through.
+   src_len = strlen(src);
+   if (src_len >= (size_t)dst_cap)
+   { dst[0] = 0; errno = ENAMETOOLONG; return -1; }
+   memmove(dst, src, src_len + 1);
 
    if (!glb_project.is_open)               return 0;
    if (glb_project.path[0] == 0)           return 0;
 
    // Already inside the project folder -> save in place.
-   if (path_starts_with(src, glb_project.path)) return 0;
+   root_len = strlen(glb_project.path);
+   while (root_len > 1 && (glb_project.path[root_len - 1] == '/' ||
+                           glb_project.path[root_len - 1] == '\\')) --root_len;
+   if (path_starts_with(src, glb_project.path, root_len)) return 0;
 
    // Only redirect if we can pull a meaningful in-game suffix out.
    suffix = find_tiles_suffix(src);
    if (suffix == NULL || suffix[0] == 0)   return 0;
 
-   n = snprintf(dst, dst_cap, "%s%sGlobal%sTiles%s%s",
-                glb_project.path, SEP, SEP, SEP, suffix);
-   if (n < 0 || n >= dst_cap)              return 0;
+   n = snprintf(dst, dst_cap, "%.*s%sGlobal%sTiles%s%s",
+                (int)root_len, glb_project.path,
+                glb_project.path[root_len - 1] == '/' || glb_project.path[root_len - 1] == '\\' ? "" : SEP,
+                SEP, SEP, suffix);
+   if (n < 0 || n >= dst_cap)
+   { dst[0] = 0; errno = ENAMETOOLONG; return -1; }
    return 1;
 }

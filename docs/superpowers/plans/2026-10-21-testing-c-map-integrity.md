@@ -88,13 +88,23 @@ must still close their owned file handles before reporting failure.
 **Interfaces:** `compare_saved_map(input_path: Path, expected_map: dict, contract: dict, session, probe_exe: Path, out_dir: Path) -> dict`; CLI `python -m scripts.equivalence.ds1_reference --baseline PATH --cases PATH --probe EXE --out-dir PATH` uses an explicit declared live session when reference execution is selected.
 
 - [ ] Locate original D2Common DS1 loader RVA `0xb560`, confirm actual custom entry/register/global state and initialization through call-site/disassembly/runtime evidence. Establish an invocation or natural-load observation recipe in the disposable game environment. Store the observed recipe and accessible outputs in the contract; partial observation cannot satisfy whole-map equivalence.
-- [ ] Write mocked integration tests for wrong baseline/function bytes, unavailable state, absent reference fields, object-ID processing-stage mismatch, rejected new optional tail, and one altered saved object/path/tile. Assert required unavailable/partial results are not success.
+- [x] Write mocked integration tests for wrong baseline/function bytes, unavailable state, absent reference fields, object-ID processing-stage mismatch, rejected new optional tail, and one altered saved object/path/tile. Assert required unavailable/partial results are not success.
 - [ ] Implement the proven reference adapter using B's fleet seam. Compare canonical game-observable fields at the same processing stage; raw uninterpreted editor fields remain covered by preservation tests separately. Record native quirks with exact asset/contract identities and evidence.
 - [ ] Run a live feature matrix covering every writer feature named in design section 10, including v18 upgrade, two floor/four wall layers, objects, flags, groups/tags, and paths/actions. Demonstrate omitted-field and wrong-layer-order controls fail.
 - [ ] Enumerate every DS1 in B's manifest; invoke the real editor reader, resolve required effective TXT/DT1 assets, and record parsed dimensions/features/errors. Account for each input exactly once and classify all unresolved asset keys. Run original comparisons on the declared version/feature cases; do not claim every corpus map was game-compared unless it actually was.
 - [ ] Persist per-case and aggregate results in B's schemas, commit code/contracts/portable expectations, and leave local corpus bytes and live captures under owned `tmp/` runs. If the native route is not feasible, report the exact missing capability and keep this required release item blocked.
 
 ## Task 5: Installation, MPQ/TXT precedence, and project-path integration
+
+Local progress (2026-10-22): authored installation/resource/path/save checks
+pass, including a deterministic moving-realloc regression for a measured TXT
+use-after-free. The first 41-case native resource profile reports 39 byte/owner
+matches and two unavailable cases. A known patch member missing from the
+previous catalogue is being added through the baseline builder's explicit seed
+interface. Missing patch enumeration remains a qualification limit. C4's proven
+native loader and writer-feature matrix remain blocked; its full real-reader
+sweep parsed all 2,276 catalogued maps. These partial results do not complete
+the remaining release gates.
 
 **Files:** Create `test/test_resource_resolution.c`, `test/test_d2install.c`; extend `test/test_project.c`, `test/test_mpq_index.c`, and `test/CMakeLists.txt`; modify production resource/install/project code only for failing cases.
 

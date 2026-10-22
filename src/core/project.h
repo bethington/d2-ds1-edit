@@ -59,6 +59,8 @@ int  project_ensure_parent_dirs(const char *path);
 // Returns 1 if the path was actually redirected (i.e., a copy-on-save just
 // happened); 0 if it was passed through unchanged (no project, already
 // inside the project, or no recognisable tiles segment to rewrite from).
+// Returns -1 on invalid arguments or insufficient capacity; dst is cleared
+// when it has capacity. Callers must stop rather than save a truncated path.
 int  project_redirect_ds1_save_path(const char *src, char *dst, int dst_cap);
 
 /* Everything after the last "/tiles/" in a path, i.e. the form MPQ

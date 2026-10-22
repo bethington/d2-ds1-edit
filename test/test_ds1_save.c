@@ -322,6 +322,37 @@ static void legacy_copy_on_save_does_not_create_project_tree(void)
     TEST_ASSERT_TRUE(has_bytes(source, original));
     remove(source);
 }
+static void project_path_overflow_is_rejected_before_io(void)
+{
+    char source[256];
+    snprintf(source, sizeof source, "%stiles/original.ds1", glb_ds1edit_tmp_dir);
+    TEST_ASSERT_EQUAL(1, project_ensure_parent_dirs(source)); put_file(source, original);
+    strcpy(glb_ds1[0].name, source);
+    glb_project.is_open = 1;
+    memset(glb_project.path, 'p', sizeof glb_project.path - 1);
+    glb_project.path[sizeof glb_project.path - 1] = 0;
+    TEST_ASSERT_EQUAL(0, save(0));
+    TEST_ASSERT_NOT_NULL(strstr(error, "path"));
+    TEST_ASSERT_EQUAL(0, opens); TEST_ASSERT_EQUAL(0, rename_calls);
+    TEST_ASSERT_EQUAL_STRING(source, glb_ds1[0].name);
+    TEST_ASSERT_TRUE(has_bytes(source, original));
+    remove(source);
+}
+static void project_sibling_copy_does_not_overwrite_source(void)
+{
+    char source[256], redirected[256];
+    snprintf(glb_project.path, sizeof glb_project.path, "%smod space", glb_ds1edit_tmp_dir);
+    glb_project.is_open = 1;
+    snprintf(source, sizeof source, "%smod space-other/tiles/ACT2/same.ds1", glb_ds1edit_tmp_dir);
+    TEST_ASSERT_EQUAL(1, project_ensure_parent_dirs(source)); put_file(source, original);
+    strcpy(glb_ds1[0].name, source);
+    TEST_ASSERT_EQUAL(1, project_redirect_ds1_save_path(source, redirected, sizeof redirected));
+    TEST_ASSERT_EQUAL_MESSAGE(1, save(0), error);
+    TEST_ASSERT_TRUE(has_bytes(source, original));
+    TEST_ASSERT_EQUAL_STRING(redirected, glb_ds1[0].name);
+    TEST_ASSERT_TRUE(al_filename_exists(redirected));
+    remove(source); remove(redirected);
+}
 int main(void)
 {
     UNITY_BEGIN();
@@ -337,5 +368,7 @@ int main(void)
     RUN_TEST(occupied_stage_is_not_truncated_or_removed);
     RUN_TEST(legacy_manual_and_temporary_saves_are_rejected_before_io);
     RUN_TEST(legacy_copy_on_save_does_not_create_project_tree);
+    RUN_TEST(project_path_overflow_is_rejected_before_io);
+    RUN_TEST(project_sibling_copy_does_not_overwrite_source);
     return UNITY_END();
 }

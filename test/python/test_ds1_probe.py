@@ -56,6 +56,14 @@ class DS1ProbeIdentityTests(unittest.TestCase):
             self.assertIn(name, sources)
         self.assertEqual(len(sources), len(set(sources)))
 
+    def test_explicit_resource_manifest_uses_its_own_source_scope(self):
+        manifest = self.root / "sources.json"
+        manifest.write_text(json.dumps(["src/core/resource_resolution.c"]))
+        self.info["source_digest"] = ds1_probe.source_digest(manifest)
+        with patch.object(ds1_probe.subprocess, "run", side_effect=self.process):
+            result = ds1_probe.probe_identity(self.probe, self.root, manifest)
+        self.assertEqual(["src/core/resource_resolution.c"], result["source_scope"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -348,6 +348,54 @@ void test_redirect_project_subpath_is_preserved(void)
 }
 
 
+void test_redirect_similar_prefix_sibling_is_outside_project(void)
+{
+   char dst[256];
+   open_fake_project(T_ROOT);
+   TEST_ASSERT_EQUAL_INT(1, project_redirect_ds1_save_path(
+      T_ROOT "-other/Global/Tiles/ACT1/denent.ds1", dst, sizeof dst));
+   TEST_ASSERT_EQUAL_STRING(T_PREFIX "ACT1/denent.ds1", dst);
+}
+
+void test_redirect_trailing_separators_and_spaces(void)
+{
+   char dst[256];
+   open_fake_project(T_ROOT " with spaces///");
+   TEST_ASSERT_EQUAL_INT(1, project_redirect_ds1_save_path(
+      "assets/TILES/ACT1/denent.ds1", dst, sizeof dst));
+   TEST_ASSERT_EQUAL_STRING(T_ROOT " with spaces" T_SEP "Global" T_SEP "Tiles" T_SEP "ACT1/denent.ds1", dst);
+   TEST_ASSERT_EQUAL_INT(0, project_redirect_ds1_save_path(
+      T_ROOT " with spaces/Global/Tiles/ACT1/denent.ds1", dst, sizeof dst));
+}
+
+void test_redirect_capacity_failure_never_returns_a_truncated_target(void)
+{
+   char dst[20] = "unchanged";
+   open_fake_project(T_ROOT);
+   TEST_ASSERT_EQUAL_INT(-1, project_redirect_ds1_save_path(
+      "assets/tiles/ACT1/denent.ds1", dst, sizeof dst));
+   TEST_ASSERT_EQUAL_STRING("", dst);
+   memset(&glb_project, 0, sizeof glb_project);
+   TEST_ASSERT_EQUAL_INT(-1, project_redirect_ds1_save_path(
+      "source name longer than capacity.ds1", dst, sizeof dst));
+   TEST_ASSERT_EQUAL_STRING("", dst);
+}
+
+void test_redirect_exact_capacity_and_full_relative_path(void)
+{
+   char dst[256], exact[256];
+   open_fake_project(T_ROOT);
+   strcpy(exact, T_PREFIX "ACT1/a.ds1");
+   TEST_ASSERT_EQUAL_INT(1, project_redirect_ds1_save_path(
+      "assets/tiles/ACT1/a.ds1", dst, (int)strlen(exact) + 1));
+   TEST_ASSERT_EQUAL_STRING(exact, dst);
+   TEST_ASSERT_EQUAL_INT(-1, project_redirect_ds1_save_path(
+      "assets/tiles/ACT1/a.ds1", dst, (int)strlen(exact)));
+   TEST_ASSERT_EQUAL_INT(1, project_redirect_ds1_save_path(
+      "assets/tiles/ACT2/a.ds1", dst, sizeof dst));
+   TEST_ASSERT_EQUAL_STRING(T_PREFIX "ACT2/a.ds1", dst);
+}
+
 /* ---- main ---- */
 
 int main(void)
@@ -375,6 +423,10 @@ int main(void)
    RUN_TEST(test_redirect_case_insensitive_tiles_match);
    RUN_TEST(test_redirect_no_tiles_segment_returns_zero);
    RUN_TEST(test_redirect_project_subpath_is_preserved);
+   RUN_TEST(test_redirect_similar_prefix_sibling_is_outside_project);
+   RUN_TEST(test_redirect_trailing_separators_and_spaces);
+   RUN_TEST(test_redirect_capacity_failure_never_returns_a_truncated_target);
+   RUN_TEST(test_redirect_exact_capacity_and_full_relative_path);
 
    return UNITY_END();
 }

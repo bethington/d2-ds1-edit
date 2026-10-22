@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 37 of 38
+**Hold release.** The isolated `release/113c-testing` worktree passes 39 of 40
 Windows CTest suites, including recorded original-game palette replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
@@ -20,7 +20,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 146 Python tests and 37/38 CTest suites; source-line coverage remains
+run passed 158 Python tests and 39/40 CTest suites; source-line coverage remains
 unmeasured. Sixteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -42,6 +42,15 @@ dependency identities, not TXT joins, rendering or game equivalence. Both
 declared original-loader discovery cases are unavailable. REA identified the
 original module, but no complete function/ABI/state/output recipe was obtained.
 See [DS1 evidence and reproduction](../test/equivalence/ds1-corpus.md).
+
+Installation/resource/project tests now reproduce and fix unsafe project
+prefix/capacity handling and a TXT use-after-free after a moving `realloc`.
+Six installation and nine real resolver/TXT cases pass. The latter also pass
+MSVC x86 AddressSanitizer with a deterministic moving-buffer regression.
+The first [native resource profile](../test/equivalence/resource-corpus.md)
+reports 39 byte/owner matches, no mismatches and two unavailable cases. Patch
+has no listfile; `MonStats2.txt` was found by name in that archive but was not
+in the previous manifest. A separate expanded baseline is in progress.
 
 ## Implementation progress
 
