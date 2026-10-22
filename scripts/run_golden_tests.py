@@ -19,6 +19,7 @@ import os
 import sys
 import subprocess
 import tempfile
+import argparse
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -33,7 +34,7 @@ PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
 BIN_DIR = os.path.join(PROJECT_ROOT, "bin")
 ASSETS_DIR = os.path.join(BIN_DIR, "assets")
 GOLDEN_DIR = os.path.join(PROJECT_ROOT, "test", "golden")
-EXE = os.path.join(BIN_DIR, "ds1edit.exe")
+EXE = os.path.join(BIN_DIR, "ds1edit.exe" if os.name == "nt" else "ds1edit")
 
 # Import comparison function
 sys.path.insert(0, SCRIPT_DIR)
@@ -50,23 +51,26 @@ CORE_MAPS = [
 
 
 def parse_ini_first_entry(ini_path):
-    with open(ini_path, "r") as f:
+    with open(ini_path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line or line.startswith("#") or line.startswith(";"):
                 continue
-            parts = line.split()
-            if len(parts) >= 3:
-                return parts[0], parts[1], parts[2]
+            parts = line.split(maxsplit=2)
+            if len(parts) != 3:
+                return None
+            try:
+                int(parts[0])
+                int(parts[1])
+            except ValueError:
+                return None
+            return tuple(parts)
     return None
 
 
-def get_all_ini_names():
-    names = []
-    for f in sorted(os.listdir(ASSETS_DIR)):
-        if f.endswith(".ini"):
-            names.append(f[:-4])
-    return names
+def get_all_ini_names(assets_dir=None):
+    return sorted(path.stem for path in Path(assets_dir or ASSETS_DIR).iterdir()
+                  if path.is_file() and path.suffix.lower() == ".ini")
 
 
 # Pinned so a reference means the same thing on every machine. Without it the
@@ -143,109 +147,114 @@ def bmp_to_png_path(bmp_path):
     return png_path
 
 
-def main():
-    mode = "--core"
-    tolerance = 0
-    update = "--update" in sys.argv
-
-    for arg in sys.argv[1:]:
-        if arg in ("--core", "--full"):
-            mode = arg
-        elif arg == "--tolerance":
-            pass  # next arg is the value
-        elif sys.argv[sys.argv.index(arg) - 1] == "--tolerance" if arg.isdigit() else False:
-            tolerance = int(arg)
-
-    # Parse --tolerance N
-    for i, arg in enumerate(sys.argv):
-        if arg == "--tolerance" and i + 1 < len(sys.argv):
-            tolerance = int(sys.argv[i + 1])
-
-    if mode == "--full":
-        map_names = get_all_ini_names()
+def _run_map(name, options, output):
+    case = {"id": name, "status": "failed", "reason": "", "artifacts": {}}
+    golden = Path(options.golden_dir) / f"{name}.png"
+    if not golden.is_file():
+        legacy = golden.with_suffix(".bmp")
+        if legacy.is_file():
+            golden = legacy
+        elif not options.update:
+            case.update(status="skipped", reason="no golden reference")
+            return case
+    ini = Path(options.assets_dir) / f"{name}.ini"
+    if not ini.is_file():
+        case.update(status="skipped", reason="no INI file")
+        return case
+    entry = parse_ini_first_entry(ini)
+    if entry is None:
+        case.update(status="skipped", reason="no valid INI entry")
+        return case
+    type_id, preset_id, map_path = entry
+    rendered = render_case(Path(options.exe), Path(options.assets_dir).parent,
+                           (type_id, preset_id), map_path, output)
+    case.update(stdout=rendered.stdout, stderr=rendered.stderr,
+                returncode=rendered.returncode)
+    if not rendered.ok:
+        case["reason"] = rendered.reason
+        return case
+    if options.update:
+        with Image.open(output) as image:
+            image.convert("RGB").save(golden, "PNG", optimize=True)
+        case.update(status="updated", reason="reference updated explicitly")
+        return case
+    match, stats = compare_images(str(golden), str(output), options.tolerance)
+    case["stats"] = stats
+    if "error" in stats:
+        case["reason"] = stats["error"]
+    elif match:
+        case.update(status="pass", reason=f"max diff={stats['max_channel_diff']}")
     else:
-        map_names = CORE_MAPS
+        case["reason"] = (f"{stats['diff_pixels']:,}/{stats['total_pixels']:,} pixels "
+                          f"differ ({stats['diff_pct']:.2f}%), "
+                          f"max diff={stats['max_channel_diff']}")
+    return case
 
-    print(f"Golden screenshot tests ({'core' if mode == '--core' else 'full'}): "
-          f"{len(map_names)} maps, tolerance={tolerance}, zoom={GOLDEN_ZOOM}"
-          f"{', UPDATING REFERENCES' if update else ''}")
-    print()
 
-    passed = 0
-    failed = 0
-    skipped = 0
+def run_suite(names: list[str], options: argparse.Namespace) -> dict:
+    names = list(dict.fromkeys(names))
+    report = {"schema": "ds1edit.golden/1", "selected": len(names),
+              "passed": 0, "failed": 0, "skipped": 0, "cases": []}
+    with tempfile.TemporaryDirectory(prefix="ds1-golden-") as scratch:
+        for index, name in enumerate(names):
+            try:
+                case = _run_map(name, options, Path(scratch) / f"{index}.bmp")
+            except (OSError, ValueError, Image.DecompressionBombError) as error:
+                case = {"id": name, "status": "failed", "reason": str(error),
+                        "artifacts": {}}
+            report["cases"].append(case)
+            counter = {"pass": "passed", "updated": "passed", "failed": "failed",
+                       "skipped": "skipped"}[case["status"]]
+            report[counter] += 1
+            print(f"  {case['status'].upper()} {name}: {case['reason']}")
+    return report
 
-    with tempfile.TemporaryDirectory() as tmpdir:
-        for map_name in map_names:
-            # Check for golden reference (prefer PNG, fall back to BMP)
-            golden_png = os.path.join(GOLDEN_DIR, f"{map_name}.png")
-            golden_bmp = os.path.join(GOLDEN_DIR, f"{map_name}.bmp")
-            if os.path.exists(golden_png):
-                golden_path = golden_png
-            elif os.path.exists(golden_bmp):
-                golden_path = golden_bmp
-            elif update:
-                golden_path = golden_png   # about to be created
-            else:
-                print(f"  SKIP {map_name} (no golden reference)")
-                skipped += 1
-                continue
 
-            # Parse INI
-            ini_path = os.path.join(ASSETS_DIR, f"{map_name}.ini")
-            if not os.path.exists(ini_path):
-                print(f"  SKIP {map_name} (no INI file)")
-                skipped += 1
-                continue
+def _tolerance(value):
+    try:
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("tolerance must be an integer from 0 to 255")
+    if not 0 <= number <= 255:
+        raise argparse.ArgumentTypeError("tolerance must be from 0 to 255")
+    return number
 
-            entry = parse_ini_first_entry(ini_path)
-            if entry is None:
-                print(f"  SKIP {map_name} (no valid INI entries)")
-                skipped += 1
-                continue
 
-            lvltype_id, lvlprest_def, ds1_path = entry
-
-            # Render
-            test_bmp = os.path.join(tmpdir, f"{map_name}.bmp")
-            if not render_headless(lvltype_id, lvlprest_def, ds1_path, test_bmp):
-                print(f"  FAIL {map_name} (render failed)")
-                failed += 1
-                continue
-
-            # Convert test BMP to PNG for comparison
-            test_png = bmp_to_png_path(test_bmp)
-
-            if update:
-                # Store as an indexed PNG when the render fits in 256 colours,
-                # which is lossless for these and keeps the repo small.
-                img = Image.open(test_png)
-                rgb = img.convert("RGB")
-                if len(rgb.getcolors(maxcolors=256) or []) > 0:
-                    rgb = rgb.convert("P", palette=Image.ADAPTIVE, colors=256)
-                rgb.save(golden_path, "PNG", optimize=True)
-                print(f"  UPDATED {map_name} ({img.size[0]}x{img.size[1]})")
-                passed += 1
-                continue
-
-            # Compare
-            match, stats = compare_images(golden_path, test_png, tolerance)
-
-            if "error" in stats:
-                print(f"  FAIL {map_name}: {stats['error']}")
-                failed += 1
-            elif match:
-                print(f"  PASS {map_name} ({stats['total_pixels']:,} px, "
-                      f"max diff={stats['max_channel_diff']})")
-                passed += 1
-            else:
-                print(f"  FAIL {map_name}: {stats['diff_pixels']:,}/{stats['total_pixels']:,} "
-                      f"pixels differ ({stats['diff_pct']:.2f}%), "
-                      f"max diff={stats['max_channel_diff']}")
-                failed += 1
-
-    print(f"\nResults: {passed} passed, {failed} failed, {skipped} skipped")
-    return 0 if failed == 0 else 1
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--core", dest="mode", action="store_const", const="core")
+    modes.add_argument("--full", dest="mode", action="store_const", const="full")
+    parser.set_defaults(mode="core")
+    parser.add_argument("--tolerance", type=_tolerance, default=0)
+    parser.add_argument("--update", action="store_true")
+    parser.add_argument("--exe", type=Path, default=Path(EXE))
+    parser.add_argument("--assets-dir", type=Path, default=Path(ASSETS_DIR))
+    parser.add_argument("--golden-dir", type=Path, default=Path(GOLDEN_DIR))
+    parser.add_argument("--artifacts-dir", type=Path,
+                        default=Path(PROJECT_ROOT) / "tmp" / "golden-results")
+    try:
+        options = parser.parse_args(argv)
+    except SystemExit as result:
+        return int(result.code)
+    if not options.assets_dir.is_dir():
+        print(f"ERROR: assets directory missing: {options.assets_dir}", file=sys.stderr)
+        return 2
+    try:
+        names = get_all_ini_names(options.assets_dir) if options.mode == "full" else CORE_MAPS
+        if not names:
+            print("ERROR: no maps selected", file=sys.stderr)
+            return 2
+        print(f"Golden screenshot tests ({options.mode}): {len(set(names))} maps, "
+              f"tolerance={options.tolerance}, zoom={GOLDEN_ZOOM}"
+              f"{', UPDATING REFERENCES' if options.update else ''}\n")
+        report = run_suite(names, options)
+    except OSError as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+    print(f"\nResults: {report['passed']} passed, {report['failed']} failed, "
+          f"{report['skipped']} skipped")
+    return 0 if report["selected"] and not (report["failed"] or report["skipped"]) else 1
 
 
 if __name__ == "__main__":

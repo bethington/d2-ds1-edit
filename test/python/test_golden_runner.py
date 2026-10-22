@@ -2,6 +2,9 @@
 
 from pathlib import Path
 import subprocess
+import argparse
+import contextlib
+import io
 import sys
 import tempfile
 import unittest
@@ -112,6 +115,136 @@ class RenderCaseTests(unittest.TestCase):
         self.assertEqual(str(self.output), args[0][-1])
         self.assertFalse(kwargs.get("shell", False))
         self.assertEqual(self.root, Path(kwargs["cwd"]))
+
+
+class SuiteTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="ds1 suite ")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.assets = self.root / "assets"
+        self.golden = self.root / "golden"
+        self.assets.mkdir()
+        self.golden.mkdir()
+        self.exe = self.root / "editor executable.exe"
+        self.exe.touch()
+        self.names = ["one"]
+        self.actual_color = (20, 16, 4)
+        self.options = argparse.Namespace(exe=self.exe, assets_dir=self.assets,
+                                          golden_dir=self.golden,
+                                          artifacts_dir=self.root / "artifacts",
+                                          tolerance=0, update=False)
+
+    def make_map(self, name="one", ini="1 2 virtual map.ds1"):
+        (self.assets / (name + ".ini")).write_text(ini, encoding="utf-8")
+        Image.new("RGB", (2, 2), (20, 16, 4)).save(self.golden / (name + ".png"))
+
+    def rendered(self, exe, cwd, ids, path, output, **kwargs):
+        Image.new("RGB", (2, 2), self.actual_color).save(output)
+        return runner.RenderResult(True, "rendered", 0, "out", "err")
+
+    def main(self, extra=()):
+        argv = ["--exe", str(self.exe), "--assets-dir", str(self.assets),
+                "--golden-dir", str(self.golden), "--artifacts-dir",
+                str(self.options.artifacts_dir), *extra]
+        with patch.object(runner, "CORE_MAPS", self.names), \
+             patch.object(runner, "render_case", side_effect=self.rendered,
+                          create=True) as render, \
+             contextlib.redirect_stdout(io.StringIO()), \
+             contextlib.redirect_stderr(io.StringIO()):
+            self.assertIn("argv", __import__("inspect").signature(runner.main).parameters,
+                          "main must accept explicit CLI arguments")
+            rc = runner.main(argv)
+        return rc, render
+
+    def suite(self, names):
+        self.assertTrue(callable(getattr(runner, "run_suite", None)),
+                        "run_suite must account for selected cases")
+        with patch.object(runner, "render_case", side_effect=self.rendered) as render, \
+             contextlib.redirect_stdout(io.StringIO()):
+            result = runner.run_suite(names, self.options)
+        return result, render
+
+    def test_legacy_all_skipped_is_not_success(self):
+        with patch.object(runner, "CORE_MAPS", self.names), \
+             patch.object(runner, "GOLDEN_DIR", str(self.golden)), \
+             patch.object(runner, "ASSETS_DIR", str(self.assets)), \
+             patch.object(runner, "EXE", str(self.exe)), \
+             patch.object(sys, "argv", ["run_golden_tests.py"]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertNotEqual(0, runner.main())
+
+    def test_all_missing_references_fails(self):
+        rc, render = self.main()
+        self.assertEqual(1, rc)
+        render.assert_not_called()
+
+    def test_missing_ini_among_passes_fails(self):
+        self.make_map()
+        self.make_map("two")
+        (self.assets / "two.ini").unlink()
+        self.names = ["one", "two"]
+        rc, render = self.main()
+        self.assertEqual(1, rc)
+        self.assertEqual(1, render.call_count)
+        result, _ = self.suite(self.names)
+        self.assertEqual((2, 1, 0, 1),
+                         tuple(result[k] for k in ("selected", "passed", "failed", "skipped")))
+        self.assertEqual("ds1edit.golden/1", result["schema"])
+        self.assertEqual(["one", "two"], [c["id"] for c in result["cases"]])
+
+    def test_invalid_ini_fails(self):
+        self.make_map(ini="not numeric map.ds1")
+        rc, render = self.main()
+        self.assertEqual(1, rc)
+        render.assert_not_called()
+
+    def test_parse_ini_validates_ids_and_preserves_path(self):
+        self.make_map(ini="# comment\n; comment\n1 2 data\\global\\tiles\\map with spaces.ds1")
+        self.assertEqual(("1", "2", "data\\global\\tiles\\map with spaces.ds1"),
+                         runner.parse_ini_first_entry(self.assets / "one.ini"))
+        for bad in ("no 2 map.ds1", "1 nope map.ds1", "1 2", "# only comments"):
+            with self.subTest(bad=bad):
+                (self.assets / "one.ini").write_text(bad)
+                self.assertIsNone(runner.parse_ini_first_entry(self.assets / "one.ini"))
+
+    def test_empty_full_selection_is_configuration_failure(self):
+        rc, render = self.main(["--full"])
+        self.assertEqual(2, rc)
+        render.assert_not_called()
+
+    def test_missing_assets_directory_is_configuration_failure(self):
+        self.assets.rmdir()
+        rc, render = self.main()
+        self.assertEqual(2, rc)
+        render.assert_not_called()
+
+    def test_duplicate_names_run_once(self):
+        self.make_map()
+        result, render = self.suite(["one", "one"])
+        self.assertEqual(1, result["selected"])
+        self.assertEqual(1, len(result["cases"]))
+        self.assertEqual(1, render.call_count)
+
+    def test_invalid_arguments_do_not_launch(self):
+        for extra in (["--tolerance", "-1"], ["--tolerance", "256"],
+                      ["--tolerance", "nope"], ["--unknown"], ["--core", "--full"]):
+            with self.subTest(extra=extra):
+                rc, render = self.main(extra)
+                self.assertEqual(2, rc)
+                render.assert_not_called()
+
+    def test_complete_matching_suite_passes(self):
+        self.make_map()
+        rc, render = self.main()
+        self.assertEqual(0, rc)
+        self.assertEqual(1, render.call_count)
+
+    def test_pixel_difference_is_failure(self):
+        self.make_map()
+        self.actual_color = (21, 16, 4)
+        rc, _ = self.main(["--tolerance", "0"])
+        self.assertEqual(1, rc)
 
 
 if __name__ == "__main__":
