@@ -104,6 +104,19 @@ static void test_export_compose_without_target_or_out_returns_3(void)
    }
 }
 
+static void test_build_info_is_json_without_an_ini_or_game_install(void)
+{
+   char out[4096];
+   int rc=run_capture(DS1EDIT_BIN_EXE " build-info 2>&1",out,sizeof out);
+   TEST_ASSERT_EQUAL_INT(0,rc);
+   TEST_ASSERT_EQUAL_INT('{',out[0]);
+   TEST_ASSERT_NOT_NULL(strstr(out,"\"source_digest\":"));
+   TEST_ASSERT_NOT_NULL(strstr(out,"\"build_recipe_digest\":"));
+   TEST_ASSERT_NOT_NULL(strstr(out,"\"compiler\":"));
+   TEST_ASSERT_NOT_NULL(strstr(out,"\"configuration\":"));
+   TEST_ASSERT_NOT_NULL(strstr(out,"\"platform\":"));
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -112,5 +125,6 @@ int main(void)
    RUN_TEST(test_unknown_verb_fails_with_exit_code_3);
    RUN_TEST(test_probe_without_path_arg_returns_3);
    RUN_TEST(test_export_compose_without_target_or_out_returns_3);
+   RUN_TEST(test_build_info_is_json_without_an_ini_or_game_install);
    return UNITY_END();
 }

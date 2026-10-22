@@ -21,7 +21,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 184 Python tests on both platforms; source-line coverage remains
+run passed 196 Python tests on both platforms; source-line coverage remains
 unmeasured. Eighteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -110,9 +110,22 @@ game asset. Original composition/blend observations, DT1 PNG coverage, native
 UI cancellation and macOS qualification remain open. See
 [export evidence and scope](../test/equivalence/export-cases.md).
 
+D4 now binds six-map renders to identified vanilla inputs, owned INI/assets,
+isolated preferences and source/compiler/executable identity. Each Windows map
+produces identical repeat pixels. At exact tolerance zero, the cave matches and
+five maps differ; authored decoder, composition and export replays all pass.
+A native Ubuntu run also repeats identically and passes those authored feature
+groups, but differs from all six historical references. Cross-platform initial
+object state is not yet captured. A harness gamma spelling error was reproduced and fixed, and its earlier
+outputs retained as invalid evidence. The driver checks the editor's reported
+gamma before comparison. Historical reference input/state bindings and native
+intermediate render stages remain missing, so these results do not resolve the
+five discrepancies or qualify D4. No reference/tolerance update was made. See
+[visual diagnosis and commands](../test/equivalence/render-cases.md).
+
 ## Implementation progress
 
-Package A adds 27 authored runner tests, strict process/image checks, complete
+Package A adds 28 authored runner tests, strict process/image checks, complete
 selected-suite accounting, persistent diagnostic artifacts, and atomic explicit
 reference updates. All three platform CI jobs install its dependencies and
 require its CTest registration. Linux/macOS jobs have been configured, not

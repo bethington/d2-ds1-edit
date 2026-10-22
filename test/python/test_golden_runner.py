@@ -39,6 +39,16 @@ class RenderCaseTests(unittest.TestCase):
             return subprocess.CompletedProcess(args[0], returncode, stdout, stderr)
         return complete
 
+    def test_child_preferences_environment_is_isolated_without_changing_parent(self):
+        import os
+        child_env={"APPDATA":str(self.root/"child-prefs"),"XDG_CONFIG_HOME":str(self.root/"child-prefs")}
+        with patch.dict(os.environ,{"APPDATA":"parent-prefs"}),patch.object(
+                runner.subprocess,"run",side_effect=self.fresh_image()) as child:
+            result=self.render(env=child_env)
+            self.assertTrue(result.ok)
+            self.assertEqual(child_env,child.call_args.kwargs["env"])
+            self.assertEqual("parent-prefs",os.environ["APPDATA"])
+
     def test_nonzero_exit_with_nonempty_output_fails(self):
         with patch.object(runner.subprocess, "run", side_effect=self.fresh_image(9)):
             result = self.render()

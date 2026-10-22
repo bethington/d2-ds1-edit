@@ -168,6 +168,7 @@ set(SOURCES
     src/cli/cli.c
     # core/
     src/core/apng_writer.c
+    src/core/build_info.c
     src/core/compose_apng.c
     src/core/compose_bbox.c
     src/core/compose_blit.c
@@ -261,7 +262,26 @@ find_package(ZLIB REQUIRED)
 # Main executable
 add_executable(ds1edit ${SOURCES})
 
+# Bind the renderer, including headers/configuration, to its observations.
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/render-probe-sources.json" _render_sources)
+string(JSON _render_source_count LENGTH "${_render_sources}")
+math(EXPR _render_source_last "${_render_source_count} - 1")
+set(_render_source_state "")
+foreach(_index RANGE 0 ${_render_source_last})
+    string(JSON _source GET "${_render_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _render_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _render_source_digest "${_render_source_state}")
+string(SHA256 _build_recipe_digest
+    "${CMAKE_C_COMPILER}|${CMAKE_C_COMPILER_VERSION}|${CMAKE_GENERATOR}|${CMAKE_SYSTEM_NAME}|${CMAKE_SYSTEM_PROCESSOR}|${CMAKE_SIZEOF_VOID_P}|${CMAKE_BUILD_TYPE}|${CMAKE_C_FLAGS}|${CMAKE_C_FLAGS_DEBUG}|${CMAKE_C_FLAGS_RELEASE}|${CMAKE_C_FLAGS_RELWITHDEBINFO}|${CMAKE_C_FLAGS_MINSIZEREL}|${CMAKE_EXE_LINKER_FLAGS}|${CMAKE_EXE_LINKER_FLAGS_DEBUG}|${CMAKE_EXE_LINKER_FLAGS_RELEASE}|${CMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO}|${CMAKE_EXE_LINKER_FLAGS_MINSIZEREL}|${CMAKE_MSVC_RUNTIME_LIBRARY}|${CMAKE_PREFIX_PATH}|${DS1EDIT_ALLEGRO_PREFIX}|${OPENGL_FOUND}|${CMAKE_GENERATOR_PLATFORM}|${CMAKE_GENERATOR_TOOLSET}|${CMAKE_OSX_ARCHITECTURES}|${CMAKE_OSX_DEPLOYMENT_TARGET}|${USE_SOFTWARE_RENDERER}|${DS1EDIT_PERF_LOG}|${ALLEGRO5_LIBRARY_DIRS}|${ALLEGRO5_LIBRARIES}|${ZLIB_LIBRARY}")
+configure_file(src/core/build_info_config.h.in generated/ds1edit_build_info_config.h @ONLY)
+set_source_files_properties(src/core/build_info.c PROPERTIES
+    COMPILE_DEFINITIONS "DS1EDIT_BUILD_CONFIG=\"$<CONFIG>\"")
+
 target_include_directories(ds1edit PRIVATE
+    "${CMAKE_BINARY_DIR}/generated"
     ${CMAKE_SOURCE_DIR}/src
     ${CMAKE_SOURCE_DIR}/src/mpq
     ${ALLEGRO5_INCLUDE_DIR}

@@ -99,7 +99,7 @@ def _text(value):
 
 
 def render_case(exe: Path, cwd: Path, ids: tuple[str, str], ds1_path: str,
-                output: Path, timeout_s: float = 120) -> RenderResult:
+                output: Path, timeout_s: float = 120, env: dict[str,str] | None = None) -> RenderResult:
     """Require a successful process and a fresh, fully decodable image."""
     output = Path(output)
     if os.path.lexists(output):
@@ -109,7 +109,7 @@ def render_case(exe: Path, cwd: Path, ids: tuple[str, str], ds1_path: str,
     try:
         result = subprocess.run(cmd, cwd=str(cwd), capture_output=True,
                                 text=True, encoding="utf-8", errors="replace",
-                                shell=False, timeout=timeout_s)
+                                shell=False, timeout=timeout_s, env=env)
     except subprocess.TimeoutExpired as error:
         return RenderResult(False, f"renderer timeout after {timeout_s}s", None,
                             _text(error.stdout), _text(error.stderr))

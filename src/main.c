@@ -33,6 +33,7 @@ October 30 2011 :
 #endif
 
 #include "structs.h"
+#include "core/build_info.h"
 #include "error.h"
 #include "mpq/MpqView.h"
 #include "core/dt1.h"
@@ -1096,6 +1097,11 @@ int main(int argc, char *argv[])
    char *ininame = DS1EDIT_INI_NAME;
    static char tmp[512];
    static char tmp2[512];
+
+   /* Artifact identity must work without a user's config, preferences,
+    * keyboard driver or game installation. Keep it before runtime init. */
+   if (argc>=2 && (!strcmp(argv[1],"--build-info") || !strcmp(argv[1],"build-info")))
+      return argc==2 ? ds1edit_print_build_info() : 3;
 
    // init
 #ifdef __APPLE__

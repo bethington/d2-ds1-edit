@@ -249,9 +249,10 @@ add_test(NAME compose_blit COMMAND test_compose_blit)
 add_executable(test_compose_render test_compose_render.c ../src/core/compose_render.c
     ../src/core/compose_cof.c ../src/core/compose_cof_path.c ../src/core/compose_dcc_path.c
     ../src/core/compose_bbox.c ../src/core/compose_blit.c ../src/core/dcc.c ../src/core/dc6.c
-    ../src/core/index_frame.c ../src/globals.c)
+    ../src/core/index_frame.c ../src/globals.c ../src/core/build_info.c)
 target_link_libraries(test_compose_render PRIVATE unity ds1edit_allegro)
-target_include_directories(test_compose_render PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_include_directories(test_compose_render PRIVATE ${CMAKE_SOURCE_DIR}/src "${CMAKE_BINARY_DIR}/generated")
+target_compile_definitions(test_compose_render PRIVATE DS1EDIT_BUILD_CONFIG="$<CONFIG>")
 add_test(NAME compose_render COMMAND test_compose_render)
 add_executable(test_export_progress test_export_progress.c ../src/core/export_progress.c ../src/globals.c)
 target_link_libraries(test_export_progress PRIVATE unity ds1edit_allegro)

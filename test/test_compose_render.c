@@ -5,6 +5,7 @@
 #include "structs.h"
 #include "core/compose_render.h"
 #include "core/compose_cof.h"
+#include "core/build_info.h"
 
 GLB_DS1EDIT_S glb_ds1edit;
 static RGBA_PALETTE palette;
@@ -108,8 +109,9 @@ static void undeclared_components_are_not_loaded_or_allowed_to_expand_the_canvas
     extra_component=1; TEST_ASSERT_EQUAL(1,compose_render(&params,&output));
     TEST_ASSERT_EQUAL(0,fetches[2]);
 }
-int main(void)
+int main(int argc,char **argv)
 {
+    if(argc==2 && !strcmp(argv[1],"--build-info")) return ds1edit_print_build_info();
     UNITY_BEGIN();
     RUN_TEST(real_composition_changes_overlap_priority_by_frame_and_direction);
     RUN_TEST(signed_layer_origins_create_exact_union_and_transparent_borders);
