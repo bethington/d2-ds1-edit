@@ -4,11 +4,26 @@
 #include "core/ds1.h"
 #include "core/ds1_save_io.h"
 
+#if defined(_M_IX86) || defined(__i386__)
+#define PROBE_ARCH "x86"
+#elif defined(_M_ARM64) || defined(__aarch64__)
+#define PROBE_ARCH "arm64"
+#elif defined(_M_X64) || defined(__x86_64__)
+#define PROBE_ARCH "x86_64"
+#else
+#define PROBE_ARCH "unknown"
+#endif
+
 int main(int argc, char **argv)
 {
     FILE *out;
     int written, closed;
     char error[1024];
+    if (argc == 2 && !strcmp(argv[1], "--build-info"))
+        return printf("{\"compiler\":\"%s %s\",\"configuration\":\"%s\","
+                      "\"platform\":\"%s-%s\",\"source_digest\":\"%s\"}\n",
+                      PROBE_COMPILER_ID, PROBE_COMPILER_VERSION, PROBE_CONFIG,
+                      PROBE_SYSTEM, PROBE_ARCH, PROBE_SOURCE_DIGEST) < 0 ? 1 : 0;
     if (argc != 5 || (strcmp(argv[1], "dump") && strcmp(argv[1], "save")) ||
         strcmp(argv[3], "--out")) return 2;
     editor_test_state_init(1, 0, 0);

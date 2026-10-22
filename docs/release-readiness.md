@@ -7,7 +7,7 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` worktree passes 36 of 37
+**Hold release.** The isolated `release/113c-testing` worktree passes 37 of 38
 Windows CTest suites, including recorded original-game palette replay. The
 failing suite records incomplete legacy save support: version 2/3 writes are
 now safely blocked to prevent demonstrated tag-layer loss. The runner's two
@@ -20,7 +20,7 @@ Package C now exercises the real DS1 reader with 19 authored complete snapshots
 across versions 2–18 and ten native tests. Eight malformed required-prefix
 checks failed before the reader fix and pass afterward. This validates required
 header/string/layer/object boundaries, not all optional tails. The latest local
-run passed 116 Python tests and 36/37 CTest suites; source-line coverage remains
+run passed 146 Python tests and 37/38 CTest suites; source-line coverage remains
 unmeasured. Sixteen save-recovery/protection tests and twelve real editing/undo
 tests pass locally. Canonical save comparisons preserve 17/19 authored cases;
 the other two are safe rejections, reported separately with `required_ready=false`.
@@ -29,9 +29,19 @@ conversion is verified. Manual saves, rolling TMP files and project redirection
 are rejected before I/O or editor-state changes. Explicit Quit remains available
 without an autosave; no save-success message appears for a rejection. Native GUI
 confirmation of that modal flow remains pending. C2/C3 implementation has local
-Windows verification; corpus parsing, original-game loader validation and remaining
+Windows verification; original-game loader validation and remaining
 native platform qualification are still required. At the last loader-analysis
 attempt there was no running Ghidra instance and port 8089 refused connections.
+
+The real-reader corpus sweep now parses all 2,276 identified DS1 paths (2,261
+distinct payloads), including the original version-3 `court1b.ds1`. Overall
+2,264 cases pass and 12 remain unavailable because their declared `debris.dt1`
+dependency is unresolved. Missing patch enumeration also remains visible.
+The run returns 1 with `required_ready=false`; it checks reader/schema and
+dependency identities, not TXT joins, rendering or game equivalence. Both
+declared original-loader discovery cases are unavailable. REA identified the
+original module, but no complete function/ABI/state/output recipe was obtained.
+See [DS1 evidence and reproduction](../test/equivalence/ds1-corpus.md).
 
 ## Implementation progress
 
@@ -244,7 +254,8 @@ are in the [vanilla 1.13c testing design](superpowers/specs/2026-10-21-vanilla-1
 The complete design passed an independent builder review and was approved by
 the maintainer on 2026-10-21, including the three-platform scope and core release
 qualification profile. The [implementation roadmap and six package plans](superpowers/plans/2026-10-21-vanilla-113c-testing.md)
-are being executed in the isolated worktree. A/B and C1 are recorded complete;
-C2/C3 now have local implementation evidence under the approved legacy-save guard.
+are being executed in the isolated worktree. A/B and C1/C2/C3 are recorded complete
+under the approved legacy-save guard. C4 has a complete reader sweep but remains
+blocked on original-loader evidence; independent C5 resource/path tests proceed.
 The remaining packages and native platform evidence
 are still required. No release was published.

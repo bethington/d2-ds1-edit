@@ -159,12 +159,17 @@ On Linux/macOS, use the matching `linux`/`macos` build and test presets.
 - `ds1_format`, `ds1_cases` - Real DS1 reader with authored version-boundary and malformed-input cases
 - `ds1_save`, `ds1_save_cases` - Save fault recovery and independent serialized-field checks
 - `editor_undo`, `object_path_edits` - Real editing/undo and saved object/path preservation
+- `ds1_objects` - Real object-capacity growth and maps with more than 100 objects
 
 The authored cases need no game installation. Version 2/3 maps can be opened,
 but saving and autosaving them is blocked until their tag-layer conversion is
 verified. Explicit Quit closes those maps without an autosave. The
 `ds1_save_cases` gate reports 17 preserved cases and two safe rejections; it
 still fails complete preservation qualification. Release remains on hold.
+
+The local [DS1 corpus and original-loader lanes](test/equivalence/ds1-corpus.md)
+keep parsing/dependency evidence separate from original-game equivalence.
+The original-loader calling interface is unverified and cannot produce a pass.
 
 ### Golden Screenshot Tests
 Renders maps in headless mode and compares against reference PNGs in `test/golden/`.

@@ -25,6 +25,7 @@ add_test(NAME editor_selection COMMAND test_editor_selection)
 # Real map parsing and canonical snapshot adapter; only rendering/asset hooks
 # are excluded by the small-map state fixture (see support/editor_test_state.c).
 add_library(editor_test_state STATIC support/editor_test_state.c
+    ../src/core/ds1_objects.c
     ../src/core/ds1.c ../src/core/ds1_save_io.c ../src/core/project.c ../src/platform.c ../src/globals.c)
 target_include_directories(editor_test_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(editor_test_state PUBLIC ds1edit_allegro)
@@ -33,6 +34,9 @@ add_executable(test_ds1_format test_ds1_format.c)
 target_link_libraries(test_ds1_format PRIVATE unity editor_test_state)
 target_compile_definitions(test_ds1_format PRIVATE DS1_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/ds1")
 add_test(NAME ds1_format COMMAND test_ds1_format)
+add_executable(test_ds1_objects test_ds1_objects.c)
+target_link_libraries(test_ds1_objects PRIVATE unity editor_test_state)
+add_test(NAME ds1_objects COMMAND test_ds1_objects)
 add_executable(test_ds1_save test_ds1_save.c)
 target_link_libraries(test_ds1_save PRIVATE unity editor_test_state)
 add_test(NAME ds1_save COMMAND test_ds1_save)
@@ -41,6 +45,7 @@ add_executable(test_editor_undo test_editor_undo.c
 target_link_libraries(test_editor_undo PRIVATE unity editor_test_state)
 add_test(NAME editor_undo COMMAND test_editor_undo)
 add_library(editor_object_test_state STATIC support/editor_test_state.c
+    ../src/core/ds1_objects.c
     ../src/core/ds1.c ../src/core/ds1_save_io.c ../src/core/project.c ../src/platform.c ../src/globals.c)
 target_include_directories(editor_object_test_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(editor_object_test_state PUBLIC ds1edit_allegro)
@@ -61,6 +66,24 @@ endif()
 add_test(NAME object_path_edits COMMAND test_object_path_edits)
 add_executable(test_ds1_reference_probe test_ds1_reference_probe.c)
 target_link_libraries(test_ds1_reference_probe PRIVATE editor_test_state)
+# Shared ordered source scope: both CMake and the corpus launcher read this list.
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/ds1-probe-sources.json" _ds1_sources)
+string(JSON _ds1_source_count LENGTH "${_ds1_sources}")
+math(EXPR _ds1_source_last "${_ds1_source_count} - 1")
+set(_ds1_source_state "")
+foreach(_index RANGE 0 ${_ds1_source_last})
+    string(JSON _source GET "${_ds1_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _ds1_source_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _ds1_source_digest "${_ds1_source_state}")
+target_compile_definitions(test_ds1_reference_probe PRIVATE
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}"
+    PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>"
+    PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}"
+    PROBE_SOURCE_DIGEST="${_ds1_source_digest}")
 if(Python3_Interpreter_FOUND)
     add_test(NAME ds1_cases
         COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.ds1_cases
@@ -402,7 +425,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
     )
 
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_input_edges
-            test_editor_selection test_ds1_format test_ds1_save test_ds1_reference_probe
+            test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
             test_editor_undo test_object_path_edits)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)

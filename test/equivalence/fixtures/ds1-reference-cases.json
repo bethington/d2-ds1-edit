@@ -1,0 +1,8 @@
+{
+  "schema": "ds1edit.ds1-reference-cases/1",
+  "limitations": ["Authored discovery cases only; not the complete required writer-feature profile."],
+  "cases": [
+    {"id": "ds1-original:authored-v18", "input": "../../fixtures/ds1/v18.ds1", "expected": "../../fixtures/ds1/v18.json"},
+    {"id": "ds1-original:short-optional-tail", "input": "../../fixtures/ds1/v12-short-group-tail.ds1", "expected": "../../fixtures/ds1/v12-short-group-tail.json"}
+  ]
+}

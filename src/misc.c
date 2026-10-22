@@ -7,6 +7,7 @@
 #include "ui/ui_assets.h"
 #include "error.h"
 #include "core/ds1.h"
+#include "core/ds1_objects.h"
 #include "core/txtread.h"
 #include "core/dt1.h"
 #include "core/palette.h"
@@ -1790,54 +1791,5 @@ void misc_draw_screen(int mx, int my)
 // return 0 if ok, -1 if error
 int misc_increase_ds1_objects_max(int ds1_idx, long nb_objects)
 {
-   long old_max;
-   long new_max;
-   void *new_buffer;
-   long old_size;
-   long new_size;
-   long nb_gran;
-
-   if (nb_objects < 0)
-      return 0;
-
-   nb_gran = 1 + (nb_objects / OBJ_MAX_GRANULARITY);
-   old_max = glb_ds1[ds1_idx].current_obj_max;
-   new_max = old_max + (nb_gran * OBJ_MAX_GRANULARITY);
-
-   // drawing_order
-   old_size = old_max * sizeof(int);
-   new_size = new_max * sizeof(int);
-   new_buffer = (int *)malloc(new_size);
-   if (new_buffer == NULL)
-      return -1;
-   memset(new_buffer, 0x00, new_size);
-   memcpy(new_buffer, glb_ds1[ds1_idx].drawing_order, old_size);
-   free(glb_ds1[ds1_idx].drawing_order);
-   glb_ds1[ds1_idx].drawing_order = (int *)new_buffer;
-
-   // obj
-   old_size = old_max * sizeof(OBJ_S);
-   new_size = new_max * sizeof(OBJ_S);
-   new_buffer = (OBJ_S *)malloc(new_size);
-   if (new_buffer == NULL)
-      return -1;
-
-   memset(new_buffer, 0x00, new_size);
-   memcpy(new_buffer, glb_ds1[ds1_idx].obj, old_size);
-   free(glb_ds1[ds1_idx].obj);
-   glb_ds1[ds1_idx].obj = (OBJ_S *)new_buffer;
-
-   // obj_undo
-   old_size = old_max * sizeof(OBJ_S);
-   new_size = new_max * sizeof(OBJ_S);
-   new_buffer = (OBJ_S *)malloc(new_size);
-   if (new_buffer == NULL)
-      return -1;
-   memset(new_buffer, 0x00, new_size);
-   memcpy(new_buffer, glb_ds1[ds1_idx].obj_undo, old_size);
-   free(glb_ds1[ds1_idx].obj_undo);
-   glb_ds1[ds1_idx].obj_undo = (OBJ_S *)new_buffer;
-
-   glb_ds1[ds1_idx].current_obj_max = new_max;
-   return 0;
+   return ds1_objects_grow(ds1_idx, nb_objects);
 }

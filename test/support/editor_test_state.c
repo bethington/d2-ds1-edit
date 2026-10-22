@@ -19,6 +19,7 @@
 #endif
 #include "support/editor_test_state.h"
 #include "core/ds1.h"
+#include "core/ds1_objects.h"
 #include "core/project.h"
 #include "core/dt1.h"
 #include "editor/objects.h"
@@ -80,13 +81,11 @@ int misc_load_mpq_file(char *name, char **buffer, long *length, int output)
     return -1;
 }
 
-/* Capacity growth is deliberately unavailable in this initial small-map
- * harness. It cannot silently substitute successful object allocation. */
+/* Observe calls while executing the same allocation implementation as misc.c. */
 int misc_increase_ds1_objects_max(int index, long count)
 {
-    (void)index; (void)count;
     ++editor_test_grow_calls;
-    return 1;
+    return ds1_objects_grow(index, count);
 }
 /* No DT1s, asset labels or preview windows are loaded by these authored cases. */
 int dt1_del(int index) { (void)index; return 0; }

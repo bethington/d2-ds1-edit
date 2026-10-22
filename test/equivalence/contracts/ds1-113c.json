@@ -1,0 +1,34 @@
+{
+  "schema": "ds1edit.reference-discovery/1",
+  "id": "ds1-loader-113c",
+  "required": true,
+  "build": "vanilla-113c",
+  "reference": {
+    "module": "D2Common.dll",
+    "module_sha256": "59fa5928522f566f2bf99675571206ad70df889c89d3d07fa87edf5083e06e10",
+    "rva": 46432,
+    "retained_name": "LoadAndParsePresetArchive",
+    "function_bytes_sha256": null,
+    "complete_function_body": false,
+    "invocation_verified": false
+  },
+  "abi_recipe": {
+    "verified": false,
+    "required_state_known": false,
+    "processing_stage": null,
+    "status": "unavailable"
+  },
+  "evidence": [
+    "REA open_binary identified the supplied original D2Common.dll as x86 PE with the recorded SHA-256.",
+    "d2-decomp/functions/d2common-113c/ghidra.json retains LoadAndParsePresetArchive at 0x6fd5b560; no matched C entry was found.",
+    "Ghidra list_instances returned no instances; the localhost:8089 bridge refused connection.",
+    "REA analyze_function returned provider_unavailable: GHIDRA_INSTALL_DIR unset; IDA not configured; Hopper unsupported on Windows."
+  ],
+  "limitations": [
+    "Discovery metadata is not an executable comparison contract.",
+    "Complete function bytes, custom register/stack ABI, required global state and loader-stage output recipe remain unverified.",
+    "The existing fleet adapter supports only the proven palette recipe; no speculative DS1 call is permitted.",
+    "No original-game DS1 acceptance or whole-map equivalence result has been captured."
+  ],
+  "digest": "7e5479d9d4f70fd210fcdf6eb9808a380972c75e125b7a1bc4170f880abc2c7a"
+}
