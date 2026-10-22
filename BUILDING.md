@@ -2,10 +2,10 @@
 
 ## Prerequisites
 
-- **CMake** 3.20 or later
+- **CMake** 3.21 or later
 - **Visual Studio 2019** (or later) with C compiler
 - **vcpkg** for Allegro 5 dependency management
-- **Python 3** with Pillow (`pip install Pillow`) for golden screenshot tests
+- **Python 3.10+** with Pillow (`python -m pip install -r test/python/requirements.txt`) for portable runner tests and golden screenshots
 
 ## Install vcpkg and Allegro 5
 
@@ -24,8 +24,8 @@ C:\vcpkg\vcpkg.exe install allegro5:x86-windows
 # Configure (from project root)
 cmake --preset default
 
-# Build (dev = optimized with debug symbols)
-cmake --build --preset dev
+# Build Release (matches the default test preset)
+cmake --build --preset release
 
 # Run tests
 ctest --preset default
@@ -87,11 +87,24 @@ existed.
 ```bash
 # Unit tests
 ctest --preset default
+python -m unittest discover -s test/python -v
 
 # Golden screenshot comparison (from project root)
 python scripts/run_golden_tests.py --core --tolerance 4
 python scripts/run_golden_tests.py --full --tolerance 4
 ```
+
+The Python unit tests use authored images and mocked editor processes; they need
+no game installation. CMake registers `golden_runner_unit` when Python 3.10+ is
+available. CI installs Python/Pillow and requires that test to be registered.
+
+Real-map screenshot comparisons require local game data. Every selected map must
+complete successfully; missing references or INIs fail the suite. Each run keeps
+`results.json`, renderer logs, and images under `tmp/golden-results/` (override with
+`--artifacts-dir`). `--exe`, `--assets-dir`, and `--golden-dir` select explicit
+inputs. Only `--update` replaces references; an update is not an equivalence pass.
+Keep the currently observed five core-map mismatches unresolved until their
+causes are understood; do not refresh references to make qualification pass.
 
 ## Project Structure
 

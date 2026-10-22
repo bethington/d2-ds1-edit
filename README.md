@@ -137,6 +137,8 @@ cmake --preset macos && cmake --build --preset macos
 
 ```bash
 ctest --preset default                          # Unit tests
+python -m pip install -r test/python/requirements.txt
+python -m unittest discover -s test/python -v   # Authored fixtures; no game needed
 python scripts/run_golden_tests.py --core       # Golden screenshot tests
 ```
 
@@ -144,10 +146,14 @@ python scripts/run_golden_tests.py --core       # Golden screenshot tests
 - `test_palette` - Palette color conversion and matching
 - `test_rgba_cache` - Tile cache create/rebuild/convert
 - `test_dt1_decode` - DT1 sub-tile pixel decoder
-- `test_placeholder` - Test infrastructure validation
+- `golden_runner_unit` - Renderer failures, complete suite accounting, preserved diagnostics, atomic reference updates
 
 ### Golden Screenshot Tests
 Renders maps in headless mode and compares against reference PNGs in `test/golden/`.
+Requires local game data. Missing selected fixtures fail the run. Reports, logs,
+and images survive under `tmp/golden-results/`; use `--artifacts-dir` to choose
+another location. Reference changes require explicit `--update` and do not count
+as equivalence evidence. See [BUILDING.md](BUILDING.md) for runner options.
 
 ## Command Line
 

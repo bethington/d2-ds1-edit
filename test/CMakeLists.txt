@@ -1,4 +1,12 @@
 # Unity test framework
+find_package(Python3 3.10 QUIET COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME golden_runner_unit
+        COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+            -s "${CMAKE_CURRENT_SOURCE_DIR}/python" -p test_golden_runner.py -v)
+    set_tests_properties(golden_runner_unit PROPERTIES LABELS portable TIMEOUT 60)
+endif()
+
 add_library(unity STATIC unity/unity.c)
 target_include_directories(unity PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/unity)
 

@@ -20,6 +20,8 @@ import sys
 import subprocess
 import tempfile
 import argparse
+import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -137,18 +139,22 @@ def render_headless(lvltype_id, lvlprest_def, ds1_path, output_path):
                        ds1_path, Path(output_path)).ok
 
 
-def bmp_to_png_path(bmp_path):
-    """Convert a BMP to a temp PNG for comparison."""
-    img = Image.open(bmp_path)
-    if img.mode == "P":
-        img = img.convert("RGB")
-    png_path = os.path.splitext(bmp_path)[0] + ".png"
-    img.save(png_path, "PNG")
-    return png_path
+def _update_reference(output, golden):
+    """Stage on the reference filesystem so replacement cannot be partial."""
+    golden.parent.mkdir(parents=True, exist_ok=True)
+    fd, stage = tempfile.mkstemp(prefix=".ds1-golden-", suffix=".png",
+                                 dir=golden.parent)
+    os.close(fd)
+    try:
+        with Image.open(output) as image:
+            image.convert("RGB").save(stage, "PNG", optimize=True)
+        os.replace(stage, golden)
+    finally:
+        if os.path.exists(stage):
+            os.unlink(stage)
 
 
-def _run_map(name, options, output):
-    case = {"id": name, "status": "failed", "reason": "", "artifacts": {}}
+def _run_map(name, options, output, case):
     golden = Path(options.golden_dir) / f"{name}.png"
     if not golden.is_file():
         legacy = golden.with_suffix(".bmp")
@@ -165,6 +171,10 @@ def _run_map(name, options, output):
     if entry is None:
         case.update(status="skipped", reason="no valid INI entry")
         return case
+    if golden.is_file():
+        expected = output.parent / ("expected" + golden.suffix)
+        shutil.copyfile(golden, expected)
+        case["artifacts"]["expected"] = str(expected)
     type_id, preset_id, map_path = entry
     rendered = render_case(Path(options.exe), Path(options.assets_dir).parent,
                            (type_id, preset_id), map_path, output)
@@ -174,8 +184,7 @@ def _run_map(name, options, output):
         case["reason"] = rendered.reason
         return case
     if options.update:
-        with Image.open(output) as image:
-            image.convert("RGB").save(golden, "PNG", optimize=True)
+        _update_reference(output, Path(options.golden_dir) / f"{name}.png")
         case.update(status="updated", reason="reference updated explicitly")
         return case
     match, stats = compare_images(str(golden), str(output), options.tolerance)
@@ -194,19 +203,35 @@ def _run_map(name, options, output):
 def run_suite(names: list[str], options: argparse.Namespace) -> dict:
     names = list(dict.fromkeys(names))
     report = {"schema": "ds1edit.golden/1", "selected": len(names),
-              "passed": 0, "failed": 0, "skipped": 0, "cases": []}
-    with tempfile.TemporaryDirectory(prefix="ds1-golden-") as scratch:
-        for index, name in enumerate(names):
-            try:
-                case = _run_map(name, options, Path(scratch) / f"{index}.bmp")
-            except (OSError, ValueError, Image.DecompressionBombError) as error:
-                case = {"id": name, "status": "failed", "reason": str(error),
-                        "artifacts": {}}
-            report["cases"].append(case)
-            counter = {"pass": "passed", "updated": "passed", "failed": "failed",
-                       "skipped": "skipped"}[case["status"]]
-            report[counter] += 1
-            print(f"  {case['status'].upper()} {name}: {case['reason']}")
+              "passed": 0, "updated": 0, "failed": 0, "skipped": 0, "cases": []}
+    artifacts = Path(options.artifacts_dir).resolve()
+    artifacts.mkdir(parents=True, exist_ok=True)
+    run_dir = Path(tempfile.mkdtemp(prefix="run-", dir=artifacts))
+    report["run_dir"] = str(run_dir)
+    print(f"Artifacts: {run_dir}")
+    for index, name in enumerate(names):
+        case_dir = run_dir / f"case-{index:04d}"
+        case_dir.mkdir()
+        output = case_dir / "actual.bmp"
+        case = {"id": name, "status": "failed", "reason": "", "artifacts": {}}
+        try:
+            _run_map(name, options, output, case)
+        except (OSError, ValueError, Image.DecompressionBombError) as error:
+            case.update(status="failed", reason=str(error))
+        if output.is_file():
+            case["artifacts"]["actual"] = str(output)
+        for stream in ("stdout", "stderr"):
+            log = case_dir / f"{stream}.txt"
+            log.write_text(case.pop(stream, ""), encoding="utf-8")
+            case["artifacts"][stream] = str(log)
+        report["cases"].append(case)
+        counter = {"pass": "passed", "updated": "updated", "failed": "failed",
+                   "skipped": "skipped"}[case["status"]]
+        report[counter] += 1
+        print(f"  {case['status'].upper()} {name}: {case['reason']}")
+    with (run_dir / "results.json").open("w", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
     return report
 
 
@@ -252,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
-    print(f"\nResults: {report['passed']} passed, {report['failed']} failed, "
+    print(f"\nResults: {report['passed']} passed, {report['updated']} updated, {report['failed']} failed, "
           f"{report['skipped']} skipped")
     return 0 if report["selected"] and not (report["failed"] or report["skipped"]) else 1
 

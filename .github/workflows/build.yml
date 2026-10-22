@@ -11,6 +11,13 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Portable runner tests
+        run: |
+          python -m pip install -r test/python/requirements.txt
+          python -m unittest discover -s test/python -v
 
       # Ninja + the MSVC env rather than a Visual Studio generator: hosted
       # runners rotate VS versions, and a pinned generator breaks on each bump.
@@ -31,11 +38,20 @@ jobs:
         run: cmake --build --preset ci-release
       - name: Test
         run: ctest --preset ci
+      - name: Verify portable CTest registration
+        run: ctest --preset ci -R '^golden_runner_unit$' --no-tests=error
 
   linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Portable runner tests
+        run: |
+          python -m pip install -r test/python/requirements.txt
+          python -m unittest discover -s test/python -v
       - name: Install deps
         run: |
           sudo apt-get update -qq
@@ -50,11 +66,20 @@ jobs:
 
       - name: Test
         run: ctest --preset linux --output-on-failure
+      - name: Verify portable CTest registration
+        run: ctest --preset linux -R '^golden_runner_unit$' --no-tests=error
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Portable runner tests
+        run: |
+          python -m pip install -r test/python/requirements.txt
+          python -m unittest discover -s test/python -v
       - name: Install deps
         run: brew install allegro ninja pkg-config
       - name: Configure
@@ -64,3 +89,5 @@ jobs:
 
       - name: Test
         run: ctest --preset macos --output-on-failure
+      - name: Verify portable CTest registration
+        run: ctest --preset macos -R '^golden_runner_unit$' --no-tests=error

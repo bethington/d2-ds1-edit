@@ -5,6 +5,7 @@ import subprocess
 import argparse
 import contextlib
 import io
+import json
 import sys
 import tempfile
 import unittest
@@ -245,6 +246,88 @@ class SuiteTests(unittest.TestCase):
         self.actual_color = (21, 16, 4)
         rc, _ = self.main(["--tolerance", "0"])
         self.assertEqual(1, rc)
+
+    def test_failure_artifacts_survive_and_totals_match(self):
+        self.make_map()
+        self.actual_color = (21, 16, 4)
+        report, _ = self.suite(["one", "missing"])
+        saved = json.loads(Path(report["run_dir"]).joinpath("results.json").read_text())
+        self.assertEqual(report, saved)
+        self.assertEqual((2, 0, 1, 1), tuple(saved[k] for k in
+                         ("selected", "passed", "failed", "skipped")))
+        artifacts = saved["cases"][0]["artifacts"]
+        for key in ("actual", "expected", "stdout", "stderr"):
+            self.assertTrue(Path(artifacts[key]).is_file(), key)
+        self.assertEqual("out", Path(artifacts["stdout"]).read_text())
+        self.assertEqual("err", Path(artifacts["stderr"]).read_text())
+
+    def test_repeated_runs_preserve_prior_evidence(self):
+        self.make_map()
+        first, _ = self.suite(["one"])
+        original = Path(first["run_dir"]).joinpath("results.json").read_bytes()
+        second, _ = self.suite(["one"])
+        self.assertNotEqual(first["run_dir"], second["run_dir"])
+        self.assertEqual(original, Path(first["run_dir"]).joinpath("results.json").read_bytes())
+
+    def test_artifact_directory_failure_is_nonzero(self):
+        self.make_map()
+        self.options.artifacts_dir.write_text("occupied")
+        rc, render = self.main()
+        self.assertNotEqual(0, rc)
+        render.assert_not_called()
+
+    def test_report_write_failure_is_nonzero(self):
+        self.make_map()
+        with patch.object(json, "dump", side_effect=OSError("disk full")):
+            rc, _ = self.main()
+        self.assertNotEqual(0, rc)
+
+    def test_failed_atomic_update_preserves_reference(self):
+        self.make_map()
+        golden = self.golden / "one.png"
+        before = golden.read_bytes()
+        self.actual_color = (99, 88, 77)
+        with patch.object(runner.os, "replace", side_effect=OSError("replace failed")):
+            rc, _ = self.main(["--update"])
+        self.assertNotEqual(0, rc)
+        self.assertEqual(before, golden.read_bytes())
+        self.assertEqual([golden], list(self.golden.iterdir()))
+
+    def test_failed_update_save_preserves_reference(self):
+        self.make_map()
+        golden = self.golden / "one.png"
+        before = golden.read_bytes()
+        original_save = Image.Image.save
+        def save(image, path, *args, **kwargs):
+            if Path(path).parent == self.golden:
+                Path(path).write_bytes(b"partial PNG")
+                raise OSError("save failed")
+            return original_save(image, path, *args, **kwargs)
+        with patch.object(Image.Image, "save", save):
+            rc, _ = self.main(["--update"])
+        self.assertNotEqual(0, rc)
+        self.assertEqual(before, golden.read_bytes())
+        self.assertEqual([golden], list(self.golden.iterdir()))
+
+    def test_explicit_update_is_distinct_from_equivalence_pass(self):
+        self.make_map()
+        self.actual_color = (99, 88, 77)
+        self.options.update = True
+        report, _ = self.suite(["one"])
+        self.assertEqual("updated", report["cases"][0]["status"])
+        self.assertEqual(0, report["passed"])
+        self.assertEqual(1, report["updated"])
+        with Image.open(self.golden / "one.png") as image:
+            self.assertEqual(self.actual_color, image.getpixel((0, 0)))
+
+    def test_ordinary_mismatch_preserves_reference(self):
+        self.make_map()
+        golden = self.golden / "one.png"
+        before = golden.read_bytes()
+        self.actual_color = (99, 88, 77)
+        rc, _ = self.main()
+        self.assertEqual(1, rc)
+        self.assertEqual(before, golden.read_bytes())
 
 
 if __name__ == "__main__":
