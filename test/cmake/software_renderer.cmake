@@ -74,3 +74,8 @@ set_tests_properties(render_present_readback_d3d render_present_readback_opengl
 # --- Task 7: renderer selection ----------------------------------------------
 ds1edit_sw_pure_test(test_render_select test_render_select.c ${_sw}/render_select.c)
 ds1edit_sw_add_test(render_select test_render_select)
+
+# --- Task 8: shared view geometry --------------------------------------------
+ds1edit_visual_test(test_render_view_geom ALLEGRO SOURCES test_render_view_geom.c
+    ${_sw}/view_geom.c ${_vsup} ${_vglobals})
+ds1edit_sw_add_test(render_view_geom test_render_view_geom)

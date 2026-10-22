@@ -226,6 +226,7 @@ set(SOURCES
     src/render/present.c
     src/render/render_select.c
     src/render/display_device.c
+    src/render/view_geom.c
     # editor/
     src/editor/tiles.c
     src/editor/selection_logic.c

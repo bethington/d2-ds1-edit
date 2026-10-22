@@ -5,17 +5,17 @@
 
 #define _WPREVIEW_H_
 
+#include "render/view_geom.h"
+
 void wpreview_shape                     (ALLEGRO_BITMAP * tmp_bmp, int x0, int y0, int ds1_idx, COL_E col_idx);
 void wpreview_gouraud_f                 (ALLEGRO_BITMAP * tmp_bmp, int x0, int y0, int ds1_idx, int c1, int c2, int c3, int c4);
 void wpreview_gouraud_w                 (ALLEGRO_BITMAP * tmp_bmp, int x0, int y0, int ds1_idx, int c1, int c2, int c3, int c4);
-int  wpreview_light_dist                (int x0, int y0, int mx, int my);
 int  qsort_helper_order_data            (const void *e1, const void *e2);
 void wpreview_draw_s                    (int ds1_idx, int x, int y, int mx, int my, int z, int selected);
 void wpreview_draw_f                    (int ds1_idx, int x, int y, int mx, int my, int z, int selected);
 void wpreview_draw_w                    (int ds1_idx, int x, int y, int mx, int my, int z, int selected, int upper);
 void wpreview_draw_r                    (int ds1_idx, int x, int y, int mx, int my, int z, int selected);
 void wpreview_draw_sp                   (int ds1_idx, int x, int y, int mx, int my, int z, int selected);
-void coord_to_tile                      (int ds1_idx, int ax, int ay, int * layer_x, int * layer_y);
 void mouse_to_tile                      (int ds1_idx, int * layer_x, int * layer_y);
 void change_zoom                        (int ds1_idx, ZOOM_E z);
 void wpreview_draw_paths                (int ds1_idx);
