@@ -38,6 +38,8 @@ typedef struct MAP_SW_CONTEXT
                                         the GPU path's 50 % alpha look            */
    const uint8_t   *fade;            /* faded layers: the game's 50 % table
                                         (PL2 0x13500, sw_tables_blend(t, 1))      */
+   const uint8_t   *shadow;          /* shadow tiles: the game's 75 % table
+                                        (PL2 0x3500, sw_tables_blend(t, 2))      */
    uint8_t          placeholder;     /* nearest index to magenta                  */
    int32_t          light_x, light_y;/* MOD_L light source, map pixels            */
 } MAP_SW_CONTEXT;

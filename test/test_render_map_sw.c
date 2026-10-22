@@ -34,6 +34,9 @@ DS1_S *glb_ds1 = s_ds1;
 #define TRANS_MARK 99            /* every CM_TRANS entry (selection tint)       */
 #define DARK_BASE  100           /* dark[L][*] = DARK_BASE + L, L = 1..32       */
 #define FADE_MARK  0xA2          /* every alpha50 entry (the game's 50 % table) */
+/* alpha75 (PL2 0x3500, the game's shadow-tile table) is asymmetric:
+   T[dst*256 + src] = dst + 2*src + 1, so a hit names table and orientation. */
+#define A75(d, s)  ((uint8_t) ((d) + 2 * (s) + 1))
 
 #define MW 2                     /* map size in tiles */
 #define MH 2
@@ -182,7 +185,7 @@ void setUp(void)
    {
       s_pl2[SW_PL2_OFF_ALPHA25 + off] = 0xA1;
       s_pl2[SW_PL2_OFF_ALPHA50 + off] = FADE_MARK;
-      s_pl2[SW_PL2_OFF_ALPHA75 + off] = 0xA3;
+      s_pl2[SW_PL2_OFF_ALPHA75 + off] = A75(off >> 8, off & 0xFF);
       s_pl2[SW_PL2_OFF_ADD + off] = 0xA4;
       s_pl2[SW_PL2_OFF_MUL + off] = 0xA5;
       s_pl2[SW_PL2_OFF_LUMA + off] = 0xA6;
@@ -533,9 +536,10 @@ void test_shadow_layer_modes(void)
 {
    F(0, 0, 0)->bt_idx = B_FLOOR;
    S(0, 0)->bt_idx = B_SHADOW;
-   s_ds1[0].shadow_layer_mask[0] = 3;            /* transparent: game 50 %  */
+   s_ds1[0].shadow_layer_mask[0] = 3;            /* default: the game's table */
    draw();
-   TEST_ASSERT_EQUAL_HEX8(FADE_MARK, mp(0, 0));
+   TEST_ASSERT_EQUAL_HEX8(A75(10, 30), mp(0, 0)); /* shadow 30 over floor 10  */
+   TEST_ASSERT_TRUE(A75(10, 30) != A75(30, 10));  /* not the transposed read  */
    TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, mt(0, 0));
    s_ds1[0].shadow_layer_mask[0] = 1;            /* normal sprite           */
    draw();

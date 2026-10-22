@@ -35,9 +35,14 @@
  *                                bilinearly between the corner rows.
  *   editor-light-dark-skip       GPU: skips a floor whose corners are all <= 7.
  *                                Here: drawn through darkness row 1.
- *   fade-table-alpha50           GPU: faded layers (shadow modes 2/3, roofs in
+ *   fade-table-alpha50           GPU: faded layers (shadow mode 2, roofs in
  *                                MOD_L) are a 50 % alpha. Here: the game's
  *                                50 % table, PL2 0x13500.
+ *   shadow-tile-table            GPU: shadow tiles in the default mode 3 are a
+ *                                50 % alpha. Here: the game's shadow-tile
+ *                                table, alpha75 (PL2 0x3500; DrawShadowTile,
+ *                                a = 0xc0, Blended Shadows on). Modes 0-2 stay
+ *                                editor display options.
  *   selection-tint-cm-trans      Selection keeps the GPU path's 50 % look
  *                                through CM_TRANS (maintainer decision).
  *   shadow-tile-bin-inferred     Shadow tiles are binned like walls (one row
@@ -45,7 +50,19 @@
  *                                units; inferred, not traced.
  *
  * The unit slots of the shadow and main passes (sw_bin_floor_units,
- * sw_bin_units) are where Task 10 draws objects. */
+ * sw_bin_units) are where Task 10 draws objects.
+ *
+ * Assumptions (inferred, not traced in the game; Task 13's live-frame parity
+ * checks them):
+ *   - A DS1 is one room, so floors are layer-major across the whole DS1.
+ *   - Shadow tiles are binned like walls (one row up) and come after the
+ *     bin's floor-level units in the shadow pass.
+ *   - Corner lights l0..l3 are top-left, top-right, bottom-right,
+ *     bottom-left, and the flat test (< 10) is on light bytes, not levels.
+ *   - The editor's MOD_L brightness (0..255) is the game's light byte.
+ *   - Gouraud rows are a bilinear interpolation of the corner rows; the
+ *     game's 32x32x32 table (0x6fa95450) rounding is not recovered.
+ *   - The wall layer field (flags >> 14) & 7 is the DS1 layer index + 1. */
 
 #include <limits.h>
 #include <stdio.h>
@@ -131,6 +148,7 @@ int map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx, int32_t light_x, in
    ctx->tables      = s_tables[pal_idx];
    ctx->trans       = &glb_ds1edit.cmap[CM_TRANS][pal_idx].data[0][0];
    ctx->fade        = sw_tables_blend(ctx->tables, 1);
+   ctx->shadow      = sw_tables_blend(ctx->tables, 2);
    ctx->placeholder = palette_find_closest(&glb_ds1edit.vga_pal[pal_idx], 255, 0, 255);
    ctx->light_x     = light_x;
    ctx->light_y     = light_y;
@@ -583,8 +601,10 @@ static void sw_draw_s(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
          switch (d->shadow_layer_mask[0])
          {
          case 1:  canvas_blit_rle(cv, spr, sx, y1, 0);                  break;
-         case 2:                                    /* faded display modes */
-         case 3:  canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->fade);  break;
+         /* 3, the default: the game's shadow tile, DrawShadowTile with
+            a = 0xc0 -> d = alpha75[256*d + s] (Blended Shadows on) */
+         case 3:  canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->shadow); break;
+         case 2:  canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->fade);   break;   /* editor */
          default:                                                       break;
          }
       }
@@ -1021,7 +1041,8 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
 
    s_text_count = 0;
    if ((cv == NULL) || (cv->pixels == NULL) || (ctx == NULL) ||
-       (ctx->tables == NULL) || (ctx->trans == NULL) || (ctx->fade == NULL))
+       (ctx->tables == NULL) || (ctx->trans == NULL) || (ctx->fade == NULL) ||
+       (ctx->shadow == NULL))
       return;
    canvas_reset_clip(cv);
    canvas_fill(cv, 0);

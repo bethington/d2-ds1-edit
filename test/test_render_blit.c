@@ -339,6 +339,47 @@ void test_gouraud_clips_and_clamps_rows(void)
    rle_free(&r);
 }
 
+/* A masked opaque sprite (floor iso blocks): every masked pixel is written,
+   index 0 included, from the first to the last column; unmasked pixels leave
+   the destination alone, whatever their index. */
+void test_masked_opaque_sprite_writes_exactly_the_mask(void)
+{
+   static const uint8_t pix[4 * 3]  = { 0, 5, 6, 0,
+                                        7, 0, 0, 8,
+                                        11, 11, 0, 0 };
+   static const uint8_t mask[4 * 3] = { 1, 0, 1, 1,      /* both edge columns  */
+                                        1, 1, 0, 1,      /* 0 inside the mask  */
+                                        0, 1, 1, 0 };    /* 11 outside the mask */
+   DS1EDIT_INDEX_FRAME f, m;
+   const DS1_RLE *r;
+
+   memset(&f, 0, sizeof(f));
+   f.width = 4; f.height = 3; f.stride = 4; f.pixels = (uint8_t *) pix; f.pixels_len = 12;
+   m = f;
+   m.pixels = (uint8_t *) mask;
+   spritecache_clear();
+   r = spritecache_get_opaque_masked(pix, &f, &m, SC_ZOOM_11);
+   TEST_ASSERT_NOT_NULL(r);
+   TEST_ASSERT_EQUAL_PTR(r, spritecache_find_opaque(pix, SC_ZOOM_11));
+   canvas_blit_rle(&s_cv, r, 2, 1, 0);
+   TEST_ASSERT_EQUAL_HEX8(0, px(2, 1));    /* masked 0, left edge   */
+   TEST_ASSERT_EQUAL_HEX8(BG, px(3, 1));   /* 5 outside the mask    */
+   TEST_ASSERT_EQUAL_HEX8(6, px(4, 1));
+   TEST_ASSERT_EQUAL_HEX8(0, px(5, 1));    /* masked 0, right edge  */
+   TEST_ASSERT_EQUAL_HEX8(7, px(2, 2));
+   TEST_ASSERT_EQUAL_HEX8(0, px(3, 2));    /* index 0 inside        */
+   TEST_ASSERT_EQUAL_HEX8(BG, px(4, 2));
+   TEST_ASSERT_EQUAL_HEX8(8, px(5, 2));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(2, 3));   /* 11 outside the mask   */
+   TEST_ASSERT_EQUAL_HEX8(11, px(3, 3));
+   TEST_ASSERT_EQUAL_HEX8(0, px(4, 3));
+   TEST_ASSERT_EQUAL_HEX8(BG, px(5, 3));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, tg(3, 2));
+   TEST_ASSERT_EQUAL_INT(W * H - 8, count_index(BG));
+   assert_borders_intact();
+   spritecache_clear();
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -356,5 +397,6 @@ int main(void)
    RUN_TEST(test_null_inputs_write_nothing);
    RUN_TEST(test_gouraud_interpolates_the_row_between_the_corners);
    RUN_TEST(test_gouraud_clips_and_clamps_rows);
+   RUN_TEST(test_masked_opaque_sprite_writes_exactly_the_mask);
    return UNITY_END();
 }
