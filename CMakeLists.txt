@@ -221,6 +221,7 @@ set(SOURCES
     src/render/preview.c
     src/render/gfx.c
     src/render/canvas.c
+    src/render/spritecache.c
     # editor/
     src/editor/tiles.c
     src/editor/selection_logic.c

@@ -26,3 +26,8 @@ endmacro()
 # --- Task 1: canvas primitives ---------------------------------------------
 ds1edit_sw_pure_test(test_render_canvas test_render_canvas.c ${_sw}/canvas.c)
 ds1edit_sw_add_test(render_canvas test_render_canvas)
+
+# --- Task 2: RLE encoding and zoom copies ------------------------------------
+ds1edit_sw_pure_test(test_render_rle test_render_rle.c
+    ${_sw}/spritecache.c ${_core}/dt1_decode.c)
+ds1edit_sw_add_test(render_rle test_render_rle)
