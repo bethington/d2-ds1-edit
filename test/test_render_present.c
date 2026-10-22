@@ -176,6 +176,81 @@ void test_pacing_schedules_every_period_and_resyncs_when_late(void)
    TEST_ASSERT_TRUE(near(11.02, next));
 }
 
+/* stride != w: the padding columns hold junk and must never be presented. */
+static void make_padded(DS1_CANVAS *v, uint8_t *buf)
+{
+   int x, y;
+   memset(buf, 0xEE, 9 * 3);
+   for (y = 0; y < 3; y++)
+      for (x = 0; x < 5; x++)
+         buf[y * 9 + x] = (uint8_t) (1 + y * 5 + x);
+   canvas_init_view(v, buf, NULL, 5, 3, 9);
+}
+
+void test_expand_reads_rows_by_stride(void)
+{
+   uint8_t buf[9 * 3];
+   uint32_t out[5 * 3], t[256];
+   DS1_CANVAS v;
+   int i;
+
+   for (i = 0; i < 256; i++)
+      t[i] = (uint32_t) i;
+   make_padded(&v, buf);
+   present_expand(&v, t, (uint8_t *) out, 5 * sizeof(uint32_t), 5, 3);
+   for (i = 0; i < 15; i++)
+      TEST_ASSERT_EQUAL_UINT32((uint32_t) (i + 1), out[i]);
+}
+
+void test_upload_with_stride_and_a_larger_bitmap(void)
+{
+   uint8_t buf[9 * 3];
+   DS1_CANVAS v;
+   ALLEGRO_BITMAP *bmp = al_create_bitmap(7, 5);   /* larger than the 5x3 canvas */
+   ALLEGRO_LOCKED_REGION *lr;
+   int x, y;
+
+   make_padded(&v, buf);
+   al_set_target_bitmap(bmp);
+   al_clear_to_color(al_map_rgb(255, 0, 255));
+   TEST_ASSERT_EQUAL_INT(PRESENT_MEMORY_TARGET, present_canvas_to_bitmap(bmp, &v, &s_pal));
+   lr = al_lock_bitmap(bmp, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_READONLY);
+   TEST_ASSERT_NOT_NULL(lr);
+   for (y = 0; y < 5; y++)
+      for (x = 0; x < 7; x++)
+      {
+         const uint8_t *p = (const uint8_t *) lr->data + (ptrdiff_t) y * lr->pitch + x * 4;
+         int in = (x < 5 && y < 3), i = in ? buf[y * 9 + x] : 0;
+         TEST_ASSERT_EQUAL_HEX8(i ? s_pal.colors[i].r : 0, p[0]);
+         TEST_ASSERT_EQUAL_HEX8(i ? s_pal.colors[i].g : 0, p[1]);
+         TEST_ASSERT_EQUAL_HEX8(i ? s_pal.colors[i].b : 0, p[2]);
+      }
+   al_unlock_bitmap(bmp);
+   al_destroy_bitmap(bmp);
+}
+
+void test_fallback_fills_the_rest_too(void)
+{
+   uint8_t buf[9 * 3];
+   DS1_CANVAS v;
+   ALLEGRO_BITMAP *bmp = al_create_bitmap(7, 5);
+   ALLEGRO_COLOR c;
+   uint8_t r, g, b;
+
+   make_padded(&v, buf);
+   al_set_target_bitmap(bmp);
+   al_clear_to_color(al_map_rgb(255, 0, 255));
+   present_force_fallback(1);
+   TEST_ASSERT_EQUAL_INT(PRESENT_FALLBACK, present_canvas_to_bitmap(bmp, &v, &s_pal));
+   c = al_get_pixel(bmp, 6, 4);
+   al_unmap_rgb(c, &r, &g, &b);
+   TEST_ASSERT_EQUAL_HEX8(0, r + g + b);
+   c = al_get_pixel(bmp, 4, 2);
+   al_unmap_rgb(c, &r, &g, &b);
+   TEST_ASSERT_EQUAL_HEX8(s_pal.colors[15].r, r);
+   al_destroy_bitmap(bmp);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -187,6 +262,9 @@ int main(void)
    RUN_TEST(test_palette_change_rebuilds_the_table);
    RUN_TEST(test_canvas_larger_than_the_bitmap_copies_the_overlap);
    RUN_TEST(test_bad_input_is_refused);
+   RUN_TEST(test_expand_reads_rows_by_stride);
+   RUN_TEST(test_upload_with_stride_and_a_larger_bitmap);
+   RUN_TEST(test_fallback_fills_the_rest_too);
    RUN_TEST(test_pacing_schedules_every_period_and_resyncs_when_late);
    return UNITY_END();
 }

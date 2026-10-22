@@ -7,6 +7,7 @@
 
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -115,6 +116,48 @@ void test_odd_width(void)        { if (!s_disp) TEST_IGNORE_MESSAGE("no display"
 void test_width_not_mult4(void)  { if (!s_disp) TEST_IGNORE_MESSAGE("no display"); run_size(150, 33); }
 void test_wide(void)             { if (!s_disp) TEST_IGNORE_MESSAGE("no display"); run_size(803, 100); }
 
+/* A canvas smaller than the bitmap: the uncovered columns/rows must be black,
+   not whatever the video bitmap held (magenta here; undefined when fresh). */
+static void run_smaller(int cw, int ch, int bw, int bh, int stride)
+{
+   DS1_CANVAS cv;
+   ALLEGRO_BITMAP *vid;
+   uint8_t *buf;
+   int x, y, bad = 0;
+
+   al_set_new_bitmap_flags(ALLEGRO_VIDEO_BITMAP);
+   vid = al_create_bitmap(bw, bh);
+   TEST_ASSERT_NOT_NULL(vid);
+   al_set_target_bitmap(vid);
+   al_clear_to_color(al_map_rgb(255, 0, 255));
+   buf = (uint8_t *) malloc((size_t) stride * ch);
+   memset(buf, 0xEE, (size_t) stride * ch);
+   canvas_init_view(&cv, buf, NULL, cw, ch, stride);
+   for (y = 0; y < ch; y++)
+      for (x = 0; x < cw; x++)
+         buf[y * stride + x] = (uint8_t) (1 + (x * 3 + y * 5) % 255);
+   TEST_ASSERT_EQUAL_INT(PRESENT_LOCKED, present_canvas_to_bitmap(vid, &cv, &s_pal));
+   for (y = 0; y < bh; y++)
+      for (x = 0; x < bw; x++)
+      {
+         uint8_t r, g, b, er = 0, eg = 0, eb = 0;
+         al_unmap_rgb(al_get_pixel(vid, x, y), &r, &g, &b);
+         if (x < cw && y < ch)
+            expect_rgb(buf[y * stride + x], &er, &eg, &eb);
+         if ((r != er || g != eg || b != eb) && !bad++)
+            fprintf(stderr, "%s smaller: first diff at (%d,%d): got %02x%02x%02x want %02x%02x%02x\n",
+                    s_name, x, y, r, g, b, er, eg, eb);
+      }
+   free(buf);
+   al_destroy_bitmap(vid);
+   TEST_ASSERT_EQUAL_INT(0, bad);
+}
+
+void test_smaller_canvas_fills_the_rest(void)
+{ if (!s_disp) TEST_IGNORE_MESSAGE("no display"); run_smaller(64, 48, 100, 70, 64); }
+void test_smaller_canvas_with_stride(void)
+{ if (!s_disp) TEST_IGNORE_MESSAGE("no display"); run_smaller(5, 3, 9, 7, 13); }
+
 int main(int argc, char **argv)
 {
    int i;
@@ -140,6 +183,8 @@ int main(int argc, char **argv)
    RUN_TEST(test_odd_width);
    RUN_TEST(test_width_not_mult4);
    RUN_TEST(test_wide);
+   RUN_TEST(test_smaller_canvas_fills_the_rest);
+   RUN_TEST(test_smaller_canvas_with_stride);
    i = UNITY_END();
    if (s_disp)
       al_destroy_display(s_disp);

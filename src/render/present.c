@@ -145,15 +145,16 @@ static int upload_locked(ALLEGRO_BITMAP *bmp, const DS1_CANVAS *cv, const RGBA_P
 {
    ALLEGRO_LOCKED_REGION *lr;
    PRESENT_LAYOUT layout;
-   int32_t w = al_get_bitmap_width(bmp), h = al_get_bitmap_height(bmp);
+   int32_t bw = al_get_bitmap_width(bmp), bh = al_get_bitmap_height(bmp);
+   int32_t w = (bw < cv->w) ? bw : cv->w, h = (bh < cv->h) ? bh : cv->h;
+   const uint32_t *table;
+   int32_t x, y;
 
-   if (w > cv->w)
-      w = cv->w;
-   if (h > cv->h)
-      h = cv->h;
    if ((w <= 0) || (h <= 0))
       return 0;
-   lr = al_lock_bitmap_region(bmp, 0, 0, w, h, ALLEGRO_PIXEL_FORMAT_ANY,
+   /* Lock the WHOLE bitmap so the area the canvas does not cover is written
+      too: a fresh video bitmap's contents are undefined. */
+   lr = al_lock_bitmap_region(bmp, 0, 0, bw, bh, ALLEGRO_PIXEL_FORMAT_ANY,
                               ALLEGRO_LOCK_WRITEONLY);
    if (lr == NULL)
       return 0;
@@ -161,13 +162,20 @@ static int upload_locked(ALLEGRO_BITMAP *bmp, const DS1_CANVAS *cv, const RGBA_P
    {
       /* An unusual native format: let Allegro convert once on unlock. */
       al_unlock_bitmap(bmp);
-      lr = al_lock_bitmap_region(bmp, 0, 0, w, h, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE,
+      lr = al_lock_bitmap_region(bmp, 0, 0, bw, bh, ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE,
                                  ALLEGRO_LOCK_WRITEONLY);
       if (lr == NULL)
          return 0;
       layout = PRESENT_ABGR;
    }
-   present_expand(cv, table_for(pal, layout), (uint8_t *) lr->data, lr->pitch, w, h);
+   table = table_for(pal, layout);
+   present_expand(cv, table, (uint8_t *) lr->data, lr->pitch, w, h);
+   for (y = 0; y < bh; y++)
+   {
+      uint32_t *d = (uint32_t *) ((uint8_t *) lr->data + (ptrdiff_t) y * lr->pitch);
+      for (x = (y < h) ? w : 0; x < bw; x++)
+         d[x] = table[0];
+   }
    al_unlock_bitmap(bmp);
    return 1;
 }
@@ -180,8 +188,8 @@ static int upload_fallback(ALLEGRO_BITMAP *dst, const DS1_CANVAS *cv, const RGBA
    int op, src, dstb;
 
    if ((s_fallback_bmp != NULL) &&
-       ((al_get_bitmap_width(s_fallback_bmp) != cv->w) ||
-        (al_get_bitmap_height(s_fallback_bmp) != cv->h)))
+       ((al_get_bitmap_width(s_fallback_bmp) != al_get_bitmap_width(dst)) ||
+        (al_get_bitmap_height(s_fallback_bmp) != al_get_bitmap_height(dst))))
    {
       al_destroy_bitmap(s_fallback_bmp);
       s_fallback_bmp = NULL;
@@ -190,7 +198,7 @@ static int upload_fallback(ALLEGRO_BITMAP *dst, const DS1_CANVAS *cv, const RGBA
    {
       al_set_new_bitmap_flags(ALLEGRO_MEMORY_BITMAP);
       al_set_new_bitmap_format(ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE);
-      s_fallback_bmp = al_create_bitmap(cv->w, cv->h);
+      s_fallback_bmp = al_create_bitmap(al_get_bitmap_width(dst), al_get_bitmap_height(dst));
       al_set_new_bitmap_flags(prev_flags);
       al_set_new_bitmap_format(prev_format);
       if (s_fallback_bmp == NULL)
