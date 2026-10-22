@@ -3,6 +3,7 @@
 
 #include <string.h>
 #include <stdint.h>
+#include <limits.h>
 #include "structs.h"
 #include "core/dt1.h"
 #include "core/project.h"
@@ -338,6 +339,74 @@ static int ds1_ptr_in_buffer(const void *p, const void *buf, int len)
    return (const unsigned char *) p < (const unsigned char *) buf + len;
 }
 
+/* Validate the required prefix before the legacy reader dereferences headers,
+ * scans strings, constructs its fixed layer table or allocates from counts.
+ * Optional group tails retain their existing compatibility behavior below. */
+static int ds1_read_prefix_valid(const void *image, int length, const char **reason)
+{
+   const unsigned char *bytes = (const unsigned char *) image;
+   size_t pos = 0, len;
+   int32_t version, width, height, filenames = 0, walls = 1, floors = 1, tag = 0, count;
+   uint64_t cells;
+   size_t streams, bytes_per_cell;
+   int i;
+#define PREFIX_FAIL(text) do { *reason = text; return 0; } while (0)
+#define PREFIX_NEED(n, text) do { if ((size_t)(n) > len - pos) PREFIX_FAIL(text); } while (0)
+#define PREFIX_WORD(value, text) do { \
+      uint32_t raw; \
+      PREFIX_NEED(4, text); \
+      raw = (uint32_t)bytes[pos] | ((uint32_t)bytes[pos+1] << 8) | \
+            ((uint32_t)bytes[pos+2] << 16) | ((uint32_t)bytes[pos+3] << 24); \
+      memcpy(&(value), &raw, sizeof(raw)); pos += 4; \
+   } while (0)
+   if (image == NULL || length < 12) PREFIX_FAIL("short DS1 header");
+   len = (size_t) length;
+   PREFIX_WORD(version, "short DS1 header");
+   PREFIX_WORD(width, "short DS1 header");
+   PREFIX_WORD(height, "short DS1 header");
+   if (version < 2 || version > 18) PREFIX_FAIL("unsupported DS1 version");
+   if (width < 0 || height < 0 || width == INT32_MAX || height == INT32_MAX)
+      PREFIX_FAIL("invalid DS1 dimensions");
+   if (version >= 8) { PREFIX_NEED(4, "short DS1 act header"); pos += 4; }
+   if (version >= 10) PREFIX_WORD(tag, "short DS1 tag header");
+   if (version >= 3)
+   {
+      PREFIX_WORD(filenames, "short DS1 filename count");
+      if (filenames < 0 || (uint32_t)filenames > len - pos)
+         PREFIX_FAIL("invalid DS1 filename count");
+      for (i = 0; i < filenames; ++i)
+      {
+         const unsigned char *end = (const unsigned char *)memchr(bytes + pos, 0, len - pos);
+         if (end == NULL) PREFIX_FAIL("unterminated DS1 filename");
+         pos = (size_t)(end - bytes) + 1;
+      }
+   }
+   if (version >= 9 && version <= 13)
+   {
+      PREFIX_NEED(8, "short DS1 layer header"); pos += 8;
+   }
+   if (version >= 4)
+   {
+      PREFIX_WORD(walls, "short DS1 wall layer count");
+      if (version >= 16) PREFIX_WORD(floors, "short DS1 floor layer count");
+   }
+   if (walls < 0 || walls > WALL_MAX_LAYER || floors < 0 || floors > FLOOR_MAX_LAYER)
+      PREFIX_FAIL("invalid DS1 layer count");
+   streams = (size_t)walls * 2 + (size_t)floors + 1 +
+             ((version < 4 || tag == 1 || tag == 2) ? 1 : 0);
+   cells = ((uint64_t)(uint32_t)width + 1) * ((uint64_t)(uint32_t)height + 1);
+   bytes_per_cell = streams * 4;
+   if (cells > (len - pos) / bytes_per_cell) PREFIX_FAIL("short DS1 tile stream");
+   pos += (size_t)cells * bytes_per_cell;
+   PREFIX_WORD(count, "short DS1 objects count");
+   if (count < 0 || (uint32_t)count > (len - pos) / (version > 5 ? 20 : 16))
+      PREFIX_FAIL("invalid or truncated DS1 objects");
+#undef PREFIX_WORD
+#undef PREFIX_NEED
+#undef PREFIX_FAIL
+   return 1;
+}
+
 // ==========================================================================
 // read a ds1
 //    load the file into memory, then copy the datas into the right structures
@@ -491,6 +560,12 @@ int ds1_read(const char * ds1name, int ds1_idx, int new_width, int new_height)
       }
       if (entry != -1 && mpq_buff != NULL && mpq_len > 0)
       {
+         if (mpq_len > INT_MAX)
+         {
+            free(mpq_buff);
+            ds1edit_error("DS1 input exceeds the supported file size");
+            return -1;
+         }
          ds1_buff = (void *) mpq_buff;
          ds1_len  = (int) mpq_len;
       }
@@ -507,9 +582,17 @@ int ds1_read(const char * ds1name, int ds1_idx, int new_width, int new_height)
                     ds1name);
             ds1edit_error(tmp);
          }
-         fseek(in, 0, SEEK_END);
-         ds1_len = ftell(in);
-         fseek(in, 0, SEEK_SET);
+         {
+            long disk_size;
+            if (fseek(in, 0, SEEK_END) || (disk_size = ftell(in)) < 12 ||
+                disk_size > INT_MAX || fseek(in, 0, SEEK_SET))
+            {
+               fclose(in);
+               ds1edit_error("invalid or short DS1 header/file size");
+               return -1;
+            }
+            ds1_len = (int)disk_size;
+         }
          ds1_buff = (void *) malloc(ds1_len);
          if (ds1_buff == NULL)
          {
@@ -517,8 +600,29 @@ int ds1_read(const char * ds1name, int ds1_idx, int new_width, int new_height)
             sprintf(tmp, "not enough mem (%i bytes) for %s\n", ds1_len, ds1name);
             ds1edit_error(tmp);
          }
-         fread(ds1_buff, ds1_len, 1, in);
-         fclose(in);
+         if (fread(ds1_buff, 1, ds1_len, in) != (size_t)ds1_len || ferror(in))
+         {
+            fclose(in);
+            free(ds1_buff);
+            ds1edit_error("could not read the complete DS1 input");
+            return -1;
+         }
+         if (fclose(in))
+         {
+            free(ds1_buff);
+            ds1edit_error("could not close the DS1 input");
+            return -1;
+         }
+      }
+   }
+
+   {
+      const char *reason = NULL;
+      if (!ds1_read_prefix_valid(ds1_buff, ds1_len, &reason))
+      {
+         free(ds1_buff);
+         ds1edit_error(reason);
+         return -1;
       }
    }
 

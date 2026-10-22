@@ -22,6 +22,29 @@ target_include_directories(test_editor_selection PRIVATE
     ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/mpq)
 add_test(NAME editor_selection COMMAND test_editor_selection)
 
+# Real map parsing and canonical snapshot adapter; only rendering/asset hooks
+# are excluded by the small-map state fixture (see support/editor_test_state.c).
+add_library(editor_test_state STATIC support/editor_test_state.c
+    ../src/core/ds1.c ../src/core/project.c ../src/platform.c ../src/globals.c)
+target_include_directories(editor_test_state PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(editor_test_state PUBLIC ds1edit_allegro)
+target_compile_definitions(editor_test_state PRIVATE DS1EDIT_VERSION_STR="${PROJECT_VERSION}")
+add_executable(test_ds1_format test_ds1_format.c)
+target_link_libraries(test_ds1_format PRIVATE unity editor_test_state)
+target_compile_definitions(test_ds1_format PRIVATE DS1_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/test/fixtures/ds1")
+add_test(NAME ds1_format COMMAND test_ds1_format)
+add_executable(test_ds1_reference_probe test_ds1_reference_probe.c)
+target_link_libraries(test_ds1_reference_probe PRIVATE editor_test_state)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME ds1_cases
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.ds1_cases
+            --probe "$<TARGET_FILE:test_ds1_reference_probe>"
+            --fixtures "${CMAKE_SOURCE_DIR}/test/fixtures/ds1"
+            --out-dir "${CMAKE_BINARY_DIR}/ds1-case-results")
+    set_tests_properties(ds1_cases PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS portable TIMEOUT 60)
+endif()
+
 # Export helpers: screenshot naming regression checks
 add_executable(test_export_common test_export_common.c ../src/core/export_common.c)
 target_link_libraries(test_export_common PRIVATE unity)

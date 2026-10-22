@@ -1,6 +1,6 @@
 # Map, Editing, and Persistence Integrity Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Establish that vanilla maps load correctly, real editing/undo preserves state, and saved edits survive independent game-side interpretation and controlled I/O failures.
 
@@ -36,11 +36,11 @@
 - Probe `test_ds1_reference_probe dump INPUT.ds1 --out snapshot.json` calls real `ds1_read`; snapshot schema `ds1edit.map/1`: `version`, `width`, `height`, `act`, layer counts and per-cell raw properties/orientations, `objects`, `groups`, `paths`, plus uninterpreted fields the writer supports. Stable order is row/column/layer and source object/path order; no pointers or UI caches.
 - `canonical_map(snapshot: dict, policy: dict) -> dict` applies only named B contract normalizations. Writer output version 18 is an explicit upgrade, not a raw-byte equality requirement.
 
-- [ ] Generate small 3×2 fixtures at each relevant threshold's preceding/current version: 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 18. Version 17 is included because the measured vanilla manifest contains 145 such maps. Cover missing act, orientation remap, skipped dword pair, tag/groups, path action, explicit floor count, and pre-group dword. Include multiple layers, zero objects, one object/path, distinct nonzero property bytes, and a named compatible optional-tail case. Generator assertions independently check expected byte offsets/lengths.
-- [ ] Run fixture unit tests and new Unity cases red against production DS1 code. Check plus-one dimensions, no LP64 `long` on-disk stride assumptions, exact raw payloads, and distinct layer order. Investigate failures using runtime evidence when practical.
-- [ ] Implement the state fixture, adapter snapshot writer, and minimal read-boundary fixes supported by failed tests. Trap expected errors in tests without invoking GUI error dialogs. A new bounds failure must stop before consuming or allocating from invalid lengths/counts.
-- [ ] Run `ctest --preset default -R 'ds1_format|ds1_cases' --output-on-failure` and equivalent portable platform jobs; verify no runtime game install is consulted by authored cases.
-- [ ] Commit task-owned fixtures/adapters/tests and any narrowly justified reader fix.
+- [x] Generate small 3×2 fixtures at each relevant threshold's preceding/current version: 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18. Version 17 is included because the measured vanilla manifest contains 145 such maps; version 11 guards the immediate pre-group threshold at 12. Cover missing act, orientation remap, skipped dword pair, tag/groups, path action, explicit floor count, and pre-group dword. Include multiple layers, zero objects, one object/path, distinct nonzero property bytes, and a named compatible optional-tail case. Generator assertions independently check expected byte offsets/lengths.
+- [x] Run fixture unit tests and new Unity cases red against production DS1 code. Check plus-one dimensions, no LP64 `long` on-disk stride assumptions, exact raw payloads, and distinct layer order. Investigate failures using runtime evidence when practical.
+- [x] Implement the state fixture, adapter snapshot writer, and minimal read-boundary fixes supported by failed tests. Trap expected errors in tests without invoking GUI error dialogs. A new bounds failure must stop before consuming or allocating from invalid lengths/counts.
+- [x] Run `ctest --preset default -R 'ds1_format|ds1_cases' --output-on-failure` and equivalent portable platform jobs; verify no runtime game install is consulted by authored cases.
+- [x] Commit task-owned fixtures/adapters/tests and any narrowly justified reader fix.
 
 ## Task 2: Checked, recoverable saving with I/O-failure tests
 

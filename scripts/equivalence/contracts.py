@@ -43,6 +43,23 @@ def strings(value, description, nonempty=False):
             and (bool(value) or not nonempty), f"invalid {description}")
 
 
+def validate_normalizations(rules):
+    require(rules, isinstance(rules, list), "normalizations must be a list")
+    for rule in rules:
+        fields(rule, ["name"], "normalization")
+        if rule["name"] == "mask_pointer_address":
+            fields(rule, ["path"], "pointer normalization")
+            require(rule, isinstance(rule["path"], str) and
+                    re.fullmatch(r"\$(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+", rule["path"]) is not None,
+                    "invalid normalization path")
+        elif rule["name"] == "ds1_writer_upgrade_v18":
+            fields(rule, ["source_version"], "DS1 version normalization")
+            require(rule, type(rule["source_version"]) is int and 2 <= rule["source_version"] <= 18,
+                    "invalid DS1 source version")
+        else:
+            raise ValueError("unknown normalization")
+
+
 def validate_contract(value):
     envelope(value, "ds1edit.contract/1", ["id", "kind", "baseline_digest", "reference",
              "domain", "outputs", "normalizations", "limitations", "required"])
@@ -69,13 +86,10 @@ def validate_contract(value):
         if isinstance(axis["values"], list):
             hashes = [payload_digest(v) for v in axis["values"]]
             require(axis, bool(hashes) and len(hashes) == len(set(hashes)), "axis values must be distinct and nonempty")
-    require(value, isinstance(value["normalizations"], list), "normalizations must be a list")
+    validate_normalizations(value["normalizations"])
     for rule in value["normalizations"]:
-        fields(rule, ["name", "path"], "normalization")
-        require(rule, rule["name"] == "mask_pointer_address", "unknown normalization")
-        require(rule, isinstance(rule["path"], str) and
-                re.fullmatch(r"\$(?:\.[A-Za-z_][A-Za-z_0-9]*|\[\d+\])+", rule["path"]) is not None,
-                "invalid normalization path")
+        if rule["name"] == "ds1_writer_upgrade_v18":
+            require(value, value["kind"].startswith("ds1-"), "DS1 normalization requires a DS1 adapter")
     return value
 
 

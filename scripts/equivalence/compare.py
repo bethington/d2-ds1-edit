@@ -9,7 +9,7 @@ from .contracts import (envelope, fields, load_baseline, load_contract,
     validate_payloads, validate_vectors)
 
 
-def _differences(expected, actual, path, masked):
+def field_differences(expected, actual, path="$", masked=frozenset()):
     if path in masked:
         require(actual, type(expected) is int and type(actual) is int, "pointer masks require integer addresses")
         return []
@@ -23,13 +23,13 @@ def _differences(expected, actual, path, masked):
                 differences.append({"path": child, "expected": expected.get(key),
                                     "actual": actual.get(key), "reason": "missing/unexpected field"})
             else:
-                differences.extend(_differences(expected[key], actual[key], child, masked))
+                differences.extend(field_differences(expected[key], actual[key], child, masked))
         return differences
     if isinstance(expected, list):
         if len(expected) != len(actual):
             return [{"path": path + ".length", "expected": len(expected), "actual": len(actual)}]
         return [d for i, (e, a) in enumerate(zip(expected, actual))
-                for d in _differences(e, a, f"{path}[{i}]", masked)]
+                for d in field_differences(e, a, f"{path}[{i}]", masked)]
     return [] if expected == actual else [{"path": path, "expected": expected, "actual": actual}]
 
 
@@ -60,14 +60,14 @@ def compare_case(contract: dict, expected: dict, actual: dict) -> dict:
         validate_vectors(actual["vectors"])
     by_id = {v["id"]: v for v in actual["vectors"]}
     failures, compared, distinct = [], [], set()
-    masked = {rule["path"] for rule in contract["normalizations"]}
+    masked = {rule["path"] for rule in contract["normalizations"] if rule["name"] == "mask_pointer_address"}
     for vector in expected["vectors"]:
         candidate = by_id.pop(vector["id"], None)
         if candidate is None or payload_digest(candidate["input"]) != payload_digest(vector["input"]):
             failures.append({"vector_id": vector["id"], "path": "$.input",
                              "expected": vector["input"], "actual": candidate and candidate["input"]})
             continue
-        for difference in _differences(vector["output"], candidate["output"], "$", masked):
+        for difference in field_differences(vector["output"], candidate["output"], "$", masked):
             failures.append({"vector_id": vector["id"], **difference})
         compared.append(vector)
         distinct.add(payload_digest(vector["input"]))

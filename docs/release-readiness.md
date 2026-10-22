@@ -7,12 +7,20 @@ No release has been published and no version has been changed.
 
 ## Current verdict
 
-**Hold release.** The isolated `release/113c-testing` branch now passes 31 Windows
+**Hold release.** The isolated `release/113c-testing` branch now passes 33 Windows
 CTest suites, including recorded original-game palette replay. The runner's two
 reproduced false-success paths are fixed and covered by regression tests.
 Five of six existing core screenshots remain unexplained mismatches. Map/edit/
 save integrity, the remaining reference contracts, and native distribution
 qualification still require the approved work packages.
+
+Package C now exercises the real DS1 reader with 19 authored complete snapshots
+across versions 2–18 and ten native tests. Eight malformed required-prefix
+checks failed before the reader fix and pass afterward. This validates required
+header/string/layer/object boundaries, not all optional tails. The latest local
+run passed 97 Python tests and all 33 CTest suites; source-line coverage remains
+unmeasured. Save recovery, real undo, corpus parsing and game-loader validation
+are still required.
 
 ## Implementation progress
 
@@ -97,12 +105,14 @@ Package A added regression tests for missing references and INIs, empty map sele
 nonzero renderer exits, timeouts, and absent/invalid output. It defines strict
 release behavior explicitly and preserves diagnostic output on failure.
 
-### High: map loading and saving lack integrity tests
+### High: map saving and remaining reader boundaries need integrity tests
 
-No current CTest target links `src/core/ds1.c`. The reader dereferences header
-fields before checking file size, uses unbounded `strlen` on filename records,
-and consumes object/path records without complete range checks. This is a
-source-review finding; a runtime crash has not yet been reproduced in this audit.
+New CTest targets link the real `src/core/ds1.c` and check complete authored
+snapshots. The reader now validates the required prefix before header access,
+filename traversal, layer allocation, or object growth, and checks disk reads.
+Eight controlled malformed-prefix tests reproduced false acceptance before
+this fix. Optional groups/paths, legacy orientations, resize and path-capacity
+boundaries still need additional tests; no complete parser-safety claim is made.
 
 `ds1_save()` writes the destination after renaming the previous map into a
 backup, ignores `fwrite` results, and ignores `fclose` failure. Failed writes can
@@ -174,7 +184,7 @@ coverage measurement has been performed.
 | Selection and input edges | Pure logic and selection integration | Actual undo, object/path edits, GUI event integration |
 | Project/preferences | File round-trip and path tests | Save-path integration through the real DS1 writer |
 | CLI | Five smoke cases | Data-independent validation of more verbs and quoted paths |
-| DS1 persistence | No direct CTest suite | Round trips, historical versions, corruption, write failures |
+| DS1 persistence | Real reader: 19 full snapshots, versions 2–18, eight invalid-prefix cases | Save round trips, optional-tail corruption, write failures, corpus/game comparisons |
 | Rendering | 42 stored PNG references; six core comparisons run locally | Five current core mismatches; determinism and CI integration |
 | Packaging | CPack jobs; local ZIP generated and inspected | Clean-machine runtime closure, extracted-package startup, native macOS artifact |
 
