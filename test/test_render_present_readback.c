@@ -36,7 +36,25 @@ static void expect_rgb(int i, uint8_t *r, uint8_t *g, uint8_t *b)
 }
 
 /* 1 if every pixel of `bmp` matches; else report the first difference. */
+static int compare_locked(ALLEGRO_BITMAP *bmp, const DS1_CANVAS *cv, const char *what, int w, int h);
+
+/* al_get_pixel on an unlocked video bitmap or backbuffer does a GPU readback
+   per call (OpenGL: a locked-region round trip per pixel), which made the
+   803x100 case take 15-30 s and look like a hang. Lock once, read from memory. */
 static int compare(ALLEGRO_BITMAP *bmp, const DS1_CANVAS *cv, const char *what, int w, int h)
+{
+   int ok;
+   if (al_lock_bitmap_region(bmp, 0, 0, w, h, ALLEGRO_PIXEL_FORMAT_ANY, ALLEGRO_LOCK_READONLY) == NULL)
+   {
+      fprintf(stderr, "%s %s: al_lock_bitmap_region failed%c", s_name, what, 10);
+      return 0;
+   }
+   ok = compare_locked(bmp, cv, what, w, h);
+   al_unlock_bitmap(bmp);
+   return ok;
+}
+
+static int compare_locked(ALLEGRO_BITMAP *bmp, const DS1_CANVAS *cv, const char *what, int w, int h)
 {
    int x, y;
    for (y = 0; y < h; y++)
@@ -137,6 +155,7 @@ static void run_smaller(int cw, int ch, int bw, int bh, int stride)
       for (x = 0; x < cw; x++)
          buf[y * stride + x] = (uint8_t) (1 + (x * 3 + y * 5) % 255);
    TEST_ASSERT_EQUAL_INT(PRESENT_LOCKED, present_canvas_to_bitmap(vid, &cv, &s_pal));
+   TEST_ASSERT_NOT_NULL(al_lock_bitmap(vid, ALLEGRO_PIXEL_FORMAT_ANY, ALLEGRO_LOCK_READONLY));
    for (y = 0; y < bh; y++)
       for (x = 0; x < bw; x++)
       {
@@ -148,6 +167,7 @@ static void run_smaller(int cw, int ch, int bw, int bh, int stride)
             fprintf(stderr, "%s smaller: first diff at (%d,%d): got %02x%02x%02x want %02x%02x%02x\n",
                     s_name, x, y, r, g, b, er, eg, eb);
       }
+   al_unlock_bitmap(vid);
    free(buf);
    al_destroy_bitmap(vid);
    TEST_ASSERT_EQUAL_INT(0, bad);
