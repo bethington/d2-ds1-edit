@@ -3156,7 +3156,7 @@ overlays:
    wpreview_textprintf(
        glb_config.screen.width - 80, 0, 255,
        "  fps=%i",
-       glb_ds1edit.old_fps);
+       glb_ds1edit.cmd_line.deterministic ? 0 : glb_ds1edit.old_fps);
 
    // refresh rate
    wpreview_textprintf(

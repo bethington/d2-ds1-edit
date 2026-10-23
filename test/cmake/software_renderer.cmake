@@ -98,3 +98,7 @@ ds1edit_sw_add_test(render_map_sw test_render_map_sw)
 ds1edit_visual_test(test_render_map_sw_objects ALLEGRO SOURCES
     test_render_map_sw_objects.c ${_map_sw_sources})
 ds1edit_sw_add_test(render_map_sw_objects test_render_map_sw_objects)
+
+# --- Task 12: frame-time statistics -------------------------------------------
+ds1edit_sw_pure_test(test_render_frame_stats test_render_frame_stats.c ${_sw}/frame_stats.c)
+ds1edit_sw_add_test(render_frame_stats test_render_frame_stats)

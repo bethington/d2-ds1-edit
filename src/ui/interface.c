@@ -28,6 +28,8 @@
 #include "core/export_common.h"
 #include "core/palette.h"
 #include "ui/input.h"
+#include "render/frame_stats.h"
+#include "render/present.h"
 #include "core/ds1_save_io.h"
 #include <allegro5/allegro_native_dialog.h>
 
@@ -129,7 +131,11 @@ static void perf_print_summary(void)
    totals are folded in from glb_perf_stats because perf_print_summary()
    zeroes it periodically. */
 static double *st_render = NULL, *st_present = NULL, *st_pace = NULL;
+/* Added for the frame-time evidence: whole-frame wall time and the software
+   path's compose / upload split (both 0 on the GPU path). */
+static double *st_frame = NULL, *st_compose = NULL, *st_upload = NULL;
 static int st_n = 0, st_cap = 0;
+static int st_resized = 0;
 static double st_t0 = 0.0;
 static int st_win_w = 0, st_win_h = 0;
 static double st_sec_total[9];
@@ -157,27 +163,34 @@ static void st_fold_sections(void)
    }
 }
 
-static void st_record(double render_ms, double present_ms, double pace_ms)
+static void st_record(double render_ms, double present_ms, double pace_ms,
+                      double frame_ms, double compose_ms, double upload_ms)
 {
    if (st_n == st_cap)
    {
       int cap = st_cap ? st_cap * 2 : 1024;
-      double *r = (double *)realloc(st_render, cap * sizeof(double));
-      double *q = (double *)realloc(st_present, cap * sizeof(double));
-      double *k = (double *)realloc(st_pace, cap * sizeof(double));
-      if (r != NULL)
-         st_render = r;
-      if (q != NULL)
-         st_present = q;
-      if (k != NULL)
-         st_pace = k;
-      if (r == NULL || q == NULL || k == NULL)
+      double **arr[6] = {&st_render, &st_present, &st_pace,
+                         &st_frame, &st_compose, &st_upload};
+      int k, ok = 1;
+
+      for (k = 0; k < 6; k++)
+      {
+         double *nw = (double *)realloc(*arr[k], cap * sizeof(double));
+         if (nw != NULL)
+            *arr[k] = nw;
+         else
+            ok = 0;
+      }
+      if (!ok)
          return;   /* a short sample beats a crash in a test harness */
       st_cap = cap;
    }
    st_render[st_n] = render_ms;
    st_present[st_n] = present_ms;
    st_pace[st_n] = pace_ms;
+   st_frame[st_n] = frame_ms;
+   st_compose[st_n] = compose_ms;
+   st_upload[st_n] = upload_ms;
    st_n++;
 }
 
@@ -238,10 +251,37 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
    ST_DIST_S r = st_dist(st_render, st_n);
    ST_DIST_S pr = st_dist(st_present, st_n);
    ST_DIST_S pc = st_dist(st_pace, st_n);
+   ST_DIST_S cp = st_dist(st_compose, st_n);
+   ST_DIST_S up = st_dist(st_upload, st_n);
+   FRAME_STATS fs_frame, fs_compose, fs_present;
+   int hist[FRAME_STATS_BUCKETS];
+   char lines[512];
+   const char *renderer = render_select_name(render_select_active());
+   const char *present_path = present_last_path();
+   int sw = (render_select_active() == DS1EDIT_RENDERER_SOFTWARE);
    int i, slow = -1;
    double slow_avg = 0.0;
    const char *path = glb_ds1edit.cmd_line.selftest_report;
    double fps = (wall_s > 0.0) ? st_n / wall_s : 0.0;
+
+   /* The brief's definitions: compose = map_sw_draw_view (software) or frame
+      minus present (GPU); present = canvas upload + misc_draw_screen
+      (software) or misc_draw_screen (GPU); frame = wall time of
+      wpreview_draw_tiles. Built from the arrays above, not collected twice. */
+   memset(&fs_frame, 0, sizeof(fs_frame));
+   memset(&fs_compose, 0, sizeof(fs_compose));
+   memset(&fs_present, 0, sizeof(fs_present));
+   if (st_n > 0 && frame_stats_init(&fs_frame, st_n) &&
+       frame_stats_init(&fs_compose, st_n) && frame_stats_init(&fs_present, st_n))
+   {
+      for (i = 0; i < st_n; i++)
+      {
+         frame_stats_add(&fs_frame, st_frame[i]);
+         frame_stats_add(&fs_present, st_present[i] + (sw ? st_upload[i] : 0.0));
+         frame_stats_add(&fs_compose, sw ? st_compose[i] : st_frame[i] - st_present[i]);
+      }
+   }
+   frame_stats_histogram(&fs_frame, hist);
 
    st_fold_sections();
    for (i = 0; i < 8; i++)   /* "frame" is the sum, not a section */
@@ -269,6 +309,9 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
               st_sec_name[slow], slow_avg);
    fprintf(stdout, "selftest: memory-bitmap draws=%u font_memory=%d\n",
            a5_gpu_guard_hits, font_bad);
+   if (frame_stats_format(&fs_frame, &fs_compose, &fs_present, lines, sizeof(lines)))
+      fputs(lines, stdout);
+   fprintf(stdout, "selftest: renderer=%s present=%s\n", renderer, present_path);
 
    if (path != NULL)
    {
@@ -276,6 +319,9 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
       if (f == NULL)
       {
          fprintf(stdout, "selftest: could not write report %s\n", path);
+         frame_stats_free(&fs_frame);
+         frame_stats_free(&fs_compose);
+         frame_stats_free(&fs_present);
          return;
       }
       fprintf(f, "{\n  \"schema\": \"ds1edit.fps/1\",\n  \"build\": ");
@@ -293,6 +339,23 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
               pr.avg, pr.max);
       fprintf(f, "  \"pace_ms\": {\"avg\": %.4f, \"max\": %.4f},\n",
               pc.avg, pc.max);
+      fprintf(f, "  \"compose_ms\": {\"avg\": %.4f, \"p50\": %.4f, \"max\": %.4f},\n",
+              cp.avg, cp.p50, cp.max);
+      fprintf(f, "  \"upload_ms\": {\"avg\": %.4f, \"max\": %.4f},\n",
+              up.avg, up.max);
+      fprintf(f, "  \"frame_ms\": {\"p50\": %.4f, \"p95\": %.4f},\n",
+              frame_stats_percentile(&fs_frame, 50.0),
+              frame_stats_percentile(&fs_frame, 95.0));
+      fprintf(f, "  \"histogram_ms\": {\"lt4\": %d, \"lt8\": %d, \"lt12\": %d, "
+                 "\"lt16_7\": %d, \"lt25\": %d, \"lt33_4\": %d, \"lt50\": %d, "
+                 "\"lt100\": %d, \"ge100\": %d},\n",
+              hist[0], hist[1], hist[2], hist[3], hist[4], hist[5], hist[6],
+              hist[7], hist[8]);
+      fprintf(f, "  \"renderer\": ");
+      st_json_string(f, renderer);
+      fprintf(f, ",\n  \"present\": ");
+      st_json_string(f, present_path);
+      fprintf(f, ",\n  \"window_resized\": %s,\n", st_resized ? "true" : "false");
       if (slow >= 0)
          fprintf(f, "  \"slowest_section\": {\"name\": \"%s\", "
                     "\"avg_ms\": %.4f},\n", st_sec_name[slow], slow_avg);
@@ -311,6 +374,9 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
       }
       fclose(f);
    }
+   frame_stats_free(&fs_frame);
+   frame_stats_free(&fs_compose);
+   frame_stats_free(&fs_present);
 }
 
 // ==========================================================================
@@ -375,7 +441,12 @@ void interfac_user_handler(int start_ds1_idx)
             if (event.type == ALLEGRO_EVENT_TIMER)
             {
                if (event.timer.source == a5_tick_timer)
-                  glb_ds1edit.ticks_elapsed++;
+               {
+                  /* --deterministic: the input layer still counts the tick
+                     (the selftest checks it), animation does not see it. */
+                  if (!glb_ds1edit.cmd_line.deterministic)
+                     glb_ds1edit.ticks_elapsed++;
+               }
                else if (event.timer.source == a5_fps_timer)
                {
                   glb_ds1edit.old_fps = glb_ds1edit.fps;
@@ -426,6 +497,11 @@ void interfac_user_handler(int start_ds1_idx)
       // poll input state
       section_start_ms = perf_now_ms();
       input_end_frame();
+      if (glb_ds1edit.cmd_line.deterministic)
+      {
+         a5_ms_state.x = 0;
+         a5_ms_state.y = 0;
+      }
 
       /* Close is a request, not an event to be swallowed: honour it here so
          it behaves the same whether or not a panel has focus. */
@@ -891,7 +967,9 @@ void interfac_user_handler(int start_ds1_idx)
             st_win_h = al_get_display_height(a5_display);
          }
          st_record(perf_now_ms() - section_start_ms - glb_present_ms - glb_pace_ms,
-                   glb_present_ms, glb_pace_ms);
+                   glb_present_ms, glb_pace_ms,
+                   perf_now_ms() - section_start_ms,
+                   glb_sw_compose_ms, glb_sw_upload_ms);
       }
       perf_accumulate(
           &glb_perf_stats.render_ms_total,
@@ -2219,8 +2297,14 @@ void interfac_user_handler(int start_ds1_idx)
             render targets is exactly the kind of thing that works until the
             day it segfaults. Half way through, so there are frames drawn at
             both sizes. */
-         if (selftest_rendered == glb_ds1edit.cmd_line.selftest_frames / 2)
+         /* --uncapped (a benchmark) and --deterministic (a parity capture)
+            measure one window size: a resize half way would mix two sizes
+            into one report. The report states the size it measured. */
+         if ((selftest_rendered == glb_ds1edit.cmd_line.selftest_frames / 2) &&
+             !glb_ds1edit.cmd_line.uncapped &&
+             !glb_ds1edit.cmd_line.deterministic)
          {
+            st_resized = 1;
             ALLEGRO_EVENT rev;
             int rw = al_get_display_width(a5_display) - 80;
             int rh = al_get_display_height(a5_display) - 60;

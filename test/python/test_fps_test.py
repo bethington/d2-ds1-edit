@@ -99,6 +99,24 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(c["status"], "PASS")
         self.assertAlmostEqual(c["summary"]["render_avg_ms"], 5.5)
 
+    def test_summary_carries_frame_evidence(self):
+        rep = report(5.0)
+        rep.update({"compose_ms": {"avg": 3.0, "p50": 2.5, "max": 9.0},
+                    "frame_ms": {"p50": 8.0, "p95": 12.0},
+                    "renderer": "software", "present": "locked",
+                    "window_resized": False})
+        c = ft.judge_case("act1_town", "opengl", (1920, 1080), runs_of(rep, rep))
+        s = c["summary"]
+        self.assertAlmostEqual(s["compose_median_ms"], 2.5)
+        self.assertAlmostEqual(s["frame_median_ms"], 8.0)
+        self.assertEqual(s["renderer"], "software")
+        self.assertFalse(s["window_resized"])
+
+    def test_summary_tolerates_reports_without_frame_evidence(self):
+        c = ft.judge_case("act1_town", "opengl", (1920, 1080), runs_of(report(5.0)))
+        self.assertIsNone(c["summary"]["compose_median_ms"])
+        self.assertIsNone(c["summary"]["renderer"])
+
     def test_threshold_breach_at_1080p(self):
         c = ft.judge_case("act1_town", "opengl", (1920, 1080),
                           runs_of(report(20.0), report(21.0), report(19.0)))

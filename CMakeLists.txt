@@ -230,6 +230,7 @@ set(SOURCES
     src/render/display_device.c
     src/render/view_geom.c
     src/render/map_sw.c
+    src/render/frame_stats.c
     # editor/
     src/editor/tiles.c
     src/editor/selection_logic.c

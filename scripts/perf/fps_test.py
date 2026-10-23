@@ -223,6 +223,13 @@ def summarize_case(runs: list) -> dict:
         "render_max_ms": max([r["render_ms"]["max"] for r in reports], default=None),
         "present_avg_ms": med(lambda r: r["present_ms"]["avg"]),
         "wall_fps": med(lambda r: r.get("wall_fps")),
+        # Frame-time evidence (absent from older reports, hence .get):
+        "compose_median_ms": med(lambda r: (r.get("compose_ms") or {}).get("p50")),
+        "frame_median_ms": med(lambda r: (r.get("frame_ms") or {}).get("p50")),
+        "frame_p95_ms": med(lambda r: (r.get("frame_ms") or {}).get("p95")),
+        "renderer": reports[0].get("renderer") if reports else None,
+        "window_resized": (any(r.get("window_resized") for r in reports)
+                           if reports else None),
         "shutdown_ms": median([r["shutdown_ms"] for r in runs
                                if r.get("shutdown_ms") is not None]),
         "window": reports[0]["window"] if reports else None,
