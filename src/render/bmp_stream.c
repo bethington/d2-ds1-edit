@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/file_replace.h"
 #include "render/bmp_stream.h"
 
 #define BMP_HEADER_BYTES 54
@@ -40,7 +41,8 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
        (bmp_stream_size_problem(w, h) != NULL))
       return 0;
    strcpy(b->path, path);
-   sprintf(b->part, "%s.ds1part", path);
+   if (!file_replace_part_path(b->part, sizeof(b->part), path))
+      return 0;
    b->w = w;
    b->h = h;
    memset(hdr, 0, sizeof(hdr));
@@ -54,7 +56,7 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
    put16(hdr + 26, 1);
    put16(hdr + 28, 32);
    put32(hdr + 34, (uint32_t) ((int64_t) w * h * 4));
-   b->f = fopen(b->part, "wb");
+   b->f = file_replace_fopen(b->part, "wb");
    if (b->f == NULL)
       return 0;
    if (fwrite(hdr, 1, sizeof(hdr), b->f) != sizeof(hdr))
@@ -104,7 +106,7 @@ int bmp_stream_rows(BMP_STREAM *b, const uint8_t *rgba, int32_t n, size_t pitch)
    return b->ok;
 }
 
-int bmp_stream_end(BMP_STREAM *b)
+int bmp_stream_finish(BMP_STREAM *b)
 {
    int ok;
 
@@ -116,39 +118,36 @@ int bmp_stream_end(BMP_STREAM *b)
       if (fclose(b->f) != 0)
          ok = 0;
       b->f = NULL;
-      if (ok)
-      {
-         remove(b->path);                       /* rename does not replace on Windows */
-         ok = (rename(b->part, b->path) == 0);
-      }
       if (!ok)
-         remove(b->part);
+         file_replace_remove(b->part);          /* incomplete: only the part goes */
+      b->finished = ok;
    }
+   else
+      ok = 0;
    b->ok = 0;
    return ok;
 }
 
-int bmp_stream_path_exists(const char *path)
+int bmp_stream_end(BMP_STREAM *b)
 {
-   FILE *f = (path != NULL) ? fopen(path, "rb") : NULL;
-
-   if (f != NULL)
-      fclose(f);
-   return f != NULL;
-}
-
-void bmp_stream_remove_if_new(const char *path, int existed_before)
-{
-   if ((path != NULL) && !existed_before)
-      remove(path);
+   if (!bmp_stream_finish(b))
+      return 0;
+   b->finished = 0;
+   return file_replace(b->part, b->path, NULL, 0) == 0;    /* on failure the part is kept */
 }
 
 void bmp_stream_abort(BMP_STREAM *b)
 {
-   if ((b == NULL) || (b->f == NULL))
+   if (b == NULL)
       return;
-   fclose(b->f);
-   b->f = NULL;
+   if (b->f != NULL)
+   {
+      fclose(b->f);
+      b->f = NULL;
+      file_replace_remove(b->part);
+   }
+   else if (b->finished)
+      file_replace_remove(b->part);             /* finished but not to be published */
+   b->finished = 0;
    b->ok = 0;
-   remove(b->part);
 }

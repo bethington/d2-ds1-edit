@@ -193,6 +193,7 @@ set(SOURCES
     src/core/d2install.c
     src/core/ds1.c
     src/core/ds1_save_io.c
+    src/core/file_replace.c
     src/core/ds1_manager.c
     src/core/asset_export.c
     src/core/upscale.c

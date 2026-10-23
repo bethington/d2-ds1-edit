@@ -106,9 +106,16 @@ void canvas_blit_rle_cmap_lit(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int
 void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
                              const uint8_t (*dark)[256], int tl, int tr, int br, int bl);
 
-/* Write the indices (and tags) to `path` in the DS1IDX1 format read by
-   scripts/equivalence/renderer_parity.py. 1 on success. */
+/* Write the indices (and tags) in the DS1IDX1 format read by
+   scripts/equivalence/renderer_parity.py. 1 on success.
+   canvas_write_dump() writes <path>.ds1part and moves it over <path> in one
+   step (core/file_replace.h), so <path> holds its old bytes or the complete
+   new file, never a truncated one: a failed write removes only the part, and
+   if only the final move failed the complete part is kept.
+   canvas_write_dump_file() writes exactly `path`, directly (for a caller that
+   is already writing to a part file of its own). */
 int  canvas_write_dump(const DS1_CANVAS *cv, const char *path);
+int  canvas_write_dump_file(const DS1_CANVAS *cv, const char *path);
 
 /* The same file written band by band, for maps too large to hold in one
    canvas: indices stream to `path` as bands arrive, tags to `path` + ".tags.tmp"
@@ -119,20 +126,27 @@ typedef struct DS1_CANVAS_DUMP
 {
    FILE   *f, *ft;
    char    path[1040];
-   char    part[1052];             /* written here, renamed to path on success */
+   char    part[1052];             /* written here (<path>.ds1part), then moved over path */
    char    tmp[1052];
    int32_t w, h, rows;
    int     with_tags, ok;
+   int     finished;               /* the part is complete and not yet published */
 } DS1_CANVAS_DUMP;
 
 int  canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h, int with_tags);
 int  canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band);
-/* 1 only when exactly h rows were written and nothing failed; always closes
-   the files and removes the temporary one. The dump is written as
-   <path>.ds1part and renamed over <path> only on success, so a failure leaves
-   no partial file and never touches one already at <path>. */
+/* canvas_dump_finish(): 1 only when exactly h rows were written and nothing
+   failed; always closes the files and removes the temporary tags file. On
+   success the complete <path>.ds1part stays for the caller to publish
+   (file_replace(d->part, d->path, ...)) or discard (canvas_dump_abort); on
+   failure it is removed.
+   canvas_dump_end(): finish, then move the part over <path> in one step. 1
+   when <path> holds the new dump; 0 otherwise, with <path> unchanged (and the
+   complete part kept if only the move failed). <path> is never truncated. */
+int  canvas_dump_finish(DS1_CANVAS_DUMP *d);
 int  canvas_dump_end(DS1_CANVAS_DUMP *d);
-/* The caller gave up: close and remove both files. */
+/* The caller gave up: close and remove the part (open or finished) and the
+   temporary file. Never touches <path>. */
 void canvas_dump_abort(DS1_CANVAS_DUMP *d);
 
 #ifdef __cplusplus

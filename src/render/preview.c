@@ -15,6 +15,7 @@
 #include "core/project.h"
 #include <stdarg.h>
 #include <stdlib.h>
+#include "core/file_replace.h"
 #include "render/bmp_stream.h"
 #include "render/canvas.h"
 #include "render/map_sw.h"
@@ -3796,7 +3797,7 @@ int wpreview_draw_tiles_big_screenshot(int ds1_idx)
 // never exists in memory. DS1EDIT_SW_BAND_PIXELS=<n>[,<band>] forces banding with n
 // pixels per band, for testing the banded path on a small map.
 // Returns 0 on success, -1 on failure with wpreview_sw_shot_error() saying why.
-static char wpreview_sw_error[200];
+static char wpreview_sw_error[3000];   /* may name two outputs and their kept parts */
 
 const char *wpreview_sw_shot_error(void)
 {
@@ -3858,6 +3859,107 @@ static int wpreview_sw_band_out(const DS1_CANVAS *band, int32_t y_off, void *use
    return ok;
 }
 
+/* An ALLEGRO_FILE over a C FILE *, so al_save_bitmap_f() writes a part file
+   opened by core/file_replace, with the same path decoding as the move that
+   publishes it (Allegro's own al_fopen reads every path as UTF-8). */
+static FILE *wpreview_cf(ALLEGRO_FILE *f) { return (FILE *) al_get_file_userdata(f); }
+static void *wpreview_cf_open(const char *path, const char *mode)
+{
+   (void) path;
+   (void) mode;
+   return NULL;                                 /* handles come from al_create_file_handle */
+}
+static bool wpreview_cf_close(ALLEGRO_FILE *f) { return fclose(wpreview_cf(f)) == 0; }
+static size_t wpreview_cf_read(ALLEGRO_FILE *f, void *p, size_t n)
+{
+   return fread(p, 1, n, wpreview_cf(f));
+}
+static size_t wpreview_cf_write(ALLEGRO_FILE *f, const void *p, size_t n)
+{
+   return fwrite(p, 1, n, wpreview_cf(f));
+}
+static bool wpreview_cf_flush(ALLEGRO_FILE *f) { return fflush(wpreview_cf(f)) == 0; }
+static int64_t wpreview_cf_tell(ALLEGRO_FILE *f) { return (int64_t) ftell(wpreview_cf(f)); }
+static bool wpreview_cf_seek(ALLEGRO_FILE *f, int64_t off, int whence)
+{
+   int w = (whence == ALLEGRO_SEEK_CUR) ? SEEK_CUR : (whence == ALLEGRO_SEEK_END) ? SEEK_END
+                                                                                   : SEEK_SET;
+   return fseek(wpreview_cf(f), (long) off, w) == 0;
+}
+static bool wpreview_cf_eof(ALLEGRO_FILE *f) { return feof(wpreview_cf(f)) != 0; }
+static int wpreview_cf_error(ALLEGRO_FILE *f) { return ferror(wpreview_cf(f)); }
+static const char *wpreview_cf_errmsg(ALLEGRO_FILE *f)
+{
+   return ferror(wpreview_cf(f)) ? "write error" : "";
+}
+static void wpreview_cf_clearerr(ALLEGRO_FILE *f) { clearerr(wpreview_cf(f)); }
+static int wpreview_cf_ungetc(ALLEGRO_FILE *f, int c) { return ungetc(c, wpreview_cf(f)); }
+static off_t wpreview_cf_size(ALLEGRO_FILE *f)
+{
+   (void) f;
+   return -1;                                   /* unknown; only writes happen here */
+}
+
+static const ALLEGRO_FILE_INTERFACE wpreview_cf_vt = {
+   wpreview_cf_open, wpreview_cf_close, wpreview_cf_read, wpreview_cf_write,
+   wpreview_cf_flush, wpreview_cf_tell, wpreview_cf_seek, wpreview_cf_eof,
+   wpreview_cf_error, wpreview_cf_errmsg, wpreview_cf_clearerr, wpreview_cf_ungetc,
+   wpreview_cf_size
+};
+
+typedef struct SW_IMAGE_OUT
+{
+   ALLEGRO_BITMAP *bmp;
+   const char     *dest;                        /* the name the user asked for */
+} SW_IMAGE_OUT;
+
+/* FILE_PART_WRITER: save the image to `part` in the format of dest's
+   extension. */
+static int wpreview_sw_write_image(const char *part, void *user, char *err, size_t cap)
+{
+   const SW_IMAGE_OUT *o = (const SW_IMAGE_OUT *) user;
+   const char *dot = strrchr(o->dest, '.');
+   const char *slash = strrchr(o->dest, '/'), *bslash = strrchr(o->dest, '\\');
+   FILE *cf;
+   ALLEGRO_FILE *af;
+   bool ok;
+
+   if ((dot == NULL) || ((slash != NULL) && (slash > dot)) || ((bslash != NULL) && (bslash > dot)))
+   {
+      snprintf(err, cap, "could not save %s: the name has no image extension", o->dest);
+      return 0;
+   }
+   cf = file_replace_fopen(part, "wb");
+   if (cf == NULL)
+   {
+      snprintf(err, cap, "could not open %s for writing", part);
+      return 0;
+   }
+   af = al_create_file_handle(&wpreview_cf_vt, cf);
+   if (af == NULL)
+   {
+      fclose(cf);
+      snprintf(err, cap, "could not save %s: out of memory", o->dest);
+      return 0;
+   }
+   ok = al_save_bitmap_f(af, dot, o->bmp);
+   if (!al_fclose(af))
+      ok = false;
+   if (!ok)
+      snprintf(err, cap, "could not save %s (unsupported image type, or a write error)",
+               o->dest);
+   return ok ? 1 : 0;
+}
+
+/* FILE_PART_WRITER: the index dump of a canvas to `part`. */
+static int wpreview_sw_write_indices(const char *part, void *user, char *err, size_t cap)
+{
+   if (canvas_write_dump_file((const DS1_CANVAS *) user, part))
+      return 1;
+   snprintf(err, cap, "could not write %s", part);
+   return 0;
+}
+
 static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_indices);
 
 /* DS1EDIT_SW_BAND_PIXELS=<single>[,<band>] (test hook) lowers the single-pass
@@ -3888,14 +3990,17 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
    int64_t w64, h64;
    MAP_SW_CONTEXT ctx;
    const char *problem;
-   int image_existed, indices_existed;
    int prev_flags = al_get_new_bitmap_flags(), prev_format = al_get_new_bitmap_format();
    int pal, banded, rc = -1;
 
    wpreview_sw_error[0] = 0;
-   /* what already exists is not ours to delete if this render fails */
-   image_existed = bmp_stream_path_exists(out_image);
-   indices_existed = bmp_stream_path_exists(out_indices);
+   /* Outputs: every file is written in full as <name>.ds1part, and only when
+      all of them are complete is each moved over its name in one step
+      (core/file_replace.h), image first, then indices. A failure before that
+      removes only the parts, so a file already at either name keeps its bytes.
+      If the image move succeeds and the index move then fails, the image is
+      new, the index file is unchanged, and the complete new index is kept as
+      <indices>.ds1part (the error says so); there is no rollback. */
    if (!map_sw_full_bounds(ds1_idx, &minx, &miny, &maxx, &maxy))
       return wpreview_sw_fail("the map has no drawable bounds (empty map?)");
    w64 = (int64_t) maxx - (int64_t) minx;
@@ -3946,25 +4051,36 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
          wpreview_sw_fail("could not open %s for writing", out_image);
       else if (sb.want_idx && !canvas_dump_begin(&sb.idx, out_indices, w, h, 1))
       {
-         bmp_stream_abort(&sb.bmpw);              /* leave nothing behind */
+         bmp_stream_abort(&sb.bmpw);              /* drop the image part; nothing published */
          wpreview_sw_fail("could not open %s for writing", out_indices);
       }
       else
       {
          int ok = map_sw_render_banded(ds1_idx, &ctx, minx, miny, w, h, band_h,
                                        sb.want_idx, wpreview_sw_band_out, &sb);
-         int ok_bmp = bmp_stream_end(&sb.bmpw);
-         int ok_idx = !sb.want_idx || canvas_dump_end(&sb.idx);
+         int ok_bmp = bmp_stream_finish(&sb.bmpw);
+         int ok_idx = !sb.want_idx || canvas_dump_finish(&sb.idx);
 
          if (ok && ok_bmp && ok_idx)
-            rc = 0;
+         {
+            const char *parts[2], *dests[2];
+            char msg[sizeof(wpreview_sw_error)];
+
+            parts[0] = sb.bmpw.part;
+            dests[0] = out_image;
+            parts[1] = sb.idx.part;
+            dests[1] = out_indices;
+            if (file_replace_all(parts, dests, sb.want_idx ? 2 : 1, msg, sizeof(msg)) == 0)
+               rc = 0;
+            else
+               wpreview_sw_fail("%s", msg);
+         }
          else
          {
-            /* the streams wrote beside their targets and were not renamed:
-               nothing partial exists and nothing pre-existing was touched,
-               except that a finished image must not stand without its dump */
-            if (ok_bmp && !ok_idx && !image_existed)
-               remove(out_image);
+            /* incomplete: drop the parts (a finished one too); neither
+               destination was touched */
+            bmp_stream_abort(&sb.bmpw);
+            canvas_dump_abort(&sb.idx);
             wpreview_sw_fail("writing the %d x %d render in %d-row bands failed (%d of %d rows "
                              "done; disk full or an allocation failed?)",
                              w, h, band_h, sb.rows_written, h);
@@ -4012,21 +4128,28 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
             const MAP_SW_TEXT *t = map_sw_text_at(i);
             wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
          }
-         if (!al_save_bitmap(out_image, bmp))
          {
-            /* it may have failed before opening anything (an unsupported
-               extension): only a file this render made is removed */
-            bmp_stream_remove_if_new(out_image, image_existed);
-            wpreview_sw_fail("could not save %s", out_image);
+            SW_IMAGE_OUT img;
+            const char *dests[2];
+            FILE_PART_WRITER writers[2];
+            void *users[2];
+            char msg[sizeof(wpreview_sw_error)];
+
+            img.bmp = bmp;
+            img.dest = out_image;
+            dests[0] = out_image;
+            writers[0] = wpreview_sw_write_image;
+            users[0] = &img;
+            dests[1] = out_indices;
+            writers[1] = wpreview_sw_write_indices;
+            users[1] = &cv;
+            msg[0] = 0;
+            if (file_write_replace_all(dests, writers, users, (out_indices != NULL) ? 2 : 1,
+                                       msg, sizeof(msg)) == 0)
+               rc = 0;
+            else
+               wpreview_sw_fail("%s", msg);
          }
-         else if ((out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
-         {
-            bmp_stream_remove_if_new(out_image, image_existed);     /* both or neither */
-            bmp_stream_remove_if_new(out_indices, indices_existed);
-            wpreview_sw_fail("could not write %s", out_indices);
-         }
-         else
-            rc = 0;
          al_set_target_bitmap(NULL);
       }
 

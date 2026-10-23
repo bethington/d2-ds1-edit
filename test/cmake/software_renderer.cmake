@@ -24,12 +24,17 @@ macro(ds1edit_sw_add_test test_name target)
 endmacro()
 
 # --- Task 1: canvas primitives ---------------------------------------------
-ds1edit_sw_pure_test(test_render_canvas test_render_canvas.c ${_sw}/canvas.c)
+ds1edit_sw_pure_test(test_render_canvas test_render_canvas.c ${_sw}/canvas.c ${_core}/file_replace.c)
 ds1edit_sw_add_test(render_canvas test_render_canvas)
 
 # --- Task 11 fix: streamed BMP output for banded headless renders -------------
-ds1edit_sw_pure_test(test_render_bmp_stream test_render_bmp_stream.c ${_sw}/bmp_stream.c)
+ds1edit_sw_pure_test(test_render_bmp_stream test_render_bmp_stream.c ${_sw}/bmp_stream.c
+    ${_core}/file_replace.c)
 ds1edit_sw_add_test(render_bmp_stream test_render_bmp_stream)
+
+# --- Task 11 fix round 4: atomic output replacement (core/file_replace.c) -----
+ds1edit_sw_pure_test(test_file_replace test_file_replace.c ${_core}/file_replace.c)
+ds1edit_sw_add_test(file_replace test_file_replace)
 
 # --- Task 2: RLE encoding and zoom copies ------------------------------------
 ds1edit_sw_pure_test(test_render_rle test_render_rle.c
@@ -38,7 +43,7 @@ ds1edit_sw_add_test(render_rle test_render_rle)
 
 # --- Task 3: RLE blits -------------------------------------------------------
 ds1edit_sw_pure_test(test_render_blit test_render_blit.c
-    ${_sw}/canvas.c ${_sw}/spritecache.c ${_core}/dt1_decode.c)
+    ${_sw}/canvas.c ${_core}/file_replace.c ${_sw}/spritecache.c ${_core}/dt1_decode.c)
 ds1edit_sw_add_test(render_blit test_render_blit)
 
 # --- Task 4: sprite cache ----------------------------------------------------
@@ -50,7 +55,7 @@ ds1edit_sw_add_test(render_spritecache test_render_spritecache)
 # this one goes through the visual-test harness. index_frame.c supplies
 # dc6_decode_indices and is linked with dcc.c as every decoder test does.
 ds1edit_visual_test(test_render_spritecache_fixtures ALLEGRO SOURCES
-    test_render_spritecache_fixtures.c ${_sw}/spritecache.c ${_sw}/canvas.c
+    test_render_spritecache_fixtures.c ${_sw}/spritecache.c ${_sw}/canvas.c ${_core}/file_replace.c
     ${_core}/dcc.c ${_core}/index_frame.c ${_core}/dt1_decode.c
     ${_vsup} ${_vglobals})
 ds1edit_sw_add_test(render_spritecache_fixtures test_render_spritecache_fixtures)
@@ -61,13 +66,13 @@ ds1edit_sw_pure_test(test_render_sw_tables test_render_sw_tables.c
 ds1edit_sw_add_test(render_sw_tables test_render_sw_tables)
 # --- Task 6: present ---------------------------------------------------------
 ds1edit_visual_test(test_render_present ALLEGRO SOURCES test_render_present.c
-    ${_sw}/present.c ${_sw}/canvas.c ${_vsup} ${_vglobals})
+    ${_sw}/present.c ${_sw}/canvas.c ${_core}/file_replace.c ${_vsup} ${_vglobals})
 ds1edit_sw_add_test(render_present test_render_present)
 
 # Display readback of the locked present path, one run per driver. Windowed
 # only; each prints IGNORED when no display can be created.
 ds1edit_visual_test(test_render_present_readback ALLEGRO SOURCES test_render_present_readback.c
-    ${_sw}/present.c ${_sw}/canvas.c ${_vglobals})
+    ${_sw}/present.c ${_sw}/canvas.c ${_core}/file_replace.c ${_vglobals})
 add_test(NAME render_present_readback_d3d COMMAND test_render_present_readback d
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 add_test(NAME render_present_readback_opengl COMMAND test_render_present_readback g
@@ -85,7 +90,7 @@ ds1edit_visual_test(test_render_view_geom ALLEGRO SOURCES test_render_view_geom.
 ds1edit_sw_add_test(render_view_geom test_render_view_geom)
 
 # --- Tasks 9-10: the map compositor ------------------------------------------
-set(_map_sw_sources ${_sw}/map_sw.c ${_sw}/view_geom.c ${_sw}/canvas.c
+set(_map_sw_sources ${_sw}/map_sw.c ${_sw}/view_geom.c ${_sw}/canvas.c ${_core}/file_replace.c
     ${_sw}/spritecache.c ${_sw}/sw_tables.c ${_core}/palette.c ${_core}/dt1_decode.c
     ${_vsup} ${_vglobals})
 ds1edit_visual_test(test_render_map_sw ALLEGRO SOURCES test_render_map_sw.c ${_map_sw_sources})

@@ -6,10 +6,11 @@
 #include <string.h>
 
 #include "unity/unity.h"
+#include "core/file_replace.h"
 #include "render/bmp_stream.h"
 
 void setUp(void) {}
-void tearDown(void) {}
+void tearDown(void) { file_replace_set_io(NULL); }
 
 enum { W = 3, H = 5 };
 
@@ -153,40 +154,110 @@ void test_a_failed_stream_leaves_no_file(void)
    TEST_ASSERT_FALSE(exists("no_such_dir_ds1edit/x.bmp"));
 }
 
-/* A render never deletes a file it did not create: the existence of each
-   output is recorded before anything is opened, and cleanup after a failure
-   that happened before the open (an unsupported extension, an fopen failure)
-   leaves a pre-existing user file with its original bytes. */
-void test_cleanup_never_deletes_a_pre_existing_file(void)
+static int fail_rename(const char *from, const char *to)
 {
-   static const char original[] = "the user's own file";
-   uint8_t got[64];
-   size_t n;
-   FILE *f;
-   int existed;
+   (void) from;
+   (void) to;
+   return -1;
+}
 
-   f = fopen("test_render_bmp_sentinel.out", "wb");
+/* The final move fails (injected): the file already at the path keeps its
+   bytes and the complete new image is kept as <path>.ds1part, not deleted. */
+void test_a_failed_move_keeps_the_existing_file_and_the_new_one(void)
+{
+   static const DS1_SAVE_IO broken_move = { NULL, NULL, NULL, NULL, fail_rename, NULL };
+   static const char original[] = "the user's own file";
+   uint8_t src[W * H * 4], got[64 + W * H * 4];
+   BMP_STREAM b;
+   FILE *f = fopen("test_render_bmp_mv.bmp", "wb");
+   size_t n;
+
    TEST_ASSERT_NOT_NULL(f);
    fwrite(original, 1, sizeof(original), f);
    fclose(f);
-
-   existed = bmp_stream_path_exists("test_render_bmp_sentinel.out");
-   TEST_ASSERT_TRUE(existed);
-   bmp_stream_remove_if_new("test_render_bmp_sentinel.out", existed);   /* failed before open */
-   TEST_ASSERT_TRUE(exists("test_render_bmp_sentinel.out"));
-   n = slurp("test_render_bmp_sentinel.out", got, sizeof(got));
+   fill_source(src);
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_mv.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, H, W * 4));
+   file_replace_set_io(&broken_move);
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));
+   file_replace_set_io(NULL);
+   n = slurp("test_render_bmp_mv.bmp", got, sizeof(got));
    TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
    TEST_ASSERT_EQUAL_MEMORY(original, got, n);
-   remove("test_render_bmp_sentinel.out");
+   n = slurp("test_render_bmp_mv.bmp.ds1part", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(54 + W * H * 4, n);             /* complete, and kept */
+   remove("test_render_bmp_mv.bmp");
+   remove("test_render_bmp_mv.bmp.ds1part");
+}
 
-   /* a file this render created is removed */
-   existed = bmp_stream_path_exists("test_render_bmp_sentinel.out");
-   TEST_ASSERT_FALSE(existed);
-   f = fopen("test_render_bmp_sentinel.out", "wb");
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
+/* The same with a real failure: on Windows a destination held open without
+   delete sharing cannot be replaced (the old remove()+rename() deleted the
+   complete new image here). */
+void test_a_locked_destination_keeps_the_existing_file_and_the_new_one(void)
+{
+#ifdef _WIN32
+   static const char original[] = "the user's own file";
+   uint8_t src[W * H * 4], got[64 + W * H * 4];
+   BMP_STREAM b;
+   FILE *f = fopen("test_render_bmp_lk.bmp", "wb");
+   HANDLE h;
+   size_t n;
+
+   TEST_ASSERT_NOT_NULL(f);
+   fwrite(original, 1, sizeof(original), f);
    fclose(f);
-   bmp_stream_remove_if_new("test_render_bmp_sentinel.out", existed);
-   TEST_ASSERT_FALSE(exists("test_render_bmp_sentinel.out"));
-   bmp_stream_remove_if_new(NULL, 0);                         /* no crash */
+   fill_source(src);
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_lk.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, H, W * 4));
+   h = CreateFileA("test_render_bmp_lk.bmp", GENERIC_READ, FILE_SHARE_READ, NULL,
+                   OPEN_EXISTING, 0, NULL);
+   TEST_ASSERT_TRUE(h != INVALID_HANDLE_VALUE);
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));
+   CloseHandle(h);
+   n = slurp("test_render_bmp_lk.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+   TEST_ASSERT_EQUAL_MEMORY(original, got, n);
+   n = slurp("test_render_bmp_lk.bmp.ds1part", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(54 + W * H * 4, n);
+   remove("test_render_bmp_lk.bmp");
+   remove("test_render_bmp_lk.bmp.ds1part");
+#else
+   TEST_IGNORE_MESSAGE("Windows-only: POSIX rename(2) replaces a file held open");
+#endif
+}
+
+/* finish() keeps a complete part for the caller and touches nothing else;
+   abort() then drops it (the banded render does this when its index failed). */
+void test_finish_keeps_the_part_and_abort_drops_it(void)
+{
+   static const char original[] = "keep me";
+   uint8_t src[W * H * 4], got[64 + W * H * 4];
+   BMP_STREAM b;
+   FILE *f = fopen("test_render_bmp_fin.bmp", "wb");
+   size_t n;
+
+   TEST_ASSERT_NOT_NULL(f);
+   fwrite(original, 1, sizeof(original), f);
+   fclose(f);
+   memset(src, 0, sizeof(src));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_fin.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, H, W * 4));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_finish(&b));
+   TEST_ASSERT_EQUAL_size_t(54 + W * H * 4, slurp("test_render_bmp_fin.bmp.ds1part", got,
+                                                  sizeof(got)));
+   n = slurp("test_render_bmp_fin.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+   bmp_stream_abort(&b);
+   TEST_ASSERT_FALSE(exists("test_render_bmp_fin.bmp.ds1part"));
+   n = slurp("test_render_bmp_fin.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+   TEST_ASSERT_EQUAL_MEMORY(original, got, n);
+   remove("test_render_bmp_fin.bmp");
 }
 
 /* A file already at the output path survives a stream that fails (short, or
@@ -242,7 +313,9 @@ int main(void)
    RUN_TEST(test_missing_rows_or_overflow_are_refused);
    RUN_TEST(test_size_check_names_the_reason);
    RUN_TEST(test_a_failed_stream_leaves_no_file);
-   RUN_TEST(test_cleanup_never_deletes_a_pre_existing_file);
+   RUN_TEST(test_a_failed_move_keeps_the_existing_file_and_the_new_one);
+   RUN_TEST(test_a_locked_destination_keeps_the_existing_file_and_the_new_one);
+   RUN_TEST(test_finish_keeps_the_part_and_abort_drops_it);
    RUN_TEST(test_a_failed_stream_leaves_an_existing_file_alone);
    return UNITY_END();
 }

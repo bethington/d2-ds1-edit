@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "unity/unity.h"
+#include "core/file_replace.h"
 #include "render/canvas.h"
 
 #define W      16
@@ -31,7 +32,7 @@ void setUp(void)
    canvas_fill(&s_cv, 0);
 }
 
-void tearDown(void) {}
+void tearDown(void) { file_replace_set_io(NULL); }
 
 static uint8_t px(int x, int y) { return s_cv.pixels[y * STRIDE + x]; }
 static uint8_t tg(int x, int y) { return s_cv.tags[y * STRIDE + x]; }
@@ -366,6 +367,72 @@ void test_dump_round_trips_header_indices_and_tags(void)
    TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_EXACT, got[23 + 5]);
 }
 
+static int canvas_fail_rename(const char *from, const char *to)
+{
+   (void) from;
+   (void) to;
+   return -1;
+}
+
+static long canvas_file_size(const char *path)
+{
+   FILE *f = fopen(path, "rb");
+   long  n;
+
+   if (f == NULL)
+      return -1;
+   fseek(f, 0, SEEK_END);
+   n = ftell(f);
+   fclose(f);
+   return n;
+}
+
+/* Both dump writers publish by one move: when it fails (injected) the file
+   already at the path keeps its bytes and the complete dump is kept as
+   <path>.ds1part. A write that fails leaves only the old file. */
+void test_dump_writers_never_truncate_or_lose_an_output(void)
+{
+   static const DS1_SAVE_IO broken_move = { NULL, NULL, NULL, NULL, canvas_fail_rename, NULL };
+   static const char original[] = "USER DATA";
+   const long whole = 17 + 2 * 6 * 4;              /* header + indices + tags */
+   DS1_CANVAS cv;
+   DS1_CANVAS_DUMP d;
+   FILE *f;
+   int i;
+
+   TEST_ASSERT_EQUAL_INT(1, canvas_create(&cv, 6, 4, 1));
+   canvas_fill(&cv, 7);
+   for (i = 0; i < 2; i++)
+   {
+      f = fopen("test_render_canvas_keep.idx", "wb");
+      TEST_ASSERT_NOT_NULL(f);
+      fwrite(original, 1, sizeof(original), f);
+      fclose(f);
+      file_replace_set_io(&broken_move);
+      if (i == 0)
+         TEST_ASSERT_EQUAL_INT(0, canvas_write_dump(&cv, "test_render_canvas_keep.idx"));
+      else
+      {
+         TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_keep.idx", 6, 4, 1));
+         TEST_ASSERT_EQUAL_INT(1, canvas_dump_band(&d, &cv));
+         TEST_ASSERT_EQUAL_INT(0, canvas_dump_end(&d));
+      }
+      file_replace_set_io(NULL);
+      TEST_ASSERT_EQUAL_INT((long) sizeof(original), canvas_file_size("test_render_canvas_keep.idx"));
+      TEST_ASSERT_EQUAL_INT(whole, canvas_file_size("test_render_canvas_keep.idx.ds1part"));
+      remove("test_render_canvas_keep.idx.ds1part");
+   }
+   /* a complete dump replaces it and leaves no part */
+   TEST_ASSERT_EQUAL_INT(1, canvas_write_dump(&cv, "test_render_canvas_keep.idx"));
+   TEST_ASSERT_EQUAL_INT(whole, canvas_file_size("test_render_canvas_keep.idx"));
+   TEST_ASSERT_EQUAL_INT(-1, canvas_file_size("test_render_canvas_keep.idx.ds1part"));
+   remove("test_render_canvas_keep.idx");
+   /* a write that cannot happen creates nothing */
+   TEST_ASSERT_EQUAL_INT(0, canvas_write_dump(&cv, "no_such_dir_ds1edit/k.idx"));
+   TEST_ASSERT_EQUAL_INT(-1, canvas_file_size("no_such_dir_ds1edit/k.idx.ds1part"));
+   canvas_destroy(&cv);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -385,5 +452,6 @@ int main(void)
    RUN_TEST(test_create_rejects_bad_sizes);
    RUN_TEST(test_dump_round_trips_header_indices_and_tags);
    RUN_TEST(test_streamed_dump_equals_the_one_shot_dump);
+   RUN_TEST(test_dump_writers_never_truncate_or_lose_an_output);
    return UNITY_END();
 }

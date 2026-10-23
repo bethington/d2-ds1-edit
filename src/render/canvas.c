@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "core/file_replace.h"
 #include "render/canvas.h"
 
 static int32_t clamp32(int32_t v, int32_t lo, int32_t hi)
@@ -264,7 +265,7 @@ static void put_le32(uint8_t *p, uint32_t v)
    p[3] = (uint8_t) (v >> 24);
 }
 
-int canvas_write_dump(const DS1_CANVAS *cv, const char *path)
+int canvas_write_dump_file(const DS1_CANVAS *cv, const char *path)
 {
    static const uint8_t magic[8] = { 'D', 'S', '1', 'I', 'D', 'X', '1', 0 };
    uint8_t hdr[17];
@@ -279,7 +280,7 @@ int canvas_write_dump(const DS1_CANVAS *cv, const char *path)
    put_le32(hdr + 12, (uint32_t) cv->h);
    hdr[16] = (cv->tags != NULL) ? 1 : 0;
 
-   f = fopen(path, "wb");
+   f = file_replace_fopen(path, "wb");
    if (f == NULL)
       return 0;
    ok = (fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr));
@@ -294,6 +295,21 @@ int canvas_write_dump(const DS1_CANVAS *cv, const char *path)
    return ok;
 }
 
+int canvas_write_dump(const DS1_CANVAS *cv, const char *path)
+{
+   char part[1100];
+
+   if ((cv == NULL) || (cv->pixels == NULL) || (path == NULL) ||
+       !file_replace_part_path(part, sizeof(part), path))
+      return 0;
+   if (!canvas_write_dump_file(cv, part))
+   {
+      file_replace_remove(part);                /* incomplete: only the part goes */
+      return 0;
+   }
+   return file_replace(part, path, NULL, 0) == 0;          /* on failure the part is kept */
+}
+
 int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h, int with_tags)
 {
    static const uint8_t magic[8] = { 'D', 'S', '1', 'I', 'D', 'X', '1', 0 };
@@ -305,7 +321,8 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    if ((path == NULL) || (w <= 0) || (h <= 0) || (strlen(path) >= sizeof(d->path)))
       return 0;
    strcpy(d->path, path);
-   sprintf(d->part, "%s.ds1part", path);
+   if (!file_replace_part_path(d->part, sizeof(d->part), path))
+      return 0;
    d->w = w;
    d->h = h;
    d->with_tags = with_tags ? 1 : 0;
@@ -313,7 +330,7 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    put_le32(hdr + 8, (uint32_t) w);
    put_le32(hdr + 12, (uint32_t) h);
    hdr[16] = (uint8_t) d->with_tags;
-   d->f = fopen(d->part, "wb");
+   d->f = file_replace_fopen(d->part, "wb");
    if (d->f == NULL)
       return 0;
    d->ok = 1;
@@ -325,7 +342,7 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    if (d->with_tags)
    {
       sprintf(d->tmp, "%s.tags.tmp", path);
-      d->ft = fopen(d->tmp, "wb");
+      d->ft = file_replace_fopen(d->tmp, "wb");
       if (d->ft == NULL)
       {
          canvas_dump_abort(d);
@@ -357,13 +374,13 @@ int canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band)
    return d->ok;
 }
 
-int canvas_dump_end(DS1_CANVAS_DUMP *d)
+int canvas_dump_finish(DS1_CANVAS_DUMP *d)
 {
    int ok;
 
    if (d == NULL)
       return 0;
-   ok = d->ok && (d->rows == d->h);
+   ok = d->ok && (d->rows == d->h) && (d->f != NULL);
    if (d->ft != NULL)
    {
       if (fclose(d->ft) != 0)
@@ -371,7 +388,7 @@ int canvas_dump_end(DS1_CANVAS_DUMP *d)
       d->ft = NULL;
       if (ok)
       {
-         FILE *t = fopen(d->tmp, "rb");
+         FILE *t = file_replace_fopen(d->tmp, "rb");
          uint8_t buf[65536];
          size_t n;
 
@@ -381,23 +398,27 @@ int canvas_dump_end(DS1_CANVAS_DUMP *d)
          if (t != NULL)
             fclose(t);
       }
-      remove(d->tmp);
+      file_replace_remove(d->tmp);
    }
    if (d->f != NULL)
    {
       if (fclose(d->f) != 0)
          ok = 0;
       d->f = NULL;
-      if (ok)
-      {
-         remove(d->path);                       /* rename does not replace on Windows */
-         ok = (rename(d->part, d->path) == 0);
-      }
       if (!ok)
-         remove(d->part);
+         file_replace_remove(d->part);          /* incomplete: only the part goes */
+      d->finished = ok;
    }
    d->ok = 0;
    return ok;
+}
+
+int canvas_dump_end(DS1_CANVAS_DUMP *d)
+{
+   if (!canvas_dump_finish(d))
+      return 0;
+   d->finished = 0;
+   return file_replace(d->part, d->path, NULL, 0) == 0;    /* on failure the part is kept */
 }
 
 void canvas_dump_abort(DS1_CANVAS_DUMP *d)
@@ -408,14 +429,17 @@ void canvas_dump_abort(DS1_CANVAS_DUMP *d)
    {
       fclose(d->ft);
       d->ft = NULL;
-      remove(d->tmp);
+      file_replace_remove(d->tmp);
    }
    if (d->f != NULL)
    {
       fclose(d->f);
       d->f = NULL;
-      remove(d->part);
+      file_replace_remove(d->part);
    }
+   else if (d->finished)
+      file_replace_remove(d->part);             /* finished but not to be published */
+   d->finished = 0;
    d->ok = 0;
 }
 
