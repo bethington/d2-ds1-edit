@@ -58,7 +58,11 @@ double frame_stats_percentile(const FRAME_STATS *s, double p)
       return 0.0;
    memcpy(tmp, s->ms, (size_t) s->count * sizeof(double));
    qsort(tmp, (size_t) s->count, sizeof(double), cmp_double);
-   rank = (long) ceil(p / 100.0 * (double) s->count);
+   /* p/100*n can land a hair above an integer (7/100*100 is
+      7.000000000000001) and ceil() would then pick the next rank; the
+      epsilon is far below the 1/n step between ranks for any realistic
+      sample count. */
+   rank = (long) ceil(p / 100.0 * (double) s->count - 1e-9);
    if (rank < 1)
       rank = 1;
    if (rank > s->count)
@@ -88,10 +92,11 @@ int frame_stats_format(const FRAME_STATS *frame, const FRAME_STATS *compose,
                        const FRAME_STATS *present, char *out, size_t cap)
 {
    int    c[FRAME_STATS_BUCKETS], n;
-   double med = frame_stats_percentile(frame, 50.0);
+   double med;
 
    if ((frame == NULL) || (out == NULL) || (cap == 0))
       return 0;
+   med = frame_stats_percentile(frame, 50.0);
    frame_stats_histogram(frame, c);
    n = snprintf(out, cap,
                 "selftest: frametimes n=%d frame_median_ms=%.3f frame_p95_ms=%.3f "

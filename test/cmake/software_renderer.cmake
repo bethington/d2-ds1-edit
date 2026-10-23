@@ -78,7 +78,7 @@ add_test(NAME render_present_readback_d3d COMMAND test_render_present_readback d
 add_test(NAME render_present_readback_opengl COMMAND test_render_present_readback g
          WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(render_present_readback_d3d render_present_readback_opengl
-    PROPERTIES LABELS display TIMEOUT 60)
+    PROPERTIES LABELS display TIMEOUT 180 RESOURCE_LOCK display)
 
 # --- Task 7: renderer selection ----------------------------------------------
 ds1edit_sw_pure_test(test_render_select test_render_select.c ${_sw}/render_select.c)

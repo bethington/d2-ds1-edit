@@ -226,6 +226,16 @@ def summarize_case(runs: list) -> dict:
         # Frame-time evidence (absent from older reports, hence .get):
         "compose_median_ms": med(lambda r: (r.get("compose_ms") or {}).get("p50")),
         "frame_median_ms": med(lambda r: (r.get("frame_ms") or {}).get("p50")),
+        # The pace-free frame time is the one to compare; frame_ms includes the
+        # 60 Hz pace sleep on capped software runs.
+        "frame_excl_pace_median_ms": med(
+            lambda r: (r.get("frame_ms_excl_pace") or {}).get("p50")),
+        "frame_excl_pace_p95_ms": med(
+            lambda r: (r.get("frame_ms_excl_pace") or {}).get("p95")),
+        "uncapped": (any(r.get("uncapped") for r in reports) if reports else None),
+        "peak_working_set_bytes": max(
+            [r["peak_working_set_bytes"] for r in reports
+             if r.get("peak_working_set_bytes") is not None], default=None),
         "frame_p95_ms": med(lambda r: (r.get("frame_ms") or {}).get("p95")),
         "renderer": reports[0].get("renderer") if reports else None,
         "window_resized": (any(r.get("window_resized") for r in reports)

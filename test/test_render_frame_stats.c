@@ -24,6 +24,26 @@ void test_percentiles_use_nearest_rank(void)
    TEST_ASSERT_TRUE(near(10.0, frame_stats_percentile(&s, 100.0)));
 }
 
+void test_percentile_rank_is_not_pushed_up_by_float_error(void)
+{
+   FRAME_STATS big;
+   int i;
+   /* 7.0 / 100.0 * 100.0 is 7.000000000000001: a bare ceil() picks rank 8. */
+   TEST_ASSERT_EQUAL_INT(1, frame_stats_init(&big, 100));
+   for (i = 1; i <= 100; i++)
+      frame_stats_add(&big, (double) i);
+   TEST_ASSERT_TRUE(near(7.0, frame_stats_percentile(&big, 7.0)));
+   TEST_ASSERT_TRUE(near(29.0, frame_stats_percentile(&big, 29.0)));
+   TEST_ASSERT_TRUE(near(57.0, frame_stats_percentile(&big, 57.0)));
+   frame_stats_free(&big);
+}
+
+void test_format_rejects_null_frame(void)
+{
+   char out[512];
+   TEST_ASSERT_EQUAL_INT(0, frame_stats_format(NULL, NULL, NULL, out, sizeof(out)));
+}
+
 void test_empty_stats_report_zero(void)
 {
    TEST_ASSERT_TRUE(near(0.0, frame_stats_percentile(&s, 50.0)));
@@ -82,6 +102,8 @@ int main(void)
 {
    UNITY_BEGIN();
    RUN_TEST(test_percentiles_use_nearest_rank);
+   RUN_TEST(test_percentile_rank_is_not_pushed_up_by_float_error);
+   RUN_TEST(test_format_rejects_null_frame);
    RUN_TEST(test_empty_stats_report_zero);
    RUN_TEST(test_samples_beyond_capacity_are_ignored);
    RUN_TEST(test_histogram_bucket_edges);

@@ -32,6 +32,15 @@
 #include "render/present.h"
 #include "core/ds1_save_io.h"
 #include <allegro5/allegro_native_dialog.h>
+#if defined(_WIN32)
+#include <windows.h>
+#include <psapi.h>
+#ifdef _MSC_VER
+#pragma comment(lib, "psapi.lib")
+#endif
+#else
+#include <sys/resource.h>
+#endif
 
 /* Save one map. A failed save changes nothing on disk or in the map (see
  * core/ds1_save_io.h); tell the user so it is never mistaken for success. */
@@ -218,12 +227,43 @@ static ST_DIST_S st_dist(const double *v, int n)
    for (i = 0; i < n; i++)
       sum += c[i];
    d.avg = sum / n;
-   d.p50 = c[(int)(0.50 * (n - 1) + 0.5)];
-   d.p95 = c[(int)(0.95 * (n - 1) + 0.5)];
-   d.p99 = c[(int)(0.99 * (n - 1) + 0.5)];
+   /* One percentile method everywhere (nearest rank, frame_stats.c). */
+   {
+      FRAME_STATS fs;
+      fs.ms = c;
+      fs.count = n;
+      fs.cap = n;
+      d.p50 = frame_stats_percentile(&fs, 50.0);
+      d.p95 = frame_stats_percentile(&fs, 95.0);
+      d.p99 = frame_stats_percentile(&fs, 99.0);
+   }
    d.max = c[n - 1];
    free(c);
    return d;
+}
+
+/* Peak working set of this process, in bytes (0 when unavailable). */
+static unsigned long long st_peak_working_set_bytes(void)
+{
+#if defined(_WIN32)
+   PROCESS_MEMORY_COUNTERS pmc;
+
+   memset(&pmc, 0, sizeof(pmc));
+   pmc.cb = sizeof(pmc);
+   if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+      return (unsigned long long)pmc.PeakWorkingSetSize;
+   return 0;
+#else
+   struct rusage ru;
+
+   if (getrusage(RUSAGE_SELF, &ru) != 0)
+      return 0;
+#if defined(__APPLE__)
+   return (unsigned long long)ru.ru_maxrss;            /* bytes on macOS */
+#else
+   return (unsigned long long)ru.ru_maxrss * 1024ULL;  /* KiB on Linux */
+#endif
+#endif
 }
 
 static void st_json_string(FILE *f, const char *s)
@@ -253,7 +293,10 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
    ST_DIST_S pc = st_dist(st_pace, st_n);
    ST_DIST_S cp = st_dist(st_compose, st_n);
    ST_DIST_S up = st_dist(st_upload, st_n);
-   FRAME_STATS fs_frame, fs_compose, fs_present;
+   FRAME_STATS fs_frame, fs_compose, fs_present, fs_excl;
+   unsigned long long peak_ws = st_peak_working_set_bytes();
+   int uncapped = glb_ds1edit.cmd_line.uncapped ? 1 : 0;
+   int deterministic = glb_ds1edit.cmd_line.deterministic ? 1 : 0;
    int hist[FRAME_STATS_BUCKETS];
    char lines[512];
    const char *renderer = render_select_name(render_select_active());
@@ -271,12 +314,15 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
    memset(&fs_frame, 0, sizeof(fs_frame));
    memset(&fs_compose, 0, sizeof(fs_compose));
    memset(&fs_present, 0, sizeof(fs_present));
+   memset(&fs_excl, 0, sizeof(fs_excl));
    if (st_n > 0 && frame_stats_init(&fs_frame, st_n) &&
-       frame_stats_init(&fs_compose, st_n) && frame_stats_init(&fs_present, st_n))
+       frame_stats_init(&fs_compose, st_n) && frame_stats_init(&fs_present, st_n) &&
+       frame_stats_init(&fs_excl, st_n))
    {
       for (i = 0; i < st_n; i++)
       {
          frame_stats_add(&fs_frame, st_frame[i]);
+         frame_stats_add(&fs_excl, st_frame[i] - st_pace[i]);
          frame_stats_add(&fs_present, st_present[i] + (sw ? st_upload[i] : 0.0));
          frame_stats_add(&fs_compose, sw ? st_compose[i] : st_frame[i] - st_present[i]);
       }
@@ -311,7 +357,17 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
            a5_gpu_guard_hits, font_bad);
    if (frame_stats_format(&fs_frame, &fs_compose, &fs_present, lines, sizeof(lines)))
       fputs(lines, stdout);
-   fprintf(stdout, "selftest: renderer=%s present=%s\n", renderer, present_path);
+   {
+      double em = frame_stats_percentile(&fs_excl, 50.0);
+      /* frametimes above include the 60 Hz pace sleep on capped software
+         runs; this line is the same frames with that sleep taken out. */
+      fprintf(stdout, "selftest: frame_excl_pace median_ms=%.3f p95_ms=%.3f "
+                      "fps_median=%.1f\n", em, frame_stats_percentile(&fs_excl, 95.0),
+              (em > 0.0) ? 1000.0 / em : 0.0);
+   }
+   fprintf(stdout, "selftest: renderer=%s present=%s uncapped=%d deterministic=%d\n",
+           renderer, present_path, uncapped, deterministic);
+   fprintf(stdout, "selftest: peak_working_set_bytes=%llu\n", peak_ws);
 
    if (path != NULL)
    {
@@ -322,6 +378,7 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
          frame_stats_free(&fs_frame);
          frame_stats_free(&fs_compose);
          frame_stats_free(&fs_present);
+         frame_stats_free(&fs_excl);
          return;
       }
       fprintf(f, "{\n  \"schema\": \"ds1edit.fps/1\",\n  \"build\": ");
@@ -343,6 +400,14 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
               cp.avg, cp.p50, cp.max);
       fprintf(f, "  \"upload_ms\": {\"avg\": %.4f, \"max\": %.4f},\n",
               up.avg, up.max);
+      /* frame_ms is the wall time of one frame and INCLUDES the 60 Hz pace
+         sleep on capped software runs; frame_ms_excl_pace removes it. */
+      fprintf(f, "  \"frame_ms_excl_pace\": {\"p50\": %.4f, \"p95\": %.4f},\n",
+              frame_stats_percentile(&fs_excl, 50.0),
+              frame_stats_percentile(&fs_excl, 95.0));
+      fprintf(f, "  \"uncapped\": %s,\n  \"deterministic\": %s,\n",
+              uncapped ? "true" : "false", deterministic ? "true" : "false");
+      fprintf(f, "  \"peak_working_set_bytes\": %llu,\n", peak_ws);
       fprintf(f, "  \"frame_ms\": {\"p50\": %.4f, \"p95\": %.4f},\n",
               frame_stats_percentile(&fs_frame, 50.0),
               frame_stats_percentile(&fs_frame, 95.0));
@@ -377,6 +442,7 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
    frame_stats_free(&fs_frame);
    frame_stats_free(&fs_compose);
    frame_stats_free(&fs_present);
+   frame_stats_free(&fs_excl);
 }
 
 // ==========================================================================
@@ -2304,10 +2370,10 @@ void interfac_user_handler(int start_ds1_idx)
              !glb_ds1edit.cmd_line.uncapped &&
              !glb_ds1edit.cmd_line.deterministic)
          {
-            st_resized = 1;
             ALLEGRO_EVENT rev;
             int rw = al_get_display_width(a5_display) - 80;
             int rh = al_get_display_height(a5_display) - 60;
+            st_resized = 1;
             fprintf(stdout, "selftest: resizing display to %dx%d\n", rw, rh);
             fflush(stdout);
             al_resize_display(a5_display, rw, rh);
