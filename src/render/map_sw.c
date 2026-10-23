@@ -1367,6 +1367,100 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    sw_pass_oob_objects(cv, ctx, ds1_idx);
 }
 
+/* ---- banded rendering ------------------------------------------------------- */
+
+static int64_t s_single_budget = 0, s_band_budget = 0;
+
+void map_sw_set_band_budget(int64_t single_pass_pixels, int64_t band_pixels)
+{
+   s_single_budget = (single_pass_pixels > 0) ? single_pass_pixels : 0;
+   s_band_budget = (band_pixels > 0) ? band_pixels : 0;
+}
+
+int64_t map_sw_single_pass_budget(void)
+{
+   return (s_single_budget > 0) ? s_single_budget : MAP_SW_SINGLE_PASS_PIXELS;
+}
+
+int map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h)
+{
+   int64_t band_px = (s_band_budget > 0) ? s_band_budget : MAP_SW_BAND_PIXELS;
+   int64_t rows;
+
+   if ((w <= 0) || (h <= 0))
+   {
+      if (band_h != NULL)
+         *band_h = 1;
+      return 0;
+   }
+   /* w and h are each far below 2^63 / 2^31 for any int32 pair, so the product
+      is exact in 64 bits except at the extremes the compare below tolerates */
+   if ((h <= INT64_MAX / w) && (w * h <= map_sw_single_pass_budget()))
+   {
+      if (band_h != NULL)
+         *band_h = (int32_t) ((h > 0x7FFFFFFF) ? 0x7FFFFFFF : h);
+      return 0;
+   }
+   rows = band_px / w;
+   if (rows < 1)
+      rows = 1;
+   if (rows > h)
+      rows = h;
+   if (rows > 0x7FFFFFFF)
+      rows = 0x7FFFFFFF;
+   if (band_h != NULL)
+      *band_h = (int32_t) rows;
+   return 1;
+}
+
+int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int32_t y0,
+                         int32_t w, int32_t h, int32_t band_h, int with_tags,
+                         MAP_SW_BAND_FN fn, void *user)
+{
+   WIN_PREVIEW_S saved_view = glb_ds1edit.win_preview;
+   int saved_w = glb_config.screen.width, saved_h = glb_config.screen.height;
+   DS1_CANVAS cv, view;
+   int64_t margin;
+   int32_t y, rows, top_m, bot_m, i;
+   int ok = 1;
+
+   if ((ctx == NULL) || (fn == NULL) || (w <= 0) || (h <= 0) || (band_h <= 0))
+      return 0;
+   if (band_h > h)
+      band_h = h;
+   margin = (int64_t) MAP_SW_BAND_MARGIN_TILES * glb_ds1[ds1_idx].tile_h;
+   if ((margin < 0) || (margin > h))
+      margin = (margin < 0) ? 0 : h;
+   if (((int64_t) band_h + 2 * margin > 0x7FFFFFFF) ||
+       !canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
+      return 0;
+   for (y = 0; ok && (y < h); y += rows)
+   {
+      rows = (h - y < band_h) ? h - y : band_h;
+      top_m = (y < margin) ? y : (int32_t) margin;
+      bot_m = (h - y - rows < margin) ? h - y - rows : (int32_t) margin;
+      glb_ds1edit.win_preview.x0 = x0;
+      glb_ds1edit.win_preview.y0 = y0 + y - top_m;
+      glb_ds1edit.win_preview.w = w;
+      glb_ds1edit.win_preview.h = top_m + rows + bot_m;
+      glb_config.screen.width = w;
+      glb_config.screen.height = top_m + rows + bot_m;
+      cv.h = top_m + rows + bot_m;             /* shorter at the picture's ends */
+      map_sw_draw_view(&cv, ds1_idx, ctx, -1, -1);
+      for (i = 0; i < s_text_count; i++)
+         s_text[i].y -= top_m;                 /* band coordinates */
+      canvas_init_view(&view, cv.pixels + (size_t) top_m * cv.stride,
+                       (cv.tags != NULL) ? cv.tags + (size_t) top_m * cv.stride : NULL,
+                       w, rows, cv.stride);
+      ok = fn(&view, y, user);
+   }
+   canvas_destroy(&cv);
+   glb_ds1edit.win_preview = saved_view;
+   glb_config.screen.width = saved_w;
+   glb_config.screen.height = saved_h;
+   return ok;
+}
+
 /* ---- whole-map bounds (headless) -------------------------------------------
    Port of the bounds loop at the top of wpreview_draw_tiles_big_screenshot,
    with the 1:1 index tiles' sizes in place of the bitmaps'. */

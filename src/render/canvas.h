@@ -12,6 +12,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -108,6 +109,25 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
 /* Write the indices (and tags) to `path` in the DS1IDX1 format read by
    scripts/equivalence/renderer_parity.py. 1 on success. */
 int  canvas_write_dump(const DS1_CANVAS *cv, const char *path);
+
+/* The same file written band by band, for maps too large to hold in one
+   canvas: indices stream to `path` as bands arrive, tags to `path` + ".tags.tmp"
+   and are appended on canvas_dump_end(), so the result is byte for byte what
+   canvas_write_dump writes for the whole canvas. Every band is w wide; its tag
+   plane is used when with_tags is set and the band has one. */
+typedef struct DS1_CANVAS_DUMP
+{
+   FILE   *f, *ft;
+   char    tmp[1040];
+   int32_t w, h, rows;
+   int     with_tags, ok;
+} DS1_CANVAS_DUMP;
+
+int  canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h, int with_tags);
+int  canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band);
+/* 1 only when exactly h rows were written and nothing failed; always closes
+   the files and removes the temporary one. */
+int  canvas_dump_end(DS1_CANVAS_DUMP *d);
 
 #ifdef __cplusplus
 }

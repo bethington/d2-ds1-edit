@@ -1801,12 +1801,14 @@ int misc_cmd_line_parse(int argc, char **argv)
 
 // ==========================================================================
 double glb_present_ms = 0.0;
+double glb_pace_ms = 0.0;
 
 void misc_draw_screen(int mx, int my)
 {
    ALLEGRO_BITMAP *mouse_sprite = glb_ds1edit.mouse_cursor[glb_ds1edit.mode];
    int disp_h = al_get_display_height(a5_display);
    double start_ms = al_get_time() * 1000.0;
+   double pace_ms = 0.0;
 
    al_set_target_backbuffer(a5_display);
    al_clear_to_color(al_map_rgb(0, 0, 0));
@@ -1854,11 +1856,19 @@ void misc_draw_screen(int mx, int my)
       static double next_present_s = 0.0;
       double wait_s = present_pace_delay(al_get_time(), &next_present_s, 1.0 / 60.0);
       if (wait_s > 0.0)
+      {
+         double rest_start_ms = al_get_time() * 1000.0;
+
          al_rest(wait_s);
+         pace_ms = al_get_time() * 1000.0 - rest_start_ms;
+      }
    }
    al_flip_display();
 
-   glb_present_ms = al_get_time() * 1000.0 - start_ms;
+   /* The intentional sleep is reported on its own (glb_pace_ms): present time
+      is what drawing and flipping cost. */
+   glb_pace_ms = pace_ms;
+   glb_present_ms = al_get_time() * 1000.0 - start_ms - pace_ms;
 }
 
 // ==================================================================================

@@ -1860,7 +1860,7 @@ int main(int argc, char *argv[])
                 glb_ds1edit.cmd_line.headless_indices) == 0)
             printf("headless mode : saved software render\n");
          else
-            printf("headless mode : render failed (empty map?)\n");
+            printf("headless mode : render failed: %s\n", wpreview_sw_shot_error());
       }
       else
       {

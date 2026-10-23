@@ -65,6 +65,41 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx,
 int  map_sw_full_bounds(int ds1_idx, int32_t *minx, int32_t *miny,
                         int32_t *maxx, int32_t *maxy);
 
+/* ---- banded rendering ------------------------------------------------------
+   A whole-map render needs w*h bytes of indices, as many of tags and 4*w*h of
+   RGBA, and the save copies that again. Above MAP_SW_SINGLE_PASS_PIXELS the
+   map is composed in horizontal bands of about MAP_SW_BAND_PIXELS pixels, each
+   handed to a callback that writes its rows out, so no full-size image exists
+   in memory. A band is the same view as the whole picture (the origin moves,
+   nothing else), so the pieces join without a seam. */
+#define MAP_SW_SINGLE_PASS_PIXELS ((int64_t) 32 * 1024 * 1024)
+#define MAP_SW_BAND_PIXELS        ((int64_t) 8 * 1024 * 1024)
+
+/* Test hook: replace both budgets (pixels). 0, 0 restores the defaults. */
+void map_sw_set_band_budget(int64_t single_pass_pixels, int64_t band_pixels);
+int64_t map_sw_single_pass_budget(void);
+/* 1 when a w x h picture must be banded (band height in *band_h, at least 1,
+   at most h); 0 when one pass will do (*band_h = h). 64-bit arithmetic. */
+int  map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h);
+
+/* Called per band, top to bottom, with the band's canvas and its first row in
+   the whole picture. The label queue (map_sw_text_*) holds that band's labels
+   in band coordinates. Return 0 to stop. */
+typedef int (*MAP_SW_BAND_FN)(const DS1_CANVAS *band, int32_t y_off, void *user);
+
+/* Renders the w x h view whose top-left map pixel is (x0, y0) in bands of
+   band_h rows. Each band is composed with MAP_SW_BAND_MARGIN_TILES tile
+   heights of extra rows above and below it (clamped to the picture), because
+   the tile walk culls by the view and a tall sprite anchored just outside a
+   band still reaches into it; the callback sees only the band's own rows, and
+   its labels are shifted to band coordinates. Sets glb_ds1edit.win_preview and
+   glb_config.screen for each band and puts them back. 1 when every band was
+   made and accepted. */
+#define MAP_SW_BAND_MARGIN_TILES 8
+int  map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int32_t y0,
+                          int32_t w, int32_t h, int32_t band_h, int with_tags,
+                          MAP_SW_BAND_FN fn, void *user);
+
 int                map_sw_text_count(void);
 const MAP_SW_TEXT *map_sw_text_at(int i);
 

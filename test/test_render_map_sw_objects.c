@@ -611,6 +611,149 @@ void test_objects_clip_at_the_canvas_edges(void)
    assert_borders_intact();
 }
 
+/* ---- banded rendering (huge headless maps) -------------------------------- */
+
+#define MAX_LABELS 8
+typedef struct BAND_SINK
+{
+   uint8_t *img;                 /* CW x CH assembled from the bands */
+   int      bands, last_end;
+   int      text_in_bands;
+   int      n_labels;            /* labels seen, in whole-picture coordinates */
+   int32_t  label_y[MAX_LABELS];
+   char     label_text[MAX_LABELS][48];
+} BAND_SINK;
+
+static int collect_band(const DS1_CANVAS *band, int32_t y_off, void *user)
+{
+   BAND_SINK *s = (BAND_SINK *) user;
+   int32_t y;
+
+   TEST_ASSERT_EQUAL_INT(s->last_end, y_off);          /* in order, no gaps */
+   TEST_ASSERT_EQUAL_INT(CW, band->w);
+   for (y = 0; y < band->h; y++)
+      memcpy(s->img + (size_t) (y_off + y) * CW, band->pixels + (size_t) y * band->stride, CW);
+   s->last_end = y_off + band->h;
+   s->bands++;
+   s->text_in_bands += map_sw_text_count();
+   for (y = 0; y < map_sw_text_count() && s->n_labels < MAX_LABELS; y++)
+   {
+      s->label_y[s->n_labels] = map_sw_text_at(y)->y + y_off;
+      strcpy(s->label_text[s->n_labels], map_sw_text_at(y)->text);
+      s->n_labels++;
+   }
+   return 1;
+}
+
+static void assert_banded_equals_single(int band_h)
+{
+   static uint8_t whole[CW * CH], banded[CW * CH];
+   BAND_SINK sink;
+   int32_t y, single_y[MAX_LABELS];
+   char single_text[MAX_LABELS][48];
+   int n_single;
+   char msg[40];
+
+   draw();
+   for (y = 0; y < CH; y++)
+      memcpy(whole + (size_t) y * CW, s_cv.pixels + (size_t) y * s_cv.stride, CW);
+   {
+      int nz = 0, k;
+
+      for (k = 0; k < CW * CH; k++)
+         nz += (whole[k] != 0);
+      TEST_ASSERT_TRUE_MESSAGE(nz > 500, "the scene must draw something to compare");
+   }
+   memset(banded, 0xEE, sizeof(banded));
+   n_single = map_sw_text_count();
+   for (y = 0; y < n_single && y < MAX_LABELS; y++)
+   {
+      single_y[y] = map_sw_text_at(y)->y;
+      strcpy(single_text[y], map_sw_text_at(y)->text);
+   }
+   memset(&sink, 0, sizeof(sink));
+   sink.img = banded;
+   TEST_ASSERT_EQUAL_INT(1, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, band_h, 0,
+                                                 collect_band, &sink));
+   snprintf(msg, sizeof(msg), "band height %d", band_h);
+   TEST_ASSERT_EQUAL_INT_MESSAGE(CH, sink.last_end, msg);
+   TEST_ASSERT_EQUAL_INT_MESSAGE((CH + band_h - 1) / band_h, sink.bands, msg);
+   TEST_ASSERT_EQUAL_MEMORY_MESSAGE(whole, banded, sizeof(whole), msg);
+   /* every label of the single pass is queued by a band that shows it, at the
+      same whole-picture position */
+   {
+      int i, j, found;
+
+      TEST_ASSERT_TRUE_MESSAGE(n_single > 0, "the scene must queue a label");
+      for (i = 0; i < n_single; i++)
+      {
+         found = 0;
+         for (j = 0; j < sink.n_labels; j++)
+            found |= (sink.label_y[j] == single_y[i]) &&
+                     (strcmp(sink.label_text[j], single_text[i]) == 0);
+         TEST_ASSERT_TRUE_MESSAGE(found, msg);
+      }
+   }
+   /* the editor's view is put back */
+   TEST_ASSERT_EQUAL_INT(-10, glb_ds1edit.win_preview.x0);
+   TEST_ASSERT_EQUAL_INT(-10, glb_ds1edit.win_preview.y0);
+   TEST_ASSERT_EQUAL_INT(CH, glb_ds1edit.win_preview.h);
+   TEST_ASSERT_EQUAL_INT(CH, glb_config.screen.height);
+}
+
+/* A scene with sprites, a wall and a shadow straddling band boundaries, an
+   out-of-bounds object and a blended one: every band height gives the picture
+   a single pass gives. */
+void test_banded_output_equals_single_pass_output(void)
+{
+   static const int heights[] = { 1, 7, 13, 25, 60, CH, CH + 50 };
+   size_t i;
+
+   s_floor[0].bt_idx = B_FLOOR;
+   s_wall[0].bt_idx = B_UPPER;
+   s_wall[0].orientation = 1;
+   s_shadow[1].bt_idx = B_SHADOW;
+   s_ds1[0].obj_num = 2;
+   s_obj[1].x = -1;                             /* out of bounds */
+   s_obj[1].y = 2;
+   s_cof[0].lay_inf[0].shad_a = 1;              /* the unit shadow is sheared across rows */
+   s_cof[1].lay_inf[0].trans_a = 1;
+   s_cof[1].lay_inf[0].trans_b = 1;
+   s_ds1[0].objects_layer_mask = OL_SPEED;      /* queues labels */
+   s_cof[0].spd_mul = 7;
+   for (i = 0; i < sizeof(heights) / sizeof(heights[0]); i++)
+      assert_banded_equals_single(heights[i]);
+}
+
+void test_band_plan_follows_the_budget_hook(void)
+{
+   int32_t bh = 0;
+
+   map_sw_set_band_budget(0, 0);                       /* defaults */
+   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(1000, 1000, &bh));
+   TEST_ASSERT_EQUAL_INT(1000, bh);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(16000, 8000, &bh));
+   TEST_ASSERT_TRUE(bh >= 1);
+   TEST_ASSERT_TRUE((int64_t) bh * 16000 <= MAP_SW_BAND_PIXELS);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(2147483647, 2147483647, &bh));   /* no overflow */
+   TEST_ASSERT_EQUAL_INT(1, bh);                       /* one row is the least */
+
+   map_sw_set_band_budget(1000, 500);                  /* the test hook */
+   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(10, 10, &bh));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(100, 100, &bh));
+   TEST_ASSERT_EQUAL_INT(5, bh);
+   map_sw_set_band_budget(0, 0);
+}
+
+void test_render_banded_refuses_bad_arguments(void)
+{
+   BAND_SINK sink = { NULL, 0, 0, 0 };
+
+   TEST_ASSERT_EQUAL_INT(0, map_sw_render_banded(0, &s_ctx, 0, 0, 0, 10, 5, 0, collect_band, &sink));
+   TEST_ASSERT_EQUAL_INT(0, map_sw_render_banded(0, &s_ctx, 0, 0, 10, 10, 0, 0, collect_band, &sink));
+   TEST_ASSERT_EQUAL_INT(0, map_sw_render_banded(0, &s_ctx, 0, 0, 10, 10, 5, 0, NULL, &sink));
+}
+
 /* ---- editor features kept from the GPU path ------------------------------- */
 
 void test_speed_label_is_queued_in_speed_mode(void)
@@ -721,6 +864,9 @@ int main(void)
    RUN_TEST(test_out_of_bounds_blended_sprite_is_blended_once);
    RUN_TEST(test_far_out_of_bounds_objects_are_clipped_safely);
    RUN_TEST(test_objects_clip_at_the_canvas_edges);
+   RUN_TEST(test_banded_output_equals_single_pass_output);
+   RUN_TEST(test_band_plan_follows_the_budget_hook);
+   RUN_TEST(test_render_banded_refuses_bad_arguments);
    RUN_TEST(test_speed_label_is_queued_in_speed_mode);
    RUN_TEST(test_cof_direction_out_of_range_draws_nothing);
    RUN_TEST(test_frame_beyond_the_layer_uses_last_good_frame);

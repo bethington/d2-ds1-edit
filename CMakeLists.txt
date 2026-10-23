@@ -221,6 +221,7 @@ set(SOURCES
     src/render/preview.c
     src/render/gfx.c
     src/render/canvas.c
+    src/render/bmp_stream.c
     src/render/spritecache.c
     src/render/sw_tables.c
     src/render/present.c

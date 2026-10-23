@@ -50,6 +50,7 @@ void   misc_draw_screen                (int mx, int my);
    figure silently folds compositing and al_flip_display together -- and those
    two point at completely different bugs. */
 extern double glb_present_ms;
+extern double glb_pace_ms;      /* the 60 Hz pacing sleep of the last present, not part of glb_present_ms */
 int    misc_increase_ds1_objects_max   (int ds1_idx, long nb_objects);
 void   ds1edit_recreate_render_targets (void);
 void   ds1edit_restore_gpu_bitmaps (void);

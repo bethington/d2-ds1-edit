@@ -13,6 +13,9 @@
 #include "core/dt1.h"
 #include "core/palette.h"
 #include "core/project.h"
+#include <stdarg.h>
+#include <stdlib.h>
+#include "render/bmp_stream.h"
 #include "render/canvas.h"
 #include "render/map_sw.h"
 #include "render/present.h"
@@ -2439,6 +2442,9 @@ void wpreview_draw_tile_grid(int ds1_idx)
 // into screen_buff with one write-only lock, then the labels the passes
 // queued. Everything after pass 6 is still drawn by Allegro on top (phase 1
 // of the software renderer; the UI port is phase 2).
+/* Why the last software frame could not be composed ("" when it could). */
+static char wpreview_sw_unavailable[96];
+
 static void wpreview_compose_software(int ds1_idx, int cx, int cy)
 {
    static int warned = 0;
@@ -2452,16 +2458,27 @@ static void wpreview_compose_software(int ds1_idx, int cx, int cy)
    w = al_get_bitmap_width(glb_ds1edit.screen_buff);
    h = al_get_bitmap_height(glb_ds1edit.screen_buff);
    cv = map_sw_frame_canvas(w, h, glb_ds1edit.cmd_line.selftest_indices != NULL);
-   if ((cv == NULL) ||
-       !map_sw_prepare_context(&ctx, wpreview_old_pal,
-                               glb_ds1edit.win_preview.x0 + a5_mouse_x,
-                               glb_ds1edit.win_preview.y0 + a5_mouse_y))
+   if (cv == NULL)
+      snprintf(wpreview_sw_unavailable, sizeof(wpreview_sw_unavailable),
+               "cannot allocate a %dx%d canvas", w, h);
+   else if (!map_sw_prepare_context(&ctx, wpreview_old_pal,
+                                    glb_ds1edit.win_preview.x0 + a5_mouse_x,
+                                    glb_ds1edit.win_preview.y0 + a5_mouse_y))
+      snprintf(wpreview_sw_unavailable, sizeof(wpreview_sw_unavailable),
+               "colour tables for palette %d unavailable", wpreview_old_pal + 1);
+   else
+      wpreview_sw_unavailable[0] = 0;
+   if (wpreview_sw_unavailable[0])
    {
+      /* Nothing was drawn: black out the map area (no stale frame under the
+         HUD) and let the HUD say why. */
+      al_set_target_bitmap(glb_ds1edit.screen_buff);
+      al_clear_to_color(al_map_rgb(0, 0, 0));
       if (!warned)
       {
          warned = 1;
-         fprintf(stderr, "render: software compositor unavailable (canvas %dx%d, "
-                         "palette %d); the map is not drawn\n", w, h, wpreview_old_pal);
+         fprintf(stderr, "render: software compositor unavailable: %s; the map is not drawn\n",
+                 wpreview_sw_unavailable);
       }
       return;
    }
@@ -3194,6 +3211,11 @@ overlays:
    wpreview_textprintf(
        glb_config.screen.width - 56, glb_config.screen.height - 8, 108, "%s", mode);
 
+   if ((render_select_active() == DS1EDIT_RENDERER_SOFTWARE) && wpreview_sw_unavailable[0])
+      wpreview_textprintf(
+          0, glb_config.screen.height / 2, 98,
+          "software compositor unavailable: %s", wpreview_sw_unavailable);
+
    /* The one-time present fallback, in the status line as well as stderr. */
    if ((render_select_active() == DS1EDIT_RENDERER_SOFTWARE) && (present_warning() != NULL))
       wpreview_textprintf(
@@ -3760,46 +3782,181 @@ int wpreview_draw_tiles_big_screenshot(int ds1_idx)
 }
 
 // ==========================================================================
-// renderer = software, --headless: the whole map at the current zoom into an
-// index canvas with a tag plane, expanded through the act palette into a
-// memory bitmap and saved. out_indices (may be NULL) also gets the indices and
-// tags (canvas_write_dump) for scripts/equivalence/renderer_parity.py. Like
-// the GPU big screenshot it draws the map and its labels, not the editor
-// overlays that are off by default (walkable info, grid, paths, object info).
-// Returns 0 on success, -1 on failure.
+// renderer = software, --headless: the whole map at the current zoom, indices
+// composed into canvases, expanded through the act palette and saved.
+// out_indices (may be NULL) also gets the indices and tags for
+// scripts/equivalence/renderer_parity.py. Like the GPU big screenshot it draws
+// the map and its labels, not the editor overlays that are off by default
+// (walkable info, grid, paths, object info).
+//
+// A map up to map_sw_single_pass_budget() pixels is one canvas, one memory
+// bitmap and al_save_bitmap (any image format). A larger one is composed in
+// horizontal bands (map_sw_render_banded): each band is expanded into a small
+// memory bitmap and appended to a streamed .bmp and .idx, so the full image
+// never exists in memory. DS1EDIT_SW_BAND_PIXELS=<n> forces banding with n
+// pixels per band, for testing the banded path on a small map.
+// Returns 0 on success, -1 on failure with wpreview_sw_shot_error() saying why.
+static char wpreview_sw_error[200];
+
+const char *wpreview_sw_shot_error(void)
+{
+   return wpreview_sw_error[0] ? wpreview_sw_error : "unknown error";
+}
+
+static int wpreview_sw_fail(const char *fmt, ...)
+{
+   va_list ap;
+
+   va_start(ap, fmt);
+   vsnprintf(wpreview_sw_error, sizeof(wpreview_sw_error), fmt, ap);
+   va_end(ap);
+   return -1;
+}
+
+static int wpreview_sw_has_bmp_extension(const char *path)
+{
+   size_t n = (path != NULL) ? strlen(path) : 0;
+
+   return (n >= 4) && (stricmp(path + n - 4, ".bmp") == 0);
+}
+
+typedef struct SW_SHOT_BANDS
+{
+   ALLEGRO_BITMAP    *bmp;           /* memory, ABGR_8888_LE, w x band_h */
+   BMP_STREAM         bmpw;
+   DS1_CANVAS_DUMP    idx;
+   int                want_idx;
+   const RGBA_PALETTE *pal;
+   int                rows_written;
+} SW_SHOT_BANDS;
+
+static int wpreview_sw_band_out(const DS1_CANVAS *band, int32_t y_off, void *user)
+{
+   SW_SHOT_BANDS *sb = (SW_SHOT_BANDS *) user;
+   ALLEGRO_LOCKED_REGION *lr;
+   int i, ok;
+
+   (void) y_off;
+   if (present_canvas_to_bitmap(sb->bmp, band, sb->pal) <= 0)
+      return 0;
+   al_set_target_bitmap(sb->bmp);
+   for (i = 0; i < map_sw_text_count(); i++)
+   {
+      const MAP_SW_TEXT *t = map_sw_text_at(i);
+      wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
+   }
+   al_set_target_bitmap(NULL);
+   lr = al_lock_bitmap_region(sb->bmp, 0, 0, band->w, band->h,
+                              ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE, ALLEGRO_LOCK_READONLY);
+   if (lr == NULL)
+      return 0;
+   ok = bmp_stream_rows(&sb->bmpw, (const uint8_t *) lr->data, band->h, (size_t) lr->pitch);
+   al_unlock_bitmap(sb->bmp);
+   if (ok && sb->want_idx)
+      ok = canvas_dump_band(&sb->idx, band);
+   sb->rows_written += band->h;
+   return ok;
+}
+
 int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
                                           const char *out_indices)
 {
-   int32_t minx, miny, maxx, maxy, w, h;
-   DS1_CANVAS cv;
+   int32_t minx, miny, maxx, maxy, w, h, band_h = 0;
+   int64_t w64, h64;
    MAP_SW_CONTEXT ctx;
-   ALLEGRO_BITMAP *bmp = NULL;
-   WIN_PREVIEW_S saved_view = glb_ds1edit.win_preview;
-   int saved_w = glb_config.screen.width, saved_h = glb_config.screen.height;
+   const char *problem;
+   const char *env;
    int prev_flags = al_get_new_bitmap_flags(), prev_format = al_get_new_bitmap_format();
-   int pal, i, rc = -1;
+   int pal, banded, rc = -1;
 
+   wpreview_sw_error[0] = 0;
    if (!map_sw_full_bounds(ds1_idx, &minx, &miny, &maxx, &maxy))
-      return -1;
-   w = maxx - minx;
-   h = maxy - miny;
-   if ((w <= 0) || (h <= 0) || !canvas_create(&cv, w, h, 1))
-      return -1;
+      return wpreview_sw_fail("the map has no drawable bounds (empty map?)");
+   w64 = (int64_t) maxx - (int64_t) minx;
+   h64 = (int64_t) maxy - (int64_t) miny;
+   if ((w64 <= 0) || (h64 <= 0))
+      return wpreview_sw_fail("the map is empty (%lld x %lld pixels)", (long long) w64,
+                              (long long) h64);
+   if ((problem = bmp_stream_size_problem(w64, h64)) != NULL)
+      return wpreview_sw_fail("%lld x %lld pixels: %s", (long long) w64, (long long) h64, problem);
+   w = (int32_t) w64;
+   h = (int32_t) h64;
+
+   env = getenv("DS1EDIT_SW_BAND_PIXELS");
+   if ((env != NULL) && (atoll(env) > 0))
+      map_sw_set_band_budget(atoll(env), atoll(env));   /* test hook: force banding */
+   banded = map_sw_plan_bands(w, h, &band_h);
+   map_sw_set_band_budget(0, 0);
+   if (banded && !wpreview_sw_has_bmp_extension(out_image))
+      return wpreview_sw_fail("%d x %d pixels is over the single-image budget (%lld pixels) and "
+                              "is written in bands, which needs a .bmp output name",
+                              w, h, (long long) map_sw_single_pass_budget());
 
    pal = (glb_ds1edit.cmd_line.force_pal_num == -1)
             ? palette_resolve_index(glb_ds1[ds1_idx].txt_act, glb_ds1[ds1_idx].act)
             : glb_ds1edit.cmd_line.force_pal_num - 1;
    a5_current_palette = &glb_ds1edit.vga_pal[pal];
 
-   glb_ds1edit.win_preview.x0 = minx;
-   glb_ds1edit.win_preview.y0 = miny;
-   glb_ds1edit.win_preview.w = w;
-   glb_ds1edit.win_preview.h = h;
-   glb_config.screen.width = w;
-   glb_config.screen.height = h;
+   if (!map_sw_prepare_context(&ctx, pal, 0, 0))
+      return wpreview_sw_fail("the colour tables for palette %d are unavailable", pal + 1);
 
-   if (map_sw_prepare_context(&ctx, pal, 0, 0))
+   if (banded)
    {
+      SW_SHOT_BANDS sb;
+
+      memset(&sb, 0, sizeof(sb));
+      sb.pal = a5_current_palette;
+      sb.want_idx = (out_indices != NULL);
+      al_set_new_bitmap_flags(ALLEGRO_MEMORY_BITMAP);
+      al_set_new_bitmap_format(ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE);
+      sb.bmp = al_create_bitmap(w, band_h);
+      al_set_new_bitmap_flags(prev_flags);
+      al_set_new_bitmap_format(prev_format);
+      if (sb.bmp == NULL)
+         return wpreview_sw_fail("could not allocate a %d x %d band bitmap", w, band_h);
+      if (!bmp_stream_begin(&sb.bmpw, out_image, w, h))
+         wpreview_sw_fail("could not open %s for writing", out_image);
+      else if (sb.want_idx && !canvas_dump_begin(&sb.idx, out_indices, w, h, 1))
+      {
+         bmp_stream_end(&sb.bmpw);
+         wpreview_sw_fail("could not open %s for writing", out_indices);
+      }
+      else
+      {
+         int ok = map_sw_render_banded(ds1_idx, &ctx, minx, miny, w, h, band_h, 1,
+                                       wpreview_sw_band_out, &sb);
+         int ok_bmp = bmp_stream_end(&sb.bmpw);
+         int ok_idx = !sb.want_idx || canvas_dump_end(&sb.idx);
+
+         if (ok && ok_bmp && ok_idx)
+            rc = 0;
+         else
+            wpreview_sw_fail("writing the %d x %d render in %d-row bands failed (%d of %d rows "
+                             "done; disk full or an allocation failed?)",
+                             w, h, band_h, sb.rows_written, h);
+      }
+      al_destroy_bitmap(sb.bmp);
+      return rc;
+   }
+
+   /* one pass */
+   {
+      DS1_CANVAS cv;
+      ALLEGRO_BITMAP *bmp = NULL;
+      WIN_PREVIEW_S saved_view = glb_ds1edit.win_preview;
+      int saved_w = glb_config.screen.width, saved_h = glb_config.screen.height;
+      int i;
+
+      if (!canvas_create(&cv, w, h, 1))
+         return wpreview_sw_fail("could not allocate the %d x %d canvas", w, h);
+
+      glb_ds1edit.win_preview.x0 = minx;
+      glb_ds1edit.win_preview.y0 = miny;
+      glb_ds1edit.win_preview.w = w;
+      glb_ds1edit.win_preview.h = h;
+      glb_config.screen.width = w;
+      glb_config.screen.height = h;
+
       map_sw_draw_view(&cv, ds1_idx, &ctx, -1, -1);
 
       al_set_new_bitmap_flags(ALLEGRO_MEMORY_BITMAP);
@@ -3808,7 +3965,11 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
       al_set_new_bitmap_flags(prev_flags);
       al_set_new_bitmap_format(prev_format);
 
-      if ((bmp != NULL) && (present_canvas_to_bitmap(bmp, &cv, a5_current_palette) > 0))
+      if (bmp == NULL)
+         wpreview_sw_fail("could not allocate the %d x %d image", w, h);
+      else if (present_canvas_to_bitmap(bmp, &cv, a5_current_palette) <= 0)
+         wpreview_sw_fail("could not expand the canvas into the image");
+      else
       {
          al_set_target_bitmap(bmp);
          for (i = 0; i < map_sw_text_count(); i++)
@@ -3816,19 +3977,22 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
             const MAP_SW_TEXT *t = map_sw_text_at(i);
             wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
          }
-         rc = al_save_bitmap(out_image, bmp) ? 0 : -1;
-         if ((rc == 0) && (out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
-            rc = -1;
+         if (!al_save_bitmap(out_image, bmp))
+            wpreview_sw_fail("could not save %s", out_image);
+         else if ((out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
+            wpreview_sw_fail("could not write %s", out_indices);
+         else
+            rc = 0;
          al_set_target_bitmap(NULL);
       }
-   }
 
-   if (bmp != NULL)
-      al_destroy_bitmap(bmp);
-   canvas_destroy(&cv);
-   glb_ds1edit.win_preview = saved_view;
-   glb_config.screen.width = saved_w;
-   glb_config.screen.height = saved_h;
+      if (bmp != NULL)
+         al_destroy_bitmap(bmp);
+      canvas_destroy(&cv);
+      glb_ds1edit.win_preview = saved_view;
+      glb_config.screen.width = saved_w;
+      glb_config.screen.height = saved_h;
+   }
    return rc;
 }
 

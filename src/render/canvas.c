@@ -294,6 +294,105 @@ int canvas_write_dump(const DS1_CANVAS *cv, const char *path)
    return ok;
 }
 
+int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h, int with_tags)
+{
+   static const uint8_t magic[8] = { 'D', 'S', '1', 'I', 'D', 'X', '1', 0 };
+   uint8_t hdr[17];
+
+   if (d == NULL)
+      return 0;
+   memset(d, 0, sizeof(*d));
+   if ((path == NULL) || (w <= 0) || (h <= 0) || (strlen(path) + 12 >= sizeof(d->tmp)))
+      return 0;
+   d->w = w;
+   d->h = h;
+   d->with_tags = with_tags ? 1 : 0;
+   memcpy(hdr, magic, sizeof(magic));
+   put_le32(hdr + 8, (uint32_t) w);
+   put_le32(hdr + 12, (uint32_t) h);
+   hdr[16] = (uint8_t) d->with_tags;
+   d->f = fopen(path, "wb");
+   if (d->f == NULL)
+      return 0;
+   if (fwrite(hdr, 1, sizeof(hdr), d->f) != sizeof(hdr))
+   {
+      fclose(d->f);
+      d->f = NULL;
+      return 0;
+   }
+   if (d->with_tags)
+   {
+      sprintf(d->tmp, "%s.tags.tmp", path);
+      d->ft = fopen(d->tmp, "wb");
+      if (d->ft == NULL)
+      {
+         fclose(d->f);
+         d->f = NULL;
+         return 0;
+      }
+   }
+   d->ok = 1;
+   return 1;
+}
+
+int canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band)
+{
+   int32_t y;
+
+   if ((d == NULL) || !d->ok || (band == NULL) || (band->pixels == NULL) ||
+       (band->w != d->w) || (band->h < 0) || (d->rows + band->h > d->h) ||
+       (d->with_tags && (band->tags == NULL)))
+   {
+      if (d != NULL)
+         d->ok = 0;
+      return 0;
+   }
+   for (y = 0; d->ok && (y < band->h); y++)
+      d->ok = (fwrite(band->pixels + (size_t) y * band->stride, 1, (size_t) d->w, d->f)
+               == (size_t) d->w);
+   for (y = 0; d->ok && d->with_tags && (y < band->h); y++)
+      d->ok = (fwrite(band->tags + (size_t) y * band->stride, 1, (size_t) d->w, d->ft)
+               == (size_t) d->w);
+   d->rows += band->h;
+   return d->ok;
+}
+
+int canvas_dump_end(DS1_CANVAS_DUMP *d)
+{
+   int ok;
+
+   if (d == NULL)
+      return 0;
+   ok = d->ok && (d->rows == d->h);
+   if (d->ft != NULL)
+   {
+      if (fclose(d->ft) != 0)
+         ok = 0;
+      d->ft = NULL;
+      if (ok)
+      {
+         FILE *t = fopen(d->tmp, "rb");
+         uint8_t buf[65536];
+         size_t n;
+
+         ok = (t != NULL);
+         while (ok && ((n = fread(buf, 1, sizeof(buf), t)) > 0))
+            ok = (fwrite(buf, 1, n, d->f) == n);
+         if (t != NULL)
+            fclose(t);
+      }
+      remove(d->tmp);
+   }
+   if (d->f != NULL)
+   {
+      if (fclose(d->f) != 0)
+         ok = 0;
+      d->f = NULL;
+   }
+   d->ok = 0;
+   return ok;
+}
+
 /* ---- RLE blits ------------------------------------------------------------ */
 
 /* One clipped run of n source pixels is written through a per-mode function,

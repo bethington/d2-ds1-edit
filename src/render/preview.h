@@ -37,5 +37,6 @@ extern double glb_sw_compose_ms;   /* last software frame: compose time, ms (0 o
 extern double glb_sw_upload_ms;    /* last software frame: present upload, ms (0 on the GPU path) */
 int  wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
                                            const char *out_indices);
+const char *wpreview_sw_shot_error      (void);   /* why the last one returned -1 */
 
 #endif

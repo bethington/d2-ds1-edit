@@ -238,6 +238,67 @@ void test_create_rejects_bad_sizes(void)
    TEST_ASSERT_NULL(cv.pixels);
 }
 
+static size_t slurp(const char *path, uint8_t *buf, size_t cap)
+{
+   FILE  *f = fopen(path, "rb");
+   size_t n;
+
+   if (f == NULL)
+      return 0;
+   n = fread(buf, 1, cap, f);
+   fclose(f);
+   return n;
+}
+
+/* The banded headless render streams the dump band by band: the file must be
+   byte for byte the one canvas_write_dump writes for the whole canvas, tags
+   included, whatever the band height (the last band is short). */
+void test_streamed_dump_equals_the_one_shot_dump(void)
+{
+   enum { CW = 5, CH = 7 };
+   static uint8_t whole[17 + 2 * CW * CH + 8], streamed[17 + 2 * CW * CH + 8];
+   DS1_CANVAS cv, band;
+   DS1_CANVAS_DUMP d;
+   int32_t y, bh;
+   size_t n1, n2;
+
+   TEST_ASSERT_EQUAL_INT(1, canvas_create(&cv, CW, CH, 1));
+   for (y = 0; y < CH * CW; y++)
+   {
+      cv.pixels[y] = (uint8_t) (y * 7 + 1);
+      cv.tags[y] = (uint8_t) (y % 3);
+   }
+   TEST_ASSERT_EQUAL_INT(1, canvas_write_dump(&cv, "test_render_canvas_whole.bin"));
+   for (bh = 1; bh <= CH + 1; bh++)
+   {
+      TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+      for (y = 0; y < CH; y += bh)
+      {
+         int32_t rows = (y + bh <= CH) ? bh : CH - y;
+
+         canvas_init_view(&band, cv.pixels + y * cv.stride, cv.tags + y * cv.stride,
+                          CW, rows, cv.stride);
+         TEST_ASSERT_EQUAL_INT(1, canvas_dump_band(&d, &band));
+      }
+      TEST_ASSERT_EQUAL_INT(1, canvas_dump_end(&d));
+      n1 = slurp("test_render_canvas_whole.bin", whole, sizeof(whole));
+      n2 = slurp("test_render_canvas_streamed.bin", streamed, sizeof(streamed));
+      TEST_ASSERT_EQUAL_size_t(17 + 2 * CW * CH, n1);
+      TEST_ASSERT_EQUAL_size_t(n1, n2);
+      TEST_ASSERT_EQUAL_MEMORY(whole, streamed, n1);
+   }
+   /* too few rows: not a complete dump */
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+   canvas_init_view(&band, cv.pixels, cv.tags, CW, 2, cv.stride);
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_band(&d, &band));
+   TEST_ASSERT_EQUAL_INT(0, canvas_dump_end(&d));
+   /* no temp file is left behind */
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin.tags.tmp", whole, 1));
+   remove("test_render_canvas_whole.bin");
+   remove("test_render_canvas_streamed.bin");
+   canvas_destroy(&cv);
+}
+
 void test_dump_round_trips_header_indices_and_tags(void)
 {
    DS1_CANVAS cv;
@@ -287,5 +348,6 @@ int main(void)
    RUN_TEST(test_set_clip_is_clamped_to_the_buffer);
    RUN_TEST(test_create_rejects_bad_sizes);
    RUN_TEST(test_dump_round_trips_header_indices_and_tags);
+   RUN_TEST(test_streamed_dump_equals_the_one_shot_dump);
    return UNITY_END();
 }

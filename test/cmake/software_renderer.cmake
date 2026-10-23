@@ -27,6 +27,10 @@ endmacro()
 ds1edit_sw_pure_test(test_render_canvas test_render_canvas.c ${_sw}/canvas.c)
 ds1edit_sw_add_test(render_canvas test_render_canvas)
 
+# --- Task 11 fix: streamed BMP output for banded headless renders -------------
+ds1edit_sw_pure_test(test_render_bmp_stream test_render_bmp_stream.c ${_sw}/bmp_stream.c)
+ds1edit_sw_add_test(render_bmp_stream test_render_bmp_stream)
+
 # --- Task 2: RLE encoding and zoom copies ------------------------------------
 ds1edit_sw_pure_test(test_render_rle test_render_rle.c
     ${_sw}/spritecache.c ${_core}/dt1_decode.c)

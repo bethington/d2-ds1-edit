@@ -128,7 +128,7 @@ static void perf_print_summary(void)
    can give percentiles, not just a mean that one slow frame hides. Section
    totals are folded in from glb_perf_stats because perf_print_summary()
    zeroes it periodically. */
-static double *st_render = NULL, *st_present = NULL;
+static double *st_render = NULL, *st_present = NULL, *st_pace = NULL;
 static int st_n = 0, st_cap = 0;
 static double st_t0 = 0.0;
 static int st_win_w = 0, st_win_h = 0;
@@ -157,23 +157,27 @@ static void st_fold_sections(void)
    }
 }
 
-static void st_record(double render_ms, double present_ms)
+static void st_record(double render_ms, double present_ms, double pace_ms)
 {
    if (st_n == st_cap)
    {
       int cap = st_cap ? st_cap * 2 : 1024;
       double *r = (double *)realloc(st_render, cap * sizeof(double));
       double *q = (double *)realloc(st_present, cap * sizeof(double));
+      double *k = (double *)realloc(st_pace, cap * sizeof(double));
       if (r != NULL)
          st_render = r;
       if (q != NULL)
          st_present = q;
-      if (r == NULL || q == NULL)
+      if (k != NULL)
+         st_pace = k;
+      if (r == NULL || q == NULL || k == NULL)
          return;   /* a short sample beats a crash in a test harness */
       st_cap = cap;
    }
    st_render[st_n] = render_ms;
    st_present[st_n] = present_ms;
+   st_pace[st_n] = pace_ms;
    st_n++;
 }
 
@@ -233,6 +237,7 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
 {
    ST_DIST_S r = st_dist(st_render, st_n);
    ST_DIST_S pr = st_dist(st_present, st_n);
+   ST_DIST_S pc = st_dist(st_pace, st_n);
    int i, slow = -1;
    double slow_avg = 0.0;
    const char *path = glb_ds1edit.cmd_line.selftest_report;
@@ -257,6 +262,8 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
            "selftest: render ms avg %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f\n",
            r.avg, r.p50, r.p95, r.p99, r.max);
    fprintf(stdout, "selftest: present ms avg %.2f max %.2f\n", pr.avg, pr.max);
+   fprintf(stdout, "selftest: pace ms avg %.2f max %.2f (60 Hz sleep, software path)\n",
+           pc.avg, pc.max);
    if (slow >= 0)
       fprintf(stdout, "selftest: slowest section %s avg %.2f ms\n",
               st_sec_name[slow], slow_avg);
@@ -284,6 +291,8 @@ static void st_report(int win_w, int win_h, double wall_s, int font_bad,
               r.avg, r.p50, r.p95, r.p99, r.max);
       fprintf(f, "  \"present_ms\": {\"avg\": %.4f, \"max\": %.4f},\n",
               pr.avg, pr.max);
+      fprintf(f, "  \"pace_ms\": {\"avg\": %.4f, \"max\": %.4f},\n",
+              pc.avg, pc.max);
       if (slow >= 0)
          fprintf(f, "  \"slowest_section\": {\"name\": \"%s\", "
                     "\"avg_ms\": %.4f},\n", st_sec_name[slow], slow_avg);
@@ -866,12 +875,13 @@ void interfac_user_handler(int start_ds1_idx)
       // apart from a stalled al_flip_display, which are different bugs.
       section_start_ms = perf_now_ms();
       glb_present_ms = 0.0;
+      glb_pace_ms = 0.0;
       if (glb_ds1edit.has_loaded_ds1)
          wpreview_draw_tiles(ds1_idx);
       else
          misc_draw_screen(a5_mouse_x, a5_mouse_y);
       glb_ds1edit.fps++;
-      selftest_render_ms += perf_now_ms() - section_start_ms - glb_present_ms;
+      selftest_render_ms += perf_now_ms() - section_start_ms - glb_present_ms - glb_pace_ms;
       if (glb_ds1edit.cmd_line.selftest_frames > 0)
       {
          if (st_n == 0)
@@ -880,13 +890,13 @@ void interfac_user_handler(int start_ds1_idx)
             st_win_w = al_get_display_width(a5_display);
             st_win_h = al_get_display_height(a5_display);
          }
-         st_record(perf_now_ms() - section_start_ms - glb_present_ms,
-                   glb_present_ms);
+         st_record(perf_now_ms() - section_start_ms - glb_present_ms - glb_pace_ms,
+                   glb_present_ms, glb_pace_ms);
       }
       perf_accumulate(
           &glb_perf_stats.render_ms_total,
           &glb_perf_stats.render_ms_max,
-          perf_now_ms() - section_start_ms - glb_present_ms);
+          perf_now_ms() - section_start_ms - glb_present_ms - glb_pace_ms);
       perf_accumulate(
           &glb_perf_stats.present_ms_total,
           &glb_perf_stats.present_ms_max,
