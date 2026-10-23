@@ -19,6 +19,12 @@ typedef struct {
     uint32_t *rgba;      /* packed RGBA per pixel (width * height) */
     int       width;
     int       height;
+    /* Orientation-0 floor tiles only (dt1_all_zoom_make): width * height
+     * bytes, non-zero where the DT1 decoder wrote a pixel, index 0 included.
+     * The game draws those pixels opaque (D2Gfx 0x6fa893e0), and the software
+     * renderer builds its floor sprite from this mask. NULL otherwise. Freed
+     * by cache_tile_destroy. */
+    uint8_t  *opaque_mask;
 } CACHED_TILE;
 
 /*

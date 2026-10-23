@@ -380,6 +380,57 @@ void test_masked_opaque_sprite_writes_exactly_the_mask(void)
    spritecache_clear();
 }
 
+/* The original per-pixel formula, kept as the reference the incremental
+   walk in canvas_blit_rle_gouraud must reproduce exactly. */
+static int ref_row(int w, int h, int i, int j, int tl, int tr, int br, int bl)
+{
+   int64_t wd = (w > 1) ? w - 1 : 1, ht = (h > 1) ? h - 1 : 1, area = wd * ht;
+   int64_t left  = (int64_t) tl * (ht - j) + (int64_t) bl * j;
+   int64_t right = (int64_t) tr * (ht - j) + (int64_t) br * j;
+   return (int) ((left * (wd - i) + right * i + area / 2) / area);
+}
+
+void test_gouraud_walk_matches_the_reference_formula(void)
+{
+   static const int lights[][4] = {
+      { 1, 32, 32, 1 }, { 32, 1, 1, 32 }, { 1, 1, 32, 32 }, { 5, 9, 17, 9 },
+      { 31, 2, 17, 30 }, { 7, 7, 7, 8 }, { 32, 16, 1, 24 }, { 3, 29, 11, 20 } };
+   static uint8_t px_in[W * H];
+   int w, h, k, x, y, ox;
+   char msg[96];
+
+   fill_dark_markers();
+   for (k = 0; k < (int) (sizeof(px_in)); k++)
+      px_in[k] = (uint8_t) ((k % 7) ? 5 : 0);       /* gaps exercise the skips */
+   for (k = 0; k < (int) (sizeof(lights) / sizeof(lights[0])); k++)
+      for (w = 1; w <= W; w++)
+         for (h = 1; h <= H; h += 3)
+            for (ox = -3; ox <= 0; ox += 3)            /* also clipped on the left */
+            {
+               DS1_RLE r = make_sprite(px_in, w, h);
+               const int *l = lights[k];
+
+               canvas_fill(&s_cv, BG);
+               canvas_blit_rle_gouraud(&s_cv, &r, ox, 0, s_dark, l[0], l[1], l[2], l[3]);
+               for (y = 0; y < h; y++)
+                  for (x = 0; x < w; x++)
+                  {
+                     int cx = ox + x;
+                     if (cx < 0)
+                        continue;
+                     snprintf(msg, sizeof(msg), "w %d h %d light set %d pixel (%d,%d)",
+                              w, h, k, x, y);
+                     if (px_in[y * w + x] == 0)
+                        TEST_ASSERT_EQUAL_HEX8_MESSAGE(BG, px(cx, y), msg);
+                     else
+                        TEST_ASSERT_EQUAL_HEX8_MESSAGE(
+                           100 + ref_row(w, h, x, y, l[0], l[1], l[2], l[3]), px(cx, y), msg);
+                  }
+               rle_free(&r);
+            }
+   assert_borders_intact();
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -397,6 +448,7 @@ int main(void)
    RUN_TEST(test_null_inputs_write_nothing);
    RUN_TEST(test_gouraud_interpolates_the_row_between_the_corners);
    RUN_TEST(test_gouraud_clips_and_clamps_rows);
+   RUN_TEST(test_gouraud_walk_matches_the_reference_formula);
    RUN_TEST(test_masked_opaque_sprite_writes_exactly_the_mask);
    return UNITY_END();
 }

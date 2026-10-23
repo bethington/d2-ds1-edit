@@ -282,6 +282,54 @@ void test_invalid_headers_are_rejected(void)
    TEST_ASSERT_EQUAL_INT(-1, load("Data\\Global\\Tiles\\Test\\many.dt1"));
 }
 
+/* Orientation-0 floors carry the decoder's own record of which pixels it
+   wrote (the game draws those opaque, index 0 included), made while the DT1
+   bytes are still loaded; walls carry none. The DT1 bytes are freed. */
+void test_floor_tiles_keep_the_mask_of_decoded_pixels(void)
+{
+   static uint8_t iso[256];
+   AUTHORED_SUBTILE floor_st[2] = {
+      { 64, 0, 1, iso, 256, 256, 0 },
+      { 0, 40, 0, s_rle, (int) sizeof(s_rle), (int) sizeof(s_rle), 0 } };
+   AUTHORED_SUBTILE wall_st[1]  = { { 10, -64, 0, s_rle, (int) sizeof(s_rle), (int) sizeof(s_rle), 0 } };
+   AUTHORED_BLOCK blocks[2] = {
+      { 0, 5, 2, 7, 160, -80, 3, 0, 0, floor_st, 2 },
+      { 1, 9, 4, 1, 160, -96, 0, 40, 1, wall_st, 1 } };
+   static const int xjump[15] = {14, 12, 10, 8, 6, 4, 2, 0, 2, 4, 6, 8, 10, 12, 14};
+   static const int nbpix[15] = {4, 8, 12, 16, 20, 24, 28, 32, 28, 24, 20, 16, 12, 8, 4};
+   int idx, i, x, y, inside, marked = 0, expected = 0;
+   CACHED_TILE *ct;
+
+   for (i = 0; i < 256; i++)
+      iso[i] = (uint8_t) ((i % 3) ? 1 + (i % 150) : 0);   /* a third are index 0 */
+   build_dt1(blocks, 2);
+   idx = load("Data\\Global\\Tiles\\Test\\mask.dt1");
+   TEST_ASSERT_TRUE(idx >= 0);
+   TEST_ASSERT_NULL(glb_dt1[idx].buffer);
+
+   ct = tile(idx, 0);
+   TEST_ASSERT_NOT_NULL(ct->opaque_mask);
+   for (y = 0; y < 80; y++)
+      for (x = 0; x < 160; x++)
+      {
+         inside = (y < 15) && (x >= 64 + xjump[y]) && (x < 64 + xjump[y] + nbpix[y]);
+         if (!inside && (y == 40) && (((x >= 2) && (x <= 4)) || (x == 6)))
+            inside = 1;                          /* RLE row 0 literals */
+         if (!inside && (y == 41) && (x <= 1))
+            inside = 1;                          /* RLE row 1 literals */
+         expected += inside;
+         marked += (ct->opaque_mask[y * 160 + x] != 0);
+         TEST_ASSERT_EQUAL_UINT8_MESSAGE(inside, ct->opaque_mask[y * 160 + x] != 0,
+                                         "mask differs from the decoded pixels");
+      }
+   TEST_ASSERT_EQUAL_INT(expected, marked);
+   /* an index-0 pixel inside the diamond is marked */
+   TEST_ASSERT_EQUAL_UINT8(0, ct->indices[0 * 160 + 64 + 14]);
+   TEST_ASSERT_TRUE(ct->opaque_mask[0 * 160 + 64 + 14] != 0);
+   TEST_ASSERT_NULL(tile(idx, 1)->opaque_mask);
+   dt1_del(idx);
+}
+
 int main(void)
 {
    setvbuf(stdout, NULL, _IONBF, 0);   /* keep results if a test crashes */
@@ -290,5 +338,6 @@ int main(void)
    RUN_TEST(test_rle_run_longer_than_the_sub_tile_is_not_drawn_from_outside);
    RUN_TEST(test_sub_tile_data_outside_the_file_is_skipped);
    RUN_TEST(test_invalid_headers_are_rejected);
+   RUN_TEST(test_floor_tiles_keep_the_mask_of_decoded_pixels);
    return UNITY_END();
 }

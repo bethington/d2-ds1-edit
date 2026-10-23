@@ -503,6 +503,45 @@ static int clamp_row(int r)
    return (r < 1) ? 1 : (r > 32) ? 32 : r;
 }
 
+/* The interpolated row along one sprite row, walked one pixel at a time:
+   row(i) = (left * (wd - i) + right * i + area / 2) / area
+          = (num0 + step * i) / area,  num0 = left * wd + area / 2,
+   kept as quotient q and remainder r (0 <= r < area), so each pixel costs
+   two additions and a compare instead of a division. Exact: the same
+   floor division as the closed form (num is never negative). */
+typedef struct GOURAUD_WALK
+{
+   int64_t q, r, sq, sr, area;
+} GOURAUD_WALK;
+
+static void gouraud_walk_start(GOURAUD_WALK *g, int64_t left, int64_t right,
+                               int64_t wd, int64_t area)
+{
+   int64_t num0 = left * wd + area / 2, step = right - left;
+
+   g->area = area;
+   g->q    = num0 / area;
+   g->r    = num0 % area;
+   g->sq   = step / area;
+   g->sr   = step % area;
+   if (g->sr < 0)                       /* floor division for a falling row */
+   {
+      g->sr += area;
+      g->sq -= 1;
+   }
+}
+
+static void gouraud_walk_next(GOURAUD_WALK *g)
+{
+   g->q += g->sq;
+   g->r += g->sr;
+   if (g->r >= g->area)
+   {
+      g->r -= g->area;
+      g->q += 1;
+   }
+}
+
 void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
                              const uint8_t (*dark)[256], int tl, int tr, int br, int bl)
 {
@@ -523,17 +562,18 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
    for (sy = 0; sy < spr->h; sy++)
    {
       int64_t        dy = (int64_t) y + sy;
-      int64_t        left, right, sx = 0;
+      int64_t        sx = 0;
       const uint8_t *p, *end;
       uint8_t       *drow, *trow;
+      GOURAUD_WALK   g;
 
       if (dy < cv->clip.y0)
          continue;
       if (dy >= cv->clip.y1)
          break;
-      /* the row's end values, scaled by ht: the pixel loop divides once */
-      left  = (int64_t) tl * (ht - sy) + (int64_t) bl * sy;
-      right = (int64_t) tr * (ht - sy) + (int64_t) br * sy;
+      /* the row's end values, scaled by ht; the walk divides by area once */
+      gouraud_walk_start(&g, (int64_t) tl * (ht - sy) + (int64_t) bl * sy,
+                         (int64_t) tr * (ht - sy) + (int64_t) br * sy, wd, area);
       drow = cv->pixels + (size_t) dy * (size_t) cv->stride;
       trow = (cv->tags != NULL) ? cv->tags + (size_t) dy * (size_t) cv->stride : NULL;
       p    = spr->data + spr->row[sy];
@@ -543,6 +583,8 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
       {
          int64_t n, d0, lo, hi, k;
 
+         for (k = 0; k < p[0]; k++)          /* skipped pixels still advance */
+            gouraud_walk_next(&g);
          sx += p[0];
          n = p[1];
          p += 2;
@@ -555,11 +597,11 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
             lo = 0;
          if (hi > n)
             hi = n;
-         for (k = lo; k < hi; k++)
+         for (k = 0; k < n; k++)
          {
-            int64_t i   = sx + k;
-            int     row = (int) ((left * (wd - i) + right * i + area / 2) / area);
-            drow[d0 + k] = dark[clamp_row(row)][p[k]];
+            if ((k >= lo) && (k < hi))
+               drow[d0 + k] = dark[clamp_row((int) g.q)][p[k]];
+            gouraud_walk_next(&g);
          }
          if ((trow != NULL) && (hi > lo))
             memset(trow + d0 + lo, CANVAS_TAG_TABLE, (size_t) (hi - lo));

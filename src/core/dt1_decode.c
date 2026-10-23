@@ -9,11 +9,17 @@
 
 
 /* ========================================================================== */
-/* helper : safely set a pixel in a raw index buffer */
-static void buf_putpixel(unsigned char *buf, int buf_w, int buf_h, int x, int y, unsigned char val)
+/* helper : safely set a pixel in a raw index buffer, and mark it in the
+   optional mask */
+static void buf_putpixel(unsigned char *buf, unsigned char *mask,
+                         int buf_w, int buf_h, int x, int y, unsigned char val)
 {
    if (x >= 0 && x < buf_w && y >= 0 && y < buf_h)
+   {
       buf[y * buf_w + x] = val;
+      if (mask != NULL)
+         mask[y * buf_w + x] = 1;
+   }
 }
 
 
@@ -21,6 +27,13 @@ static void buf_putpixel(unsigned char *buf, int buf_w, int buf_h, int x, int y,
 void decode_sub_tile_isometric(unsigned char *buf, int buf_w, int buf_h,
                                int x0, int y0,
                                const unsigned char *data, int length)
+{
+   decode_sub_tile_isometric_mask(buf, NULL, buf_w, buf_h, x0, y0, data, length);
+}
+
+void decode_sub_tile_isometric_mask(unsigned char *buf, unsigned char *mask,
+                                    int buf_w, int buf_h, int x0, int y0,
+                                    const unsigned char *data, int length)
 {
    const unsigned char * ptr = data;
    int   x, y=0, n,
@@ -37,7 +50,7 @@ void decode_sub_tile_isometric(unsigned char *buf, int buf_w, int buf_h,
       length -= n;
       while (n)
       {
-         buf_putpixel(buf, buf_w, buf_h, x0+x, y0+y, *ptr);
+         buf_putpixel(buf, mask, buf_w, buf_h, x0+x, y0+y, *ptr);
          ptr++;
          x++;
          n--;
@@ -51,6 +64,13 @@ void decode_sub_tile_isometric(unsigned char *buf, int buf_w, int buf_h,
 void decode_sub_tile_normal(unsigned char *buf, int buf_w, int buf_h,
                             int x0, int y0,
                             const unsigned char *data, int length)
+{
+   decode_sub_tile_normal_mask(buf, NULL, buf_w, buf_h, x0, y0, data, length);
+}
+
+void decode_sub_tile_normal_mask(unsigned char *buf, unsigned char *mask,
+                                 int buf_w, int buf_h, int x0, int y0,
+                                 const unsigned char *data, int length)
 {
    const unsigned char * ptr = data;
    unsigned char b1, b2;
@@ -72,7 +92,7 @@ void decode_sub_tile_normal(unsigned char *buf, int buf_w, int buf_h,
          length -= b2;
          while (b2)
          {
-            buf_putpixel(buf, buf_w, buf_h, x0+x, y0+y, *ptr);
+            buf_putpixel(buf, mask, buf_w, buf_h, x0+x, y0+y, *ptr);
             ptr++;
             x++;
             b2--;

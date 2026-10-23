@@ -353,6 +353,7 @@ void dt1_all_zoom_make(int i)
    int t_mi, t_si, my_idx;
    int verbose_progress = (glb_ds1edit.cmd_line.debug_mode == TRUE);
    uint8_t *idx_buf = NULL; // temporary index buffer for decoding
+   uint8_t *mask_buf = NULL; // floors: which pixels the decoder wrote
 
    b_ptr = (BLOCK_S *)glb_dt1[i].bh_buffer;
 
@@ -449,6 +450,11 @@ void dt1_all_zoom_make(int i)
          continue;
       }
 
+      /* Floors also record which pixels the decoder writes: the game draws
+         those opaque, index 0 included, and the software renderer needs the
+         shape after the DT1 bytes are freed. NULL is fine (no mask). */
+      mask_buf = (orientation == 0) ? (uint8_t *)calloc((size_t)w * (size_t)h, 1) : NULL;
+
       for (s = 0; s < b_ptr->tiles_number; s++) // for each sub-tiles
       {
          /* 64-bit: tiles_ptr and data_offset come from the file, and their
@@ -476,9 +482,9 @@ void dt1_all_zoom_make(int i)
          format = st_ptr.format;
 
          if (format == 0x0001)
-            decode_sub_tile_isometric(idx_buf, w, h, x0, y0, data, length);
+            decode_sub_tile_isometric_mask(idx_buf, mask_buf, w, h, x0, y0, data, length);
          else
-            decode_sub_tile_normal(idx_buf, w, h, x0, y0, data, length);
+            decode_sub_tile_normal_mask(idx_buf, mask_buf, w, h, x0, y0, data, length);
       }
 
       // if a game's special tile, draw my own info over it
@@ -538,6 +544,8 @@ void dt1_all_zoom_make(int i)
          ds1edit_error(tmp_str);
          free(idx_buf);
          idx_buf = NULL;
+         free(mask_buf);
+         mask_buf = NULL;
          b_ptr++;
          continue;
       }
@@ -559,6 +567,14 @@ void dt1_all_zoom_make(int i)
 
       // Only generate ZM_11 (1:1) — all other zoom levels use GPU scaling
       dt1_zoom(tmp_bmp, i, b, ZM_11, idx_buf, w, h);
+      if ((mask_buf != NULL) && (glb_dt1[i].block_cache[ZM_11] != NULL) &&
+          (glb_dt1[i].block_cache[ZM_11][b] != NULL))
+      {
+         glb_dt1[i].block_cache[ZM_11][b]->opaque_mask = mask_buf;   /* tile owns it */
+         mask_buf = NULL;
+      }
+      free(mask_buf);
+      mask_buf = NULL;
 
       // destroy tmp bitmap and index buffer
       al_destroy_bitmap(tmp_bmp);

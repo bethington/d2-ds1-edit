@@ -76,6 +76,11 @@ enum
 void map_sw_bin_of_pixel(int32_t x, int32_t y, int32_t tile_w, int *col, int *row);
 void map_sw_tile_bin(int ds1_idx, int x, int y, int kind, int *col, int *row);
 
+/* Test hook: called for every (bin, cell, kind) the passes visit, with the
+   bin (col, row), the cell (x, y) and MAP_SW_BIN_*. NULL turns it off. */
+typedef void (*MAP_SW_WALK_FN)(int col, int row, int x, int y, int kind, void *user);
+void map_sw_set_walk_observer(MAP_SW_WALK_FN fn, void *user);
+
 /* D2Gfx tile lighting: a block whose corner lights l[0..3] (top-left,
    top-right, bottom-right, bottom-left) satisfy
    |l1 - l0| + |l3 - l0| + |l2 - l1| < 10 is lit flat with l0; otherwise every

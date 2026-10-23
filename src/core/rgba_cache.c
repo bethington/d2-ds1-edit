@@ -23,6 +23,7 @@ CACHED_TILE *cache_tile_create(int width, int height)
     tile->rgba = (uint32_t *)calloc(num_pixels, sizeof(uint32_t));
     tile->width = width;
     tile->height = height;
+    tile->opaque_mask = NULL;
 
     if (tile->indices == NULL || tile->rgba == NULL)
     {
@@ -44,6 +45,7 @@ void cache_tile_destroy(CACHED_TILE *tile)
 
     free(tile->indices);
     free(tile->rgba);
+    free(tile->opaque_mask);
     free(tile);
 }
 

@@ -33,7 +33,9 @@ DS1_S *glb_ds1 = s_ds1;
 
 #define TRANS_MARK 99            /* every CM_TRANS entry (selection tint)       */
 #define DARK_BASE  100           /* dark[L][*] = DARK_BASE + L, L = 1..32       */
-#define FADE_MARK  0xA2          /* every alpha50 entry (the game's 50 % table) */
+/* alpha50 (PL2 0x13500, the game's 50 % table) is asymmetric too:
+   T[dst*256 + src] = dst + 3*src + 5. */
+#define FADE(d, s) ((uint8_t) ((d) + 3 * (s) + 5))
 /* alpha75 (PL2 0x3500, the game's shadow-tile table) is asymmetric:
    T[dst*256 + src] = dst + 2*src + 1, so a hit names table and orientation. */
 #define A75(d, s)  ((uint8_t) ((d) + 2 * (s) + 1))
@@ -42,13 +44,13 @@ DS1_S *glb_ds1 = s_ds1;
 #define MH 2
 #define NF 2                     /* floor layers  */
 #define NW 4                     /* wall layers   */
-#define NBLK 16
+#define NBLK 17
 
 enum
 {
    B_NONE, B_FLOOR, B_LOWER, B_SHADOW, B_UPPER, B_ROOF, B_SPECIAL,
    B_WIDE_FLOOR, B_WIDE_SHADOW, B_FLOOR_UP, B_UPPER2, B_WIDE_ROOF,
-   B_ISO, B_FLOOR2, B_WIDE_LOWER, B_WIDE_UPPER
+   B_ISO, B_FLOOR2, B_WIDE_LOWER, B_WIDE_UPPER, B_WIDER_UPPER
 };
 
 static BLOCK_TABLE_S s_bt[NBLK];
@@ -56,7 +58,7 @@ static BLOCK_S       s_bh[NBLK];
 static CACHED_TILE  *s_tiles[NBLK];
 static BLOCK_S       s_bh2[1];               /* DT1 2: the authored iso block */
 static CACHED_TILE  *s_tiles2[1];
-static uint8_t       s_dt1_buf[20 + 256];
+static uint8_t       s_iso_data[256];
 static CELL_F_S      s_floor[MW * MH * NF];
 static CELL_W_S      s_wall[MW * MH * NW];
 static CELL_S_S      s_shadow[MW * MH];
@@ -95,6 +97,7 @@ static void free_tile(CACHED_TILE **t)
    if (*t != NULL)
    {
       free((*t)->indices);
+      free((*t)->opaque_mask);
       free(*t);
       *t = NULL;
    }
@@ -137,6 +140,7 @@ void setUp(void)
    block(B_FLOOR2,      BT_STATIC,    4,   2,  13, 0);
    block(B_WIDE_LOWER,  BT_WALL_DOWN, 40,  20, 20, 80);
    block(B_WIDE_UPPER,  BT_WALL_UP,   120, 60, 42, 80);
+   block(B_WIDER_UPPER, BT_WALL_UP,   200, 60, 43, 80);
 
    memset(&glb_dt1[1], 0, sizeof(glb_dt1[1]));
    strcpy(glb_dt1[1].name, "authored.dt1");
@@ -184,7 +188,7 @@ void setUp(void)
    for (off = 0; off < 65536; off++)
    {
       s_pl2[SW_PL2_OFF_ALPHA25 + off] = 0xA1;
-      s_pl2[SW_PL2_OFF_ALPHA50 + off] = FADE_MARK;
+      s_pl2[SW_PL2_OFF_ALPHA50 + off] = FADE(off >> 8, off & 0xFF);
       s_pl2[SW_PL2_OFF_ALPHA75 + off] = A75(off >> 8, off & 0xFF);
       s_pl2[SW_PL2_OFF_ADD + off] = 0xA4;
       s_pl2[SW_PL2_OFF_MUL + off] = 0xA5;
@@ -342,21 +346,22 @@ void test_roofs_are_drawn_layer_major(void)
 }
 
 /* The game writes every byte of an isometric floor block, index 0 included;
-   pixels outside the 15-row diamond are not part of any block. */
+   pixels outside the 15-row diamond are not part of any block. The mask is
+   the decoder's own record of the pixels it wrote (decode_sub_tile_*_mask,
+   as dt1_all_zoom_make stores it on the floor tile; the DT1 bytes are gone
+   by the time anything draws). */
 void test_iso_floor_block_is_opaque_including_index_zero(void)
 {
    uint8_t idx[32 * 15];
-   uint8_t *hdr = s_dt1_buf;
+   uint8_t *mask = (uint8_t *) calloc(32 * 15, 1);
 
-   memset(s_dt1_buf, 0, sizeof(s_dt1_buf));
-   hdr[8] = 1;                                  /* format 1: isometric        */
-   hdr[10] = 0;                                 /* length 256 (LE 16-bit)     */
-   hdr[11] = 1;
-   hdr[16] = 20;                                /* data offset                */
-   s_dt1_buf[20 + 0] = 77;                      /* row 0, x 14                */
+   memset(s_iso_data, 0, sizeof(s_iso_data));
+   s_iso_data[0] = 77;                          /* row 0, x 14                */
    memset(idx, 0, sizeof(idx));
-   decode_sub_tile_isometric(idx, 32, 15, 0, 0, s_dt1_buf + 20, 256);
+   decode_sub_tile_isometric_mask(idx, mask, 32, 15, 0, 0, s_iso_data, 256);
    TEST_ASSERT_EQUAL_HEX8(77, idx[14]);
+   TEST_ASSERT_EQUAL_HEX8(1, mask[7 * 32 + 16]);
+   TEST_ASSERT_EQUAL_HEX8(0, mask[0]);
 
    memset(&glb_dt1[2], 0, sizeof(glb_dt1[2]));
    strcpy(glb_dt1[2].name, "iso.dt1");
@@ -368,11 +373,10 @@ void test_iso_floor_block_is_opaque_including_index_zero(void)
    s_bh2[0].tiles_number = 1;
    s_tiles2[0] = solid_tile(32, 15, 0);
    memcpy(s_tiles2[0]->indices, idx, sizeof(idx));
+   s_tiles2[0]->opaque_mask = mask;
    glb_dt1[2].block_num = 1;
    glb_dt1[2].bh_buffer = s_bh2;
    glb_dt1[2].block_cache[ZM_11] = s_tiles2;
-   glb_dt1[2].buffer = s_dt1_buf;
-   glb_dt1[2].buff_len = sizeof(s_dt1_buf);
    s_bt[B_ISO].type = BT_STATIC;
    s_bt[B_ISO].dt1_idx = 2;
    s_bt[B_ISO].block_idx = 0;
@@ -400,9 +404,9 @@ void test_iso_floor_block_is_opaque_including_index_zero(void)
    TEST_ASSERT_EQUAL_HEX8(20, mp(0, 0));        /* src (0, 0): outside        */
 }
 
-/* Without the DT1 bytes there is no block shape to go by: index 0 stays
-   transparent, as in the GPU path. */
-void test_floor_without_dt1_data_keeps_index_zero_transparent(void)
+/* A floor tile without a decoder mask has no block shape to go by: index 0
+   stays transparent, as in the GPU path. */
+void test_floor_without_a_mask_keeps_index_zero_transparent(void)
 {
    s_tiles[B_FLOOR]->indices[1] = 0;
    wall(0, 0, 0, B_LOWER, 16);
@@ -511,7 +515,8 @@ void test_light_mode_walls_are_lit_and_roofs_fade(void)
    glb_ds1edit.mode = MOD_L;
    draw();
    TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 1, mp(0, 0));
-   TEST_ASSERT_EQUAL_HEX8(FADE_MARK, mp(80, 40));      /* the game's 50 % table */
+   TEST_ASSERT_EQUAL_HEX8(FADE(0, 50), mp(80, 40));    /* the game's 50 % table */
+   TEST_ASSERT_TRUE(FADE(0, 50) != FADE(50, 0));
 }
 
 /* Selection tint is the GPU path's 50 % look (CM_TRANS); faded display modes
@@ -546,7 +551,8 @@ void test_shadow_layer_modes(void)
    TEST_ASSERT_EQUAL_HEX8(30, mp(0, 0));
    s_ds1[0].shadow_layer_mask[0] = 2;            /* "white" shape: faded    */
    draw();
-   TEST_ASSERT_EQUAL_HEX8(FADE_MARK, mp(0, 0));
+   TEST_ASSERT_EQUAL_HEX8(FADE(10, 30), mp(0, 0));
+   TEST_ASSERT_TRUE(FADE(10, 30) != FADE(30, 10));
    S(0, 0)->flags = FLG_SELECTED;                /* selection: CM_TRANS     */
    draw();
    TEST_ASSERT_EQUAL_HEX8(TRANS_MARK, mp(0, 0));
@@ -702,6 +708,52 @@ void test_sprites_clip_at_the_canvas_edges(void)
    assert_borders_intact();
 }
 
+/* Bins across cells: the walls of cell (1,0) sit in bin (1,-1), those of
+   (0,1) in bin (0,0). Row-major bin order draws (0,1)'s wall last. */
+void test_walls_of_overlapping_cells_follow_row_major_bin_order(void)
+{
+   wall(1, 0, 0, B_WIDE_UPPER, 1);              /* (80,40)..(199,99)  */
+   wall(0, 1, 0, B_WIDER_UPPER, 1);             /* (-80,40)..(119,99) */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(43, mp(80, 40));
+   TEST_ASSERT_EQUAL_HEX8(42, mp(150, 40));
+}
+
+/* Every (bin, cell, kind) the passes walk satisfies map_sw_tile_bin, and
+   every visible cell is reached for both kinds. */
+static int s_walk_bad, s_walk_seen[2][MH][MW];
+
+static void walk_observer(int col, int row, int x, int y, int kind, void *user)
+{
+   int c, r;
+
+   (void) user;
+   map_sw_tile_bin(0, x, y, kind, &c, &r);
+   if ((c != col) || (r != row) || (kind < 0) || (kind > 1) ||
+       (x < 0) || (x >= MW) || (y < 0) || (y >= MH))
+   {
+      s_walk_bad++;
+      return;
+   }
+   s_walk_seen[kind][y][x]++;
+}
+
+void test_every_walked_bin_matches_map_sw_tile_bin(void)
+{
+   int k, x, y;
+
+   s_walk_bad = 0;
+   memset(s_walk_seen, 0, sizeof(s_walk_seen));
+   map_sw_set_walk_observer(walk_observer, NULL);
+   draw();
+   map_sw_set_walk_observer(NULL, NULL);
+   TEST_ASSERT_EQUAL_INT(0, s_walk_bad);
+   for (k = 0; k < 2; k++)
+      for (y = 0; y < MH; y++)
+         for (x = 0; x < MW; x++)
+            TEST_ASSERT_TRUE(s_walk_seen[k][y][x] > 0);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -714,7 +766,7 @@ int main(void)
    RUN_TEST(test_walls_in_a_cell_are_ordered_by_layer_not_prop1);
    RUN_TEST(test_roofs_are_drawn_layer_major);
    RUN_TEST(test_iso_floor_block_is_opaque_including_index_zero);
-   RUN_TEST(test_floor_without_dt1_data_keeps_index_zero_transparent);
+   RUN_TEST(test_floor_without_a_mask_keeps_index_zero_transparent);
    RUN_TEST(test_bins_are_ds1_tiles_with_walls_one_row_up);
    RUN_TEST(test_flat_light_threshold);
    RUN_TEST(test_light_far_away_uses_the_darkest_row);
@@ -733,5 +785,7 @@ int main(void)
    RUN_TEST(test_an_empty_block_draws_nothing);
    RUN_TEST(test_tile_grid_over_floor_is_between_floors_and_walls);
    RUN_TEST(test_sprites_clip_at_the_canvas_edges);
+   RUN_TEST(test_walls_of_overlapping_cells_follow_row_major_bin_order);
+   RUN_TEST(test_every_walked_bin_matches_map_sw_tile_bin);
    return UNITY_END();
 }

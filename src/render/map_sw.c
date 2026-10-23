@@ -310,141 +310,26 @@ static const DS1_RLE *sw_block_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
    return sw_placeholder(ctx, ds1_idx, dt1_idx, block_idx, w1);
 }
 
-static uint16_t sw_u16(const UBYTE *p) { return (uint16_t) (p[0] | (p[1] << 8)); }
-
-static int32_t sw_i32(const UBYTE *p)
-{
-   return (int32_t) ((uint32_t) p[0] | ((uint32_t) p[1] << 8) |
-                     ((uint32_t) p[2] << 16) | ((uint32_t) p[3] << 24));
-}
-
-static void sw_mask_put(uint8_t *m, int w, int h, int x, int y)
-{
-   if ((x >= 0) && (x < w) && (y >= 0) && (y < h))
-      m[y * w + x] = 1;
-}
-
-/* The pixels the game writes for a floor tile: every pixel of each isometric
-   block, and every literal pixel of an RLE block. Built from the DT1's
-   sub-tile headers with the same placement and bounds checks as
-   dt1_all_zoom_make() / decode_sub_tile_*(), so it covers every pixel the
-   decoder wrote. 0 (no mask) when the DT1 bytes are not loaded, the block is
-   not an orientation-0 floor, its size does not match the index tile, or no
-   pixel is marked. */
-static int sw_floor_mask(int dt1_idx, int block_idx, const CACHED_TILE *ct,
-                         DS1EDIT_INDEX_FRAME *mask)
-{
-   static const int xjump[15] = { 14, 12, 10, 8, 6, 4, 2, 0, 2, 4, 6, 8, 10, 12, 14 };
-   static const int nbpix[15] = { 4, 8, 12, 16, 20, 24, 28, 32, 28, 24, 20, 16, 12, 8, 4 };
-   const BLOCK_S *b = sw_block_header(dt1_idx, block_idx);
-   const UBYTE   *buf;
-   int64_t        buff_len;
-   uint8_t       *m;
-   int            w, h, s, marked = 0;
-
-   if ((b == NULL) || (glb_dt1[dt1_idx].buffer == NULL) || (b->orientation != 0))
-      return 0;
-   w = ct->width;
-   h = ct->height;
-   if ((w != b->size_x) || (h != -b->size_y))
-      return 0;
-   buf      = (const UBYTE *) glb_dt1[dt1_idx].buffer;
-   buff_len = glb_dt1[dt1_idx].buff_len;
-   m = (uint8_t *) calloc((size_t) w * (size_t) h, 1);
-   if (m == NULL)
-      return 0;
-
-   for (s = 0; s < b->tiles_number; s++)
-   {
-      int64_t      hdr = (int64_t) b->tiles_ptr + 20 * (int64_t) s;
-      const UBYTE *st, *data;
-      int          x0, y0, format, length, x = 0, y = 0;
-      int32_t      data_offset;
-
-      if ((b->tiles_ptr < 0) || (hdr < 0) || (hdr + 20 > buff_len))
-         break;
-      st          = buf + hdr;
-      x0          = (int16_t) sw_u16(st);
-      y0          = (int16_t) sw_u16(st + 2);          /* floors: y_add is 0 */
-      format      = (int16_t) sw_u16(st + 8);
-      length      = sw_u16(st + 10);
-      data_offset = sw_i32(st + 16);
-      if ((data_offset < 0) || ((int64_t) b->tiles_ptr + data_offset > buff_len) ||
-          ((int64_t) length > buff_len - b->tiles_ptr - (int64_t) data_offset))
-         continue;
-      data = buf + b->tiles_ptr + data_offset;
-
-      if (format == 0x0001)
-      {
-         if (length != 256)
-            continue;
-         for (y = 0; y < 15; y++)
-            for (x = 0; x < nbpix[y]; x++)
-               sw_mask_put(m, w, h, x0 + xjump[y] + x, y0 + y);
-         marked = 1;
-         continue;
-      }
-      while (length >= 2)
-      {
-         int b1 = data[0], b2 = data[1];
-
-         data += 2;
-         length -= 2;
-         if (b1 || b2)
-         {
-            x += b1;
-            if (b2 > length)
-               b2 = length;
-            length -= b2;
-            data += b2;
-            while (b2-- > 0)
-            {
-               sw_mask_put(m, w, h, x0 + x, y0 + y);
-               x++;
-               marked = 1;
-            }
-         }
-         else
-         {
-            x = 0;
-            y++;
-         }
-      }
-   }
-   if (!marked)
-   {
-      free(m);
-      return 0;
-   }
-   sw_frame_view(m, w, h, mask);
-   return 1;
-}
-
 /* Floor blocks: opaque inside the isometric blocks, index 0 included
-   (iso-floor-index0-transparent). Without the DT1 bytes there is no block
-   shape, and index 0 stays transparent as in the GPU path. */
+   (iso-floor-index0-transparent). The shape is the decoder's own record of
+   the pixels it wrote, kept on the floor tile by dt1_all_zoom_make
+   (CACHED_TILE.opaque_mask); a tile without one keeps index 0 transparent,
+   as in the GPU path. */
 static const DS1_RLE *sw_floor_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
                                       int dt1_idx, int block_idx, int *w1)
 {
    CACHED_TILE        *ct = sw_block_tile(dt1_idx, block_idx);
    DS1EDIT_INDEX_FRAME f, mask;
-   const DS1_RLE      *r;
    int                 z = sw_zoom(ds1_idx);
 
    if (ct == NULL)
       return sw_placeholder(ctx, ds1_idx, dt1_idx, block_idx, w1);
    *w1 = ct->width;
-   r = spritecache_find_opaque(ct, z);
-   if (r != NULL)
-      return r;
    sw_frame_view(ct->indices, ct->width, ct->height, &f);
-   if (sw_floor_mask(dt1_idx, block_idx, ct, &mask))
-   {
-      r = spritecache_get_opaque_masked(ct, &f, &mask, z);
-      free(mask.pixels);
-      return r;
-   }
-   return spritecache_get(ct, &f, z);
+   if (ct->opaque_mask == NULL)
+      return spritecache_get(ct, &f, z);
+   sw_frame_view(ct->opaque_mask, ct->width, ct->height, &mask);
+   return spritecache_get_opaque_masked(ct, &f, &mask, z);
 }
 
 /* ---- lighting -------------------------------------------------------------- */
@@ -920,6 +805,15 @@ typedef struct SW_VIEW
    int cx, cy;
 } SW_VIEW;
 
+static MAP_SW_WALK_FN s_walk_fn;
+static void          *s_walk_user;
+
+void map_sw_set_walk_observer(MAP_SW_WALK_FN fn, void *user)
+{
+   s_walk_fn   = fn;
+   s_walk_user = user;
+}
+
 /* The cell whose content of `kind` lands in bin (c, r): (c, r) for floor-level
    content, (c, r + 1) for walls and roofs (map_sw_tile_bin, inverted; exact
    because tile_w == 2 * tile_h). 1 with its anchor and selection state when
@@ -939,6 +833,8 @@ static int sw_bin_cell(const SW_VIEW *v, int c, int r, int kind,
          (*my >= w->y0 - d->tile_h * 2) && (*my < w->y0 + w->h + d->tile_h * 2)))
       return 0;
    *selected = (glb_ds1edit.mode == MOD_T) && (*x == v->cx) && (*y == v->cy);
+   if (s_walk_fn != NULL)
+      s_walk_fn(c, r, *x, *y, kind, s_walk_user);
    return 1;
 }
 
