@@ -373,75 +373,90 @@ static void run_cmap_lit(uint8_t *d, const uint8_t *s, int n, int step, const BL
          d[-i] = cm[((unsigned) d[-i] << 8) + dk[s[i]]];
 }
 
+static int rle_ok(const DS1_CANVAS *cv, const DS1_RLE *spr)
+{
+   return (cv != NULL) && (cv->pixels != NULL) && (spr != NULL) &&
+          (spr->row != NULL) && (spr->data != NULL) && (spr->w > 0) && (spr->h > 0);
+}
+
+/* Source row sy of spr, its pixel (0, sy) landing at canvas (x, dy). */
+static void blit_rle_row(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t sy, int64_t x, int64_t dy,
+                         int flip, BLIT_RUN_FN run, const BLIT_TABLES *tb, uint8_t tag)
+{
+   const uint8_t *p, *end;
+   int64_t        sx = 0;
+   uint8_t       *drow, *trow;
+
+   if ((dy < cv->clip.y0) || (dy >= cv->clip.y1))
+      return;
+   drow = cv->pixels + (size_t) dy * (size_t) cv->stride;
+   trow = (cv->tags != NULL) ? cv->tags + (size_t) dy * (size_t) cv->stride : NULL;
+   p    = spr->data + spr->row[sy];
+   end  = spr->data + spr->row[sy + 1];
+
+   while (p + 2 <= end)
+   {
+      int64_t n, d0, lo, hi;
+
+      sx += p[0];
+      n = p[1];
+      p += 2;
+      if (n > end - p)
+         n = end - p;                    /* a truncated run draws what it has */
+
+      /* Pixel k of this run lands at d0 + k, or d0 - k when flipped. Work
+         out the k range that stays inside the clip once per run, in 64-bit,
+         so no offset can wrap; the pixel loop then uses plain ints. */
+      if (!flip)
+      {
+         d0 = x + sx;
+         lo = cv->clip.x0 - d0;
+         hi = cv->clip.x1 - d0;
+      }
+      else
+      {
+         d0 = x + (spr->w - 1 - sx);
+         lo = d0 - (cv->clip.x1 - 1);
+         hi = d0 - cv->clip.x0 + 1;
+      }
+      if (lo < 0)
+         lo = 0;
+      if (hi > n)
+         hi = n;
+
+      if (hi > lo)
+      {
+         int     m   = (int) (hi - lo);
+         int64_t dx0 = flip ? d0 - lo : d0 + lo;        /* where pixel `lo` lands */
+         int64_t low = flip ? dx0 - (m - 1) : dx0;      /* leftmost written pixel */
+
+         run(drow + dx0, p + lo, m, flip ? -1 : 1, tb);
+         if (trow != NULL)
+            memset(trow + low, tag, (size_t) m);
+      }
+      p += n;
+      sx += n;
+   }
+}
+
 static void blit_rle(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
                      int flip, BLIT_RUN_FN run, const BLIT_TABLES *tb, uint8_t tag)
 {
    int32_t sy;
 
-   if ((cv == NULL) || (cv->pixels == NULL) || (spr == NULL) ||
-       (spr->row == NULL) || (spr->data == NULL) || (spr->w <= 0) || (spr->h <= 0))
+   if (!rle_ok(cv, spr))
       return;
    flip = (flip != 0);
 
    for (sy = 0; sy < spr->h; sy++)
    {
-      int64_t        dy = (int64_t) y + sy;
-      const uint8_t *p, *end;
-      int64_t        sx = 0;
-      uint8_t       *drow, *trow;
+      int64_t dy = (int64_t) y + sy;
 
       if (dy < cv->clip.y0)
          continue;
       if (dy >= cv->clip.y1)
          break;
-      drow = cv->pixels + (size_t) dy * (size_t) cv->stride;
-      trow = (cv->tags != NULL) ? cv->tags + (size_t) dy * (size_t) cv->stride : NULL;
-      p    = spr->data + spr->row[sy];
-      end  = spr->data + spr->row[sy + 1];
-
-      while (p + 2 <= end)
-      {
-         int64_t n, d0, lo, hi;
-
-         sx += p[0];
-         n = p[1];
-         p += 2;
-         if (n > end - p)
-            n = end - p;                    /* a truncated run draws what it has */
-
-         /* Pixel k of this run lands at d0 + k, or d0 - k when flipped. Work
-            out the k range that stays inside the clip once per run, in 64-bit,
-            so no offset can wrap; the pixel loop then uses plain ints. */
-         if (!flip)
-         {
-            d0 = (int64_t) x + sx;
-            lo = cv->clip.x0 - d0;
-            hi = cv->clip.x1 - d0;
-         }
-         else
-         {
-            d0 = (int64_t) x + (spr->w - 1 - sx);
-            lo = d0 - (cv->clip.x1 - 1);
-            hi = d0 - cv->clip.x0 + 1;
-         }
-         if (lo < 0)
-            lo = 0;
-         if (hi > n)
-            hi = n;
-
-         if (hi > lo)
-         {
-            int     m   = (int) (hi - lo);
-            int64_t dx0 = flip ? d0 - lo : d0 + lo;        /* where pixel `lo` lands */
-            int64_t low = flip ? dx0 - (m - 1) : dx0;      /* leftmost written pixel */
-
-            run(drow + dx0, p + lo, m, flip ? -1 : 1, tb);
-            if (trow != NULL)
-               memset(trow + low, tag, (size_t) m);
-         }
-         p += n;
-         sx += n;
-      }
+      blit_rle_row(cv, spr, sy, x, dy, flip, run, tb, tag);
    }
 }
 
@@ -484,6 +499,23 @@ void canvas_blit_rle_shade(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_
    t.t1 = table;
    t.t2 = NULL;
    blit_rle(cv, spr, x, y, flip, run_shade, &t, CANVAS_TAG_TABLE);
+}
+
+void canvas_blit_rle_shadow(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
+                            const uint8_t *table)
+{
+   BLIT_TABLES t;
+   int32_t     k;
+
+   if ((table == NULL) || !rle_ok(cv, spr))
+      return;
+   t.t1 = table;
+   t.t2 = NULL;
+   /* output row k (0 = bottom) is source row h-1-2k, one pixel further left
+      per row up, on the sprite's own bottom line */
+   for (k = 0; 2 * k < spr->h; k++)
+      blit_rle_row(cv, spr, spr->h - 1 - 2 * k, (int64_t) x - k,
+                   (int64_t) y + spr->h - 1 - k, 0, run_shade, &t, CANVAS_TAG_TABLE);
 }
 
 void canvas_blit_rle_cmap_lit(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,

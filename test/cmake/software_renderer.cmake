@@ -86,3 +86,6 @@ set(_map_sw_sources ${_sw}/map_sw.c ${_sw}/view_geom.c ${_sw}/canvas.c
     ${_vsup} ${_vglobals})
 ds1edit_visual_test(test_render_map_sw ALLEGRO SOURCES test_render_map_sw.c ${_map_sw_sources})
 ds1edit_sw_add_test(render_map_sw test_render_map_sw)
+ds1edit_visual_test(test_render_map_sw_objects ALLEGRO SOURCES
+    test_render_map_sw_objects.c ${_map_sw_sources})
+ds1edit_sw_add_test(render_map_sw_objects test_render_map_sw_objects)

@@ -3,9 +3,11 @@
  * The pass order is the original game's world draw (D2Client 0x6fb3b110,
  * docs/reference/d2-software-renderer.md "Draw order of a frame"), not the
  * GPU path's: every lower wall, then the floors layer by layer, then the
- * shadow pass per bin, then per bin its walls (by layer) and its units, then
- * the roofs layer by layer. A bin is one DS1 tile (D2Common 10512); walls and
- * roofs sit one bin row up. Where this differs from preview.c's
+ * shadow pass per bin (its shadow tiles, then its floor-level objects and the
+ * other objects' shadows), then per bin its walls (by layer) and its other
+ * objects, then the roofs layer by layer; objects outside the map last. A bin
+ * is one DS1 tile (D2Common 10512); walls and roofs sit one bin row up, an
+ * object in the tile under it, objects in a bin in insertion order. Where this differs from preview.c's
  * wpreview_draw_tiles() the difference is a named parity rule (Task 13):
  * editor-pass1-interleave, editor-layer-order-prop1, roof-layer-major,
  * iso-floor-index0-transparent and the others listed in map_sw.c.
@@ -42,6 +44,10 @@ typedef struct MAP_SW_CONTEXT
                                         (PL2 0x3500, sw_tables_blend(t, 2))      */
    uint8_t          placeholder;     /* nearest index to magenta                  */
    int32_t          light_x, light_y;/* MOD_L light source, map pixels            */
+   int              blended_shadows; /* the game's "Blended Shadows" option, 1 by
+                                        default: unit shadows through darkness
+                                        level 8, shadow tiles through alpha75;
+                                        0: solid index 0 / plain shadow tiles   */
 } MAP_SW_CONTEXT;
 
 int  map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx,

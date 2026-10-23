@@ -261,6 +261,43 @@ void test_shade_blit_maps_the_destination_under_opaque_pixels_only(void)
    rle_free(&r);
 }
 
+/* The game's unit shadow (D2CMP 0x6fe1fec0): source rows h-1, h-3, ... from
+   the bottom, each output row one pixel left of the row below, on the
+   sprite's own bottom line. A 3x5 sprite whose row r is opaque in column
+   r % 3 only, drawn at (6, 2): rows 4, 2, 0 land at y = 6, 5, 4. */
+void test_shadow_blit_is_half_height_and_sheared(void)
+{
+   uint8_t rows[15];
+   DS1_RLE r;
+   int i;
+
+   memset(rows, 0, sizeof(rows));
+   for (i = 0; i < 5; i++)
+      rows[i * 3 + i % 3] = 1;
+   r = make_sprite(rows, 3, 5);
+   canvas_fill(&s_cv, 40);
+   for (i = 0; i < 256; i++)
+      s_table[i] = (uint8_t) (i / 2);
+   canvas_blit_rle_shadow(&s_cv, &r, 6, 2, s_table);
+   TEST_ASSERT_EQUAL_HEX8(20, px(6 + 1 - 0, 6));     /* row 4, column 1 */
+   TEST_ASSERT_EQUAL_HEX8(20, px(6 + 2 - 1, 5));     /* row 2, column 2 */
+   TEST_ASSERT_EQUAL_HEX8(20, px(6 + 0 - 2, 4));     /* row 0, column 0 */
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, tg(7, 6));
+   TEST_ASSERT_EQUAL_INT(W * H - 3, count_index(40));
+
+   setUp();                                          /* clipped on every side */
+   memset(rows, 7, sizeof(rows));
+   rle_free(&r);
+   r = make_sprite(rows, 3, 5);
+   canvas_blit_rle_shadow(&s_cv, &r, -1, -3, s_table);
+   canvas_blit_rle_shadow(&s_cv, &r, W - 1, H - 4, s_table);
+   canvas_blit_rle_shadow(&s_cv, &r, INT32_MIN, INT32_MAX, s_table);
+   canvas_blit_rle_shadow(&s_cv, &r, INT32_MAX, INT32_MIN, s_table);
+   canvas_blit_rle_shadow(&s_cv, &r, 0, 0, NULL);
+   assert_borders_intact();
+   rle_free(&r);
+}
+
 void test_clip_rect_is_respected(void)
 {
    static uint8_t solid[W * H];
@@ -444,6 +481,7 @@ int main(void)
    RUN_TEST(test_cmap_modes_flip_and_clip_agree_with_a_reference);
    RUN_TEST(test_lit_blit_maps_the_source_index);
    RUN_TEST(test_shade_blit_maps_the_destination_under_opaque_pixels_only);
+   RUN_TEST(test_shadow_blit_is_half_height_and_sheared);
    RUN_TEST(test_clip_rect_is_respected);
    RUN_TEST(test_null_inputs_write_nothing);
    RUN_TEST(test_gouraud_interpolates_the_row_between_the_corners);

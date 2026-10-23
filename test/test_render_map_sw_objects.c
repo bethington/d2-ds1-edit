@@ -1,0 +1,680 @@
+/* Software map compositor, objects (map_sw.c): where each object is drawn in
+ * the game's pass order (floor-level objects in the shadow pass, the others
+ * after their bin's walls, insertion order inside a bin), every COF trans_b
+ * mode through its own D2CMP table, lit layers darkened before the blend, the
+ * game's unit shadow (darkness level 8, half height, sheared), objects outside
+ * the map, clipping, the speed label, last_good_frame, zoomed offsets and the
+ * placeholder for a frame whose index data is missing.
+ *
+ * Every blend table is asymmetric and different from the others,
+ * T_m[dst*256 + src] = dst + (2m+3)*src + 29m + 5, so a pixel names the table
+ * that wrote it and a transposed lookup fails. Darkness rows hold
+ * DARK_BASE + level. No game data. */
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "unity/unity.h"
+#include "structs.h"
+#include "render/canvas.h"
+#include "render/map_sw.h"
+#include "render/spritecache.h"
+#include "render/sw_tables.h"
+
+static DS1_S s_ds1[1];
+DS1_S *glb_ds1 = s_ds1;
+
+#define CW     200
+#define CH     120
+#define PAD    8
+#define STRIDE (CW + 2 * PAD)
+#define POISON 0xEE
+#define DARK_BASE 100
+#define BODY   70                /* index of the test object's pixels   */
+#define BODY2  71                /* a second object                     */
+#define FLOOR  11                /* the wide floor under the object     */
+#define WALL   40                /* the upper wall over the object      */
+#define SHTILE 30                /* the shadow tile                     */
+
+/* blend mode m (trans_b 0..4, 6): asymmetric marker table */
+#define TBL(m, d, s) ((uint8_t) ((d) + (2 * (m) + 3) * (s) + 29 * (m) + 5))
+/* alpha75 is also the shadow-tile table (mode 3) */
+#define A75(d, s)    TBL(2, d, s)
+
+enum { B_NONE, B_FLOOR, B_UPPER, B_SHADOW, NBLK };
+
+static BLOCK_TABLE_S s_bt[NBLK];
+static BLOCK_S       s_bh[NBLK];
+static CACHED_TILE  *s_tiles[NBLK];
+static CELL_F_S      s_floor[2];
+static CELL_W_S      s_wall[2];
+static CELL_S_S      s_shadow[2];
+static uint8_t      *s_pl2;
+static uint8_t       s_buf[(CH + 2 * PAD) * STRIDE];
+static DS1_CANVAS    s_cv;
+static MAP_SW_CONTEXT s_ctx;
+
+#define NOBJ 2
+static COF_S          s_cof[NOBJ];
+static OBJ_DESC_S     s_desc[NOBJ];
+static OBJ_S          s_obj[NOBJ];
+static int            s_order[NOBJ];
+static UBYTE          s_priority[NOBJ][2];
+static CACHED_TILE   *s_lay_cache[NOBJ][2];
+static ALLEGRO_BITMAP *s_lay_bmp[NOBJ][2];
+static int            s_dummy_bitmap;
+
+static CACHED_TILE *solid_tile(int w, int h, uint8_t v)
+{
+   CACHED_TILE *t = (CACHED_TILE *) calloc(1, sizeof(*t));
+   t->width = w;
+   t->height = h;
+   t->indices = (uint8_t *) malloc((size_t) w * h);
+   memset(t->indices, v, (size_t) w * h);
+   return t;
+}
+
+/* w x w, only the diagonal (row r, column r) opaque: each row names itself */
+static CACHED_TILE *diagonal_tile(int w, uint8_t v)
+{
+   CACHED_TILE *t = solid_tile(w, w, 0);
+   int r;
+
+   for (r = 0; r < w; r++)
+      t->indices[r * w + r] = v;
+   return t;
+}
+
+static void free_tile(CACHED_TILE **t)
+{
+   if (*t != NULL)
+   {
+      free((*t)->indices);
+      free((*t)->opaque_mask);
+      free(*t);
+      *t = NULL;
+   }
+}
+
+static void block(int b, BLK_TYP_E type, int w, int h, uint8_t v, int zero_line)
+{
+   s_bt[b].type = type;
+   s_bt[b].dt1_idx = 1;
+   s_bt[b].block_idx = b;
+   s_bt[b].zero_line = zero_line;
+   s_bt[b].corner_pair_idx = -1;
+   s_bh[b].size_x = w;
+   s_bh[b].size_y = -h;
+   s_bh[b].tiles_number = 1;
+   s_tiles[b] = solid_tile(w, h, v);
+}
+
+static void object_cof(int i, uint8_t v)
+{
+   COF_S *c = &s_cof[i];
+
+   memset(c, 0, sizeof(*c));
+   c->lay = 1;
+   c->fpd = 1;
+   c->dir = 1;
+   c->priority = s_priority[i];
+   s_priority[i][0] = 0;
+   s_priority[i][1] = 0;
+   s_lay_cache[i][0] = solid_tile(2, 2, v);
+   s_lay_cache[i][1] = NULL;
+   s_lay_bmp[i][0] = (ALLEGRO_BITMAP *) &s_dummy_bitmap;   /* never dereferenced by map_sw */
+   s_lay_bmp[i][1] = NULL;
+   c->lay_inf[0].bmp_num = 1;
+   c->lay_inf[0].cache = s_lay_cache[i];
+   c->lay_inf[0].bmp = s_lay_bmp[i];
+   s_desc[i].usage_count = 1;
+   s_desc[i].cof = c;
+}
+
+void setUp(void)
+{
+   long off;
+   int L, i;
+
+   spritecache_clear();
+   memset(s_ds1, 0, sizeof(s_ds1));
+   memset(s_bt, 0, sizeof(s_bt));
+   memset(s_bh, 0, sizeof(s_bh));
+   memset(s_floor, 0, sizeof(s_floor));
+   memset(s_wall, 0, sizeof(s_wall));
+   memset(s_shadow, 0, sizeof(s_shadow));
+
+   /* map 1 x 2. View origin (-10, -10): map (0, 0) is canvas (10, 10). */
+   block(B_FLOOR,  BT_STATIC,  120, 60, FLOOR,  0);    /* cell (0,0): canvas (10..129, 10..69)  */
+   block(B_UPPER,  BT_WALL_UP, 100, 30, WALL,   80);   /* cell (0,0): canvas (10..109, 10..39)  */
+   block(B_SHADOW, BT_SHADOW,  200, 10, SHTILE, 110);  /* cell (0,1): canvas (-70..129, 20..29) */
+
+   memset(&glb_dt1[1], 0, sizeof(glb_dt1[1]));
+   strcpy(glb_dt1[1].name, "authored.dt1");
+   glb_dt1[1].block_num = NBLK;
+   glb_dt1[1].bh_buffer = s_bh;
+   glb_dt1[1].block_cache[ZM_11] = s_tiles;
+
+   s_ds1[0].width = 1;
+   s_ds1[0].height = 2;
+   s_ds1[0].tile_w = 160;
+   s_ds1[0].tile_h = 80;
+   s_ds1[0].height_mul = 1;
+   s_ds1[0].height_div = 1;
+   s_ds1[0].cur_zoom = ZM_11;
+   s_ds1[0].block_table = s_bt;
+   s_ds1[0].bt_num = NBLK;
+   s_ds1[0].floor_buff = s_floor;
+   s_ds1[0].floor_num = 1;
+   s_ds1[0].floor_line = 1;
+   s_ds1[0].wall_buff = s_wall;
+   s_ds1[0].wall_num = 1;
+   s_ds1[0].wall_line = 1;
+   s_ds1[0].shadow_buff = s_shadow;
+   s_ds1[0].shadow_num = 1;
+   s_ds1[0].shadow_line = 1;
+   s_ds1[0].floor_layer_mask[0] = 1;
+   s_ds1[0].wall_layer_mask[0] = 1;
+   s_ds1[0].shadow_layer_mask[0] = 3;      /* default: the game's shadow-tile table */
+   s_ds1[0].animations_layer_mask = 1;
+   s_ds1[0].objects_layer_mask = OL_NONE;
+
+   /* object 0 at sub-cell (0,0): dx0 = 80, dy0 = 12 -> canvas (90, 22) */
+   memset(s_desc, 0, sizeof(s_desc));
+   for (i = 0; i < NOBJ; i++)
+      object_cof(i, (uint8_t) (i == 0 ? BODY : BODY2));
+   glb_ds1edit.obj_desc = s_desc;
+   glb_ds1edit.obj_desc_num = NOBJ;
+
+   memset(s_obj, 0, sizeof(s_obj));
+   for (i = 0; i < NOBJ; i++)
+   {
+      s_obj[i].desc_idx = i;
+      s_order[i] = i;
+   }
+   s_ds1[0].obj = s_obj;
+   s_ds1[0].obj_num = 1;
+   s_ds1[0].drawing_order = s_order;
+
+   glb_ds1edit.mode = MOD_T;
+   glb_ds1edit.display_tile_grid = TG_OFF;
+   glb_ds1edit.win_preview.x0 = -10;
+   glb_ds1edit.win_preview.y0 = -10;
+   glb_ds1edit.win_preview.w = CW;
+   glb_ds1edit.win_preview.h = CH;
+   glb_config.screen.width = CW;
+   glb_config.screen.height = CH;
+   glb_config.stretch_sprites = TRUE;
+
+   /* grey-ramp base palette (for the computed brighten table), marker tables */
+   s_pl2 = (uint8_t *) calloc(SW_PL2_FULL_SIZE, 1);
+   for (i = 0; i < 256; i++)
+      memset(s_pl2 + i * 4, i, 3);
+   for (L = 1; L <= 32; L++)
+      memset(s_pl2 + SW_PL2_OFF_DARK + (L - 1) * 256, DARK_BASE + L, 256);
+   for (off = 0; off < 65536; off++)
+   {
+      int d = (int) (off >> 8), s = (int) (off & 0xFF);
+      s_pl2[SW_PL2_OFF_ALPHA25 + off] = TBL(0, d, s);
+      s_pl2[SW_PL2_OFF_ALPHA50 + off] = TBL(1, d, s);
+      s_pl2[SW_PL2_OFF_ALPHA75 + off] = TBL(2, d, s);
+      s_pl2[SW_PL2_OFF_ADD + off]     = TBL(3, d, s);
+      s_pl2[SW_PL2_OFF_MUL + off]     = TBL(4, d, s);
+      s_pl2[SW_PL2_OFF_LUMA + off]    = TBL(6, d, s);
+   }
+   glb_ds1edit.d2_pal[0] = s_pl2;
+   glb_ds1edit.pal_size[0] = SW_PL2_FULL_SIZE;
+   memset(&glb_ds1edit.cmap[CM_TRANS][0], 99, sizeof(INDEX_COLORMAP));
+   memset(&glb_ds1edit.vga_pal[0], 0, sizeof(RGBA_PALETTE));
+
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 100000, 100000));
+   memset(s_buf, POISON, sizeof(s_buf));
+   canvas_init_view(&s_cv, s_buf + PAD * STRIDE + PAD, NULL, CW, CH, STRIDE);
+}
+
+void tearDown(void)
+{
+   int b, i;
+
+   spritecache_clear();
+   for (b = 0; b < NBLK; b++)
+      free_tile(&s_tiles[b]);
+   for (i = 0; i < NOBJ; i++)
+   {
+      free_tile(&s_lay_cache[i][0]);
+      free_tile(&s_lay_cache[i][1]);
+   }
+   glb_dt1[1].block_cache[ZM_11] = NULL;
+   glb_dt1[1].bh_buffer = NULL;
+   glb_ds1edit.d2_pal[0] = NULL;
+   glb_ds1edit.obj_desc = NULL;
+   glb_ds1edit.obj_desc_num = 0;
+   free(s_pl2);
+}
+
+static uint8_t px(int x, int y) { return s_cv.pixels[y * s_cv.stride + x]; }
+static void draw(void) { map_sw_draw_view(&s_cv, 0, &s_ctx, -1, -1); }
+
+static void assert_borders_intact(void)
+{
+   int x, y;
+   char msg[64];
+
+   for (y = 0; y < CH + 2 * PAD; y++)
+      for (x = 0; x < STRIDE; x++)
+      {
+         if ((y >= PAD) && (y < PAD + CH) && (x >= PAD) && (x < PAD + CW))
+            continue;
+         snprintf(msg, sizeof(msg), "border byte (%d,%d) overwritten", x, y);
+         TEST_ASSERT_EQUAL_HEX8_MESSAGE(POISON, s_buf[y * STRIDE + x], msg);
+      }
+}
+
+/* object 0's layer becomes the 4x4 diagonal sprite */
+static void use_diagonal_sprite(void)
+{
+   free_tile(&s_lay_cache[0][0]);
+   s_lay_cache[0][0] = diagonal_tile(4, BODY);
+}
+
+/* ---- placement ------------------------------------------------------------ */
+
+void test_object_draws_at_its_sub_cell_position(void)
+{
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(91, 23));
+   TEST_ASSERT_EQUAL_HEX8(0, px(92, 22));
+   TEST_ASSERT_EQUAL_HEX8(0, px(89, 22));
+   assert_borders_intact();
+}
+
+/* floor-level-objects-in-shadow-pass: orderflag 1 is the game's floor-layer
+   flag, drawn in the shadow pass, so the main pass's walls cover it. Every
+   other object is drawn after its bin's walls. */
+void test_floor_level_objects_are_drawn_before_the_walls(void)
+{
+   s_wall[0].bt_idx = B_UPPER;
+   s_wall[0].orientation = 1;
+   s_cof[0].orderflag = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(WALL, px(90, 22));
+   s_cof[0].orderflag = 0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   s_cof[0].orderflag = 2;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   s_cof[0].orderflag = 3;                      /* not an objects.txt value: never drawn, as on the GPU path */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(WALL, px(90, 22));
+}
+
+/* Floor-level objects come after the floors and after the shadow tiles of
+   their bin (the room's tile entries are appended before its units,
+   D2Client 0x6fb2a5d0). Cell (0,1)'s shadow tile is in bin (0,0), the
+   object's bin. */
+void test_floor_level_objects_are_drawn_after_the_bins_shadow_tiles(void)
+{
+   s_floor[0].bt_idx = B_FLOOR;
+   s_shadow[1].bt_idx = B_SHADOW;
+   s_cof[0].orderflag = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   TEST_ASSERT_EQUAL_HEX8(A75(FLOOR, SHTILE), px(95, 22));
+   TEST_ASSERT_EQUAL_HEX8(FLOOR, px(95, 40));
+}
+
+/* unit-bin-order: inside a bin, objects are drawn in insertion order, not
+   sorted by sub-tile (the GPU path's drawing_order). */
+void test_objects_in_one_bin_are_drawn_in_insertion_order(void)
+{
+   s_ds1[0].obj_num = 2;
+   s_obj[1].x = 0;
+   s_obj[1].y = 0;
+   s_order[0] = 1;                              /* the editor's depth order: 1, then 0 */
+   s_order[1] = 0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY2, px(90, 22));
+   s_cof[0].orderflag = 1;                      /* both floor-level: same rule in the shadow pass */
+   s_cof[1].orderflag = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY2, px(90, 22));
+}
+
+/* An object in a later bin covers one in an earlier bin, whatever their
+   insertion order: object 0 at tile (0,1) is in bin (0,1), after bin (0,0). */
+void test_bins_are_drawn_row_by_row(void)
+{
+   free_tile(&s_lay_cache[0][0]);
+   free_tile(&s_lay_cache[1][0]);
+   s_lay_cache[0][0] = solid_tile(30, 30, BODY);
+   s_lay_cache[1][0] = solid_tile(30, 30, BODY2);
+   s_ds1[0].obj_num = 2;
+   s_obj[0].x = 0;                              /* sub-cell (0,5), tile (0,1): canvas (10, 62) */
+   s_obj[0].y = 5;
+   s_obj[1].x = 0;                              /* sub-cell (0,4), tile (0,0): canvas (26, 54) */
+   s_obj[1].y = 4;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(30, 70));    /* bin (0,1) after bin (0,0) */
+   TEST_ASSERT_EQUAL_HEX8(BODY2, px(50, 56));
+}
+
+/* ---- COF blend modes ------------------------------------------------------ */
+
+void test_each_trans_b_mode_uses_its_own_table(void)
+{
+   uint8_t expect[8];
+   int mode, other;
+   char msg[48];
+
+   s_floor[0].bt_idx = B_FLOOR;
+   for (mode = 0; mode <= 6; mode++)
+      expect[mode] = (mode == 5) ? BODY : TBL(mode, FLOOR, BODY);
+   expect[7] = s_ctx.tables->bright[BODY];
+   /* the markers are all different, and none equals its transposed lookup */
+   for (mode = 0; mode <= 7; mode++)
+   {
+      TEST_ASSERT_NOT_EQUAL(FLOOR, expect[mode]);
+      if ((mode != 5) && (mode != 7))
+         TEST_ASSERT_NOT_EQUAL(TBL(mode, BODY, FLOOR), expect[mode]);
+      for (other = 0; other < mode; other++)
+         TEST_ASSERT_NOT_EQUAL(expect[other], expect[mode]);
+   }
+
+   s_cof[0].lay_inf[0].trans_a = 1;
+   for (mode = 0; mode <= 7; mode++)
+   {
+      s_cof[0].lay_inf[0].trans_b = (UBYTE) mode;
+      draw();
+      snprintf(msg, sizeof(msg), "trans_b %d", mode);
+      TEST_ASSERT_EQUAL_HEX8_MESSAGE(expect[mode], px(90, 22), msg);
+      TEST_ASSERT_EQUAL_HEX8_MESSAGE(FLOOR, px(92, 22), msg);
+   }
+   s_cof[0].lay_inf[0].trans_b = 8;             /* out of range: opaque, as on the GPU path */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   s_cof[0].lay_inf[0].trans_a = 0;             /* trans_b ignored without trans_a: mode 5 */
+   s_cof[0].lay_inf[0].trans_b = 3;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+}
+
+/* cof-light-mod-l: in MOD_L a layer is lit like the game's units, darkened
+   before it is blended (DrawImage 0x6f8765e0). The light source is far away,
+   so every light byte is 0: darkness level 1, DARK_BASE + 1. */
+void test_lit_translucent_layer_is_darkened_before_the_blend(void)
+{
+   glb_ds1edit.mode = MOD_L;
+   s_floor[0].bt_idx = B_FLOOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 1, px(90, 22));      /* opaque layer: dark[1][s] */
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 1, px(95, 22));      /* the lit floor under it   */
+
+   s_cof[0].lay_inf[0].trans_a = 1;
+   s_cof[0].lay_inf[0].trans_b = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(TBL(1, DARK_BASE + 1, DARK_BASE + 1), px(90, 22));
+   TEST_ASSERT_NOT_EQUAL(DARK_BASE + 1, px(90, 22));       /* not blend-then-darken */
+   TEST_ASSERT_NOT_EQUAL(TBL(1, DARK_BASE + 1, BODY), px(90, 22));   /* not unlit */
+}
+
+/* Mode 7 (brighten): the source goes through the brighten table, then the
+   darkness row of the light doubled, at least 0x40: light 0 -> 0x40 -> level
+   9 (renderer-113c.json draw_modes.map 7). */
+void test_mode_7_doubles_the_light_with_a_floor_of_0x40(void)
+{
+   s_cof[0].lay_inf[0].trans_a = 1;
+   s_cof[0].lay_inf[0].trans_b = 7;
+   glb_ds1edit.mode = MOD_L;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 9, px(90, 22));
+}
+
+/* ---- shadows -------------------------------------------------------------- */
+
+/* cof-shadow-level, cof-shadow-shear: the game's unit shadow (D2CMP
+   0x6fe1fec0) takes every second source row from the bottom, moves each
+   output row one pixel further left, and darkens the destination through
+   level 8, whatever trans_a says. The 4x4 diagonal at (90,22): source row 3
+   (pixel (93,25)) stays at (93,25); source row 1 (pixel (91,23)) moves to
+   (90,24); rows 0 and 2 are dropped. */
+void test_object_shadow_is_level_8_half_height_and_sheared(void)
+{
+   int x, y, n = 0;
+
+   use_diagonal_sprite();
+   s_cof[0].orderflag = 3;                      /* body never drawn: only the shadow */
+   s_cof[0].lay_inf[0].shad_a = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(90, 24));
+   for (y = 0; y < CH; y++)
+      for (x = 0; x < CW; x++)
+         if (px(x, y) != 0)
+            n++;
+   TEST_ASSERT_EQUAL_INT(2, n);
+
+   s_cof[0].lay_inf[0].trans_a = 1;             /* not dark[28]: same table */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(90, 24));
+
+   s_cof[0].lay_inf[0].shad_a = 0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(0, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(0, px(90, 24));
+}
+
+/* Inside the shadow pass, the bin's shadow tile comes before the unit's
+   shadow: the level-8 row over the shadow tile, not alpha75 over the shadow. */
+void test_unit_shadow_follows_the_bins_shadow_tile(void)
+{
+   use_diagonal_sprite();
+   s_floor[0].bt_idx = B_FLOOR;
+   s_shadow[1].bt_idx = B_SHADOW;
+   s_cof[0].orderflag = 3;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(A75(FLOOR, SHTILE), px(92, 25));
+}
+
+/* floor-level-objects-no-shadow: a floor-level unit goes into the shadow pass
+   as itself only; the game queues no shadow for it (D2Client 0x6fb2a5d0). */
+void test_floor_level_objects_cast_no_shadow(void)
+{
+   use_diagonal_sprite();
+   s_floor[0].bt_idx = B_FLOOR;
+   s_cof[0].orderflag = 1;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(FLOOR, px(90, 24));
+}
+
+/* Blended Shadows off (the game's registry option): solid index 0 for unit
+   shadows, plain copies of shadow tiles. On by default. */
+void test_blended_shadows_off_draws_solid_shadows(void)
+{
+   TEST_ASSERT_EQUAL_INT(1, s_ctx.blended_shadows);
+   use_diagonal_sprite();
+   s_floor[0].bt_idx = B_FLOOR;
+   s_shadow[1].bt_idx = B_SHADOW;
+   s_cof[0].orderflag = 3;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   s_ctx.blended_shadows = 0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(0, px(90, 24));
+   TEST_ASSERT_EQUAL_HEX8(SHTILE, px(92, 25));
+}
+
+/* ---- out of bounds and clipping ----------------------------------------- */
+
+/* Objects outside width*5 x height*5 are drawn at their real position, after
+   every pass, as wpreview_draw_oob_objects does; nothing is looked up by tile.
+   (-1, 2): dx0 = 32, dy0 = 20 -> canvas (42, 30), under the wall. */
+void test_out_of_bounds_object_is_drawn_at_its_real_position(void)
+{
+   s_wall[0].bt_idx = B_UPPER;
+   s_wall[0].orientation = 1;
+   s_obj[0].x = -1;
+   s_obj[0].y = 2;
+   s_cof[0].orderflag = 1;                      /* drawn whatever its orderflag */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(42, 30));
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(43, 31));
+   TEST_ASSERT_EQUAL_HEX8(WALL, px(44, 30));
+
+   s_obj[0].x = 6;                              /* past the right edge: x >= width * 5 */
+   s_obj[0].y = 3;                              /* dx0 = 128, dy0 = 84 -> canvas (138, 94) */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(138, 94));
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(139, 95));
+   assert_borders_intact();
+}
+
+void test_far_out_of_bounds_objects_are_clipped_safely(void)
+{
+   static const long far[][2] = {
+      { 2000000000L, 0 }, { -2000000000L, 0 }, { 0, 2000000000L }, { 0, -2000000000L },
+      { 2000000000L, 2000000000L }, { -2000000000L, -2000000000L }, { 6, 0 }, { 0, -6 }
+   };
+   int i, x, y;
+
+   s_cof[0].lay_inf[0].shad_a = 1;
+   for (i = 0; i < (int) (sizeof(far) / sizeof(far[0])); i++)
+   {
+      s_obj[0].x = far[i][0];
+      s_obj[0].y = far[i][1];
+      draw();
+      if (i < 6)
+         for (y = 0; y < CH; y++)
+            for (x = 0; x < CW; x++)
+               TEST_ASSERT_EQUAL_HEX8(0, px(x, y));
+      assert_borders_intact();
+   }
+}
+
+/* A sprite and its sheared shadow straddling the canvas edges write nothing
+   outside the canvas. */
+void test_objects_clip_at_the_canvas_edges(void)
+{
+   free_tile(&s_lay_cache[0][0]);
+   s_lay_cache[0][0] = solid_tile(30, 30, BODY);
+   s_cof[0].lay_inf[0].shad_a = 1;
+   glb_ds1edit.win_preview.x0 = 95;             /* object at canvas (-15, 22) */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(0, 22));
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(14, 51));
+   assert_borders_intact();
+   glb_ds1edit.win_preview.x0 = 80 - CW + 15;   /* right edge */
+   glb_ds1edit.win_preview.y0 = 12 - CH + 15;   /* bottom edge */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(CW - 1, CH - 1));
+   assert_borders_intact();
+   glb_ds1edit.win_preview.x0 = 80 + 10;        /* top-left corner, shadow sheared off the left */
+   glb_ds1edit.win_preview.y0 = 12 + 10;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(0, 0));
+   assert_borders_intact();
+}
+
+/* ---- editor features kept from the GPU path ------------------------------- */
+
+void test_speed_label_is_queued_in_speed_mode(void)
+{
+   s_ds1[0].objects_layer_mask = OL_SPEED;
+   s_cof[0].spd_mul = 7;
+   draw();
+   TEST_ASSERT_EQUAL_INT(2, map_sw_text_count());
+   TEST_ASSERT_EQUAL_STRING("speed =   7", map_sw_text_at(0)->text);
+   TEST_ASSERT_EQUAL_INT32(47, map_sw_text_at(0)->x);
+   TEST_ASSERT_EQUAL_INT32(15, map_sw_text_at(0)->y);
+   TEST_ASSERT_EQUAL_HEX8(0, map_sw_text_at(0)->color);
+   TEST_ASSERT_EQUAL_HEX8(255, map_sw_text_at(1)->color);
+   glb_ds1edit.mode = MOD_O;                    /* no speed info while editing objects */
+   draw();
+   TEST_ASSERT_EQUAL_INT(0, map_sw_text_count());
+}
+
+void test_frame_beyond_the_layer_uses_last_good_frame(void)
+{
+   s_cof[0].fpd = 2;
+   s_cof[0].cur_frame = 1;                      /* the layer has only frame 0 */
+   s_cof[0].lay_inf[0].last_good_frame = 0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+}
+
+void test_zoomed_offsets_follow_stretch_sprite(void)
+{
+   s_ds1[0].cur_zoom = ZM_12;
+   s_ds1[0].height_div = 2;
+   s_ds1[0].tile_w = 80;
+   s_ds1[0].tile_h = 40;
+   s_cof[0].xoffset = 3;
+   s_cof[0].lay_inf[0].off_x = 3;
+   /* dx0 = 40, dy0 = 8. stretch: 3/2 + 3/2 = 2; combined: 6/2 = 3 */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(52, 18));
+   TEST_ASSERT_EQUAL_HEX8(0, px(53, 18));
+   glb_config.stretch_sprites = FALSE;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(53, 18));
+}
+
+void test_frame_without_index_data_draws_a_placeholder(void)
+{
+   free_tile(&s_lay_cache[0][0]);               /* bitmap present, index data missing */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.placeholder, px(90, 22));
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.placeholder, px(90 + 15, 22 + 15));
+   s_lay_bmp[0][0] = NULL;                      /* nothing at all: nothing drawn, as on the GPU path */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(0, px(90, 22));
+}
+
+void test_hidden_animation_layer_draws_no_objects(void)
+{
+   int pass, x, y;
+
+   s_cof[0].lay_inf[0].shad_a = 1;
+   s_ds1[0].animations_layer_mask = 0;
+   for (pass = 0; pass < 2; pass++)
+   {
+      s_obj[0].x = pass ? -1 : 0;               /* in the map, then out of bounds */
+      s_obj[0].y = pass ? 2 : 0;
+      draw();
+      for (y = 0; y < CH; y++)
+         for (x = 0; x < CW; x++)
+            TEST_ASSERT_EQUAL_HEX8(0, px(x, y));
+   }
+}
+
+int main(void)
+{
+   UNITY_BEGIN();
+   RUN_TEST(test_object_draws_at_its_sub_cell_position);
+   RUN_TEST(test_floor_level_objects_are_drawn_before_the_walls);
+   RUN_TEST(test_floor_level_objects_are_drawn_after_the_bins_shadow_tiles);
+   RUN_TEST(test_objects_in_one_bin_are_drawn_in_insertion_order);
+   RUN_TEST(test_bins_are_drawn_row_by_row);
+   RUN_TEST(test_each_trans_b_mode_uses_its_own_table);
+   RUN_TEST(test_lit_translucent_layer_is_darkened_before_the_blend);
+   RUN_TEST(test_mode_7_doubles_the_light_with_a_floor_of_0x40);
+   RUN_TEST(test_object_shadow_is_level_8_half_height_and_sheared);
+   RUN_TEST(test_unit_shadow_follows_the_bins_shadow_tile);
+   RUN_TEST(test_floor_level_objects_cast_no_shadow);
+   RUN_TEST(test_blended_shadows_off_draws_solid_shadows);
+   RUN_TEST(test_out_of_bounds_object_is_drawn_at_its_real_position);
+   RUN_TEST(test_far_out_of_bounds_objects_are_clipped_safely);
+   RUN_TEST(test_objects_clip_at_the_canvas_edges);
+   RUN_TEST(test_speed_label_is_queued_in_speed_mode);
+   RUN_TEST(test_frame_beyond_the_layer_uses_last_good_frame);
+   RUN_TEST(test_zoomed_offsets_follow_stretch_sprite);
+   RUN_TEST(test_frame_without_index_data_draws_a_placeholder);
+   RUN_TEST(test_hidden_animation_layer_draws_no_objects);
+   return UNITY_END();
+}

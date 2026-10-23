@@ -81,6 +81,14 @@ void canvas_blit_rle_lit  (DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_
                            const uint8_t *table);   /* dst = table[src] (darkness on the sprite) */
 void canvas_blit_rle_shade(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y, int flip,
                            const uint8_t *table);   /* dst = table[dst] under opaque pixels (shadows) */
+/* The game's unit shadow (D2CMP 0x6fe1fec0): every second source row, from
+   the bottom one up, so the shadow is half height; each output row one pixel
+   left of the row below it (a shear); dst = table[dst] under opaque pixels.
+   Output row k (k = 0 the bottom) is source row h-1-2k, drawn at
+   (x - k, y + h - 1 - k): the shadow stands on the sprite's bottom line.
+   Never mirrored. Tags TABLE. */
+void canvas_blit_rle_shadow(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int32_t y,
+                            const uint8_t *table);
 /* Translucent lit layer: darken the source first, then blend, as the game does
    (DrawImage 0x6f8765e0): dst = cmap[dst*256 + dark[src]]. `tag` is the value
    written to the tag plane (CANVAS_TAG_TABLE for a normal translucent layer). */

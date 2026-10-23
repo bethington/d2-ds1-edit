@@ -45,18 +45,73 @@
  *                                editor display options.
  *   selection-tint-cm-trans      Selection keeps the GPU path's 50 % look
  *                                through CM_TRANS (maintainer decision).
- *   shadow-tile-bin-inferred     Shadow tiles are binned like walls (one row
- *                                up) and drawn after the bin's floor-level
- *                                units; inferred, not traced.
+ *   shadow-tile-bin-order        Shadow tiles are binned like walls (one row
+ *                                up) and come first in their bin's shadow
+ *                                list, before its units (D2Client 0x6fb2a5d0
+ *                                appends a room's tile entries, then its
+ *                                units; traced).
  *
- * The unit slots of the shadow and main passes (sw_bin_floor_units,
- * sw_bin_units) are where Task 10 draws objects.
+ * Objects (the game's units; ports of wpreview_draw_an_object*):
+ *
+ *   unit-bin-order               GPU: per tile, objects in drawing_order
+ *                                (sorted by sub-tile). Here: per bin (the DS1
+ *                                tile under the object), in insertion order,
+ *                                the DS1's object order (0x6fb2a500 appends;
+ *                                no depth sort).
+ *   floor-level-objects-in-shadow-pass
+ *                                GPU: all object shadows (pass 2), then all
+ *                                orderflag 1 objects (pass 3). Here: orderflag 1
+ *                                (the game's floor-layer flag) objects are
+ *                                drawn in the shadow pass, interleaved per bin
+ *                                with the other objects' shadows, after the
+ *                                bin's shadow tiles.
+ *   floor-level-objects-no-shadow
+ *                                GPU: orderflag 1 objects cast a shadow. Here:
+ *                                none; the game queues a floor-level unit as
+ *                                itself only (0x6fb2a5d0).
+ *   cof-shadow-level             GPU: a black tint with alpha 1 - L/32,
+ *                                L = trans_a ? 28 : 10. Here: the game's unit
+ *                                shadow, dst = darkness level 8 row (= alpha75
+ *                                column 0, PL2 0x3500), whatever trans_a says;
+ *                                solid index 0 with Blended Shadows off.
+ *   cof-shadow-shear             GPU: the sprite's own shape. Here: D2CMP
+ *                                0x6fe1fec0's geometry, every second row from
+ *                                the bottom (half height), each row up one
+ *                                pixel further left.
+ *   blend-mode-tables            GPU: Allegro blenders approximating each mode.
+ *                                Here: trans_b 0-4 and 6 through the D2CMP
+ *                                tables T[256*dst + src] (0x23500, 0x13500,
+ *                                0x3500, add, mul, 0x5B500); 5 and no trans_a
+ *                                opaque.
+ *   cof-mode-7-brighten          GPU: trans_b 7 is opaque. Here: the source
+ *                                through the brighten table (slot 70), then
+ *                                the darkness row of the light doubled, at
+ *                                least 0x40 (the game's hovered-unit mode).
+ *   cof-light-mod-l              GPU: objects are never lit. Here: in MOD_L an
+ *                                object is lit like a unit, one light byte at
+ *                                its position (the editor's light model), the
+ *                                source darkened before any blend.
+ *   blended-shadows-option       The game's "Blended Shadows" option (default
+ *                                on) is MAP_SW_CONTEXT.blended_shadows: off
+ *                                draws unit shadows solid index 0 and copies
+ *                                shadow tiles. The GPU path has no such option.
+ *   oob-objects-last             Objects outside the map are drawn after the
+ *                                map, shadows first, in drawing_order, as
+ *                                wpreview_draw_oob_objects does; but under the
+ *                                Allegro overlays (walkable info, cursor) that
+ *                                the GPU path draws before them.
+ *   speed-label-on-top           Speed labels are queued and drawn over the
+ *                                whole canvas; on the GPU path later sprites
+ *                                can cover them.
  *
  * Assumptions (inferred, not traced in the game; Task 13's live-frame parity
  * checks them):
  *   - A DS1 is one room, so floors are layer-major across the whole DS1.
- *   - Shadow tiles are binned like walls (one row up) and come after the
- *     bin's floor-level units in the shadow pass.
+ *   - The DS1's object order is the game's unit order inside a bin (the
+ *     game's room unit list order is not traced).
+ *   - The unit shadow stands on the sprite's bottom line, at the sprite's
+ *     own x for its bottom row.
+ *   - An object is lit by one light byte, taken at its sub-cell anchor.
  *   - Corner lights l0..l3 are top-left, top-right, bottom-right,
  *     bottom-left, and the flat test (< 10) is on light bytes, not levels.
  *   - The editor's MOD_L brightness (0..255) is the game's light byte.
@@ -152,6 +207,7 @@ int map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx, int32_t light_x, in
    ctx->placeholder = palette_find_closest(&glb_ds1edit.vga_pal[pal_idx], 255, 0, 255);
    ctx->light_x     = light_x;
    ctx->light_y     = light_y;
+   ctx->blended_shadows = 1;          /* the game's default (renderer-113c.json) */
    return 1;
 }
 
@@ -488,7 +544,12 @@ static void sw_draw_s(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
          case 1:  canvas_blit_rle(cv, spr, sx, y1, 0);                  break;
          /* 3, the default: the game's shadow tile, DrawShadowTile with
             a = 0xc0 -> d = alpha75[256*d + s] (Blended Shadows on) */
-         case 3:  canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->shadow); break;
+         case 3:
+            if (ctx->blended_shadows)
+               canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->shadow);
+            else
+               canvas_blit_rle(cv, spr, sx, y1, 0);   /* Blended Shadows off */
+            break;
          case 2:  canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->fade);   break;   /* editor */
          default:                                                       break;
          }
@@ -795,6 +856,294 @@ static void sw_tile_grid(DS1_CANVAS *cv, int ds1_idx)
                   mx - i * tw / 2, my + i * th / 2, 255);
 }
 
+/* ---- objects ------------------------------------------------------------------
+   Ports of wpreview_draw_an_object and wpreview_draw_an_object_shad
+   (preview.c) for one object, drawn the game's way: the COF layer's draw
+   mode through its D2CMP table, lit in MOD_L, and the unit shadow of D2CMP
+   0x6fe1fec0. Where each object goes is decided by the passes below. */
+
+/* Solid index 0: the unit shadow with Blended Shadows off. */
+static const uint8_t s_zero_row[256];
+
+/* A sprite position in map pixels that no canvas can reach; beyond it an
+   object is skipped rather than its offsets added in 32 bits. */
+#define SW_OBJ_FAR ((int64_t) 1 << 28)
+
+static long sw_floor_div5(long v)
+{
+   return (v >= 0) ? (v / 5L) : -((-v + 4L) / 5L);
+}
+
+/* The editor's test (editobj_is_out_of_bounds): outside width*5 x height*5. */
+static int sw_object_oob(const DS1_S *d, int o)
+{
+   const OBJ_S *ob = &d->obj[o];
+
+   return (ob->x < 0) || (ob->x >= (long) d->width * 5) ||
+          (ob->y < 0) || (ob->y >= (long) d->height * 5);
+}
+
+/* The object's COF, or NULL when it has nothing to draw (as the GPU path). */
+static COF_S *sw_object_cof(const DS1_S *d, int o)
+{
+   int    desc = d->obj[o].desc_idx;
+   COF_S *cof;
+
+   if ((glb_ds1edit.obj_desc == NULL) || (desc < 0) || (desc >= glb_ds1edit.obj_desc_num))
+      return NULL;
+   if (glb_ds1edit.obj_desc[desc].usage_count == 0)
+      return NULL;
+   cof = glb_ds1edit.obj_desc[desc].cof;
+   if ((cof == NULL) || (cof->fpd == 0) || (cof->lay == 0) || (cof->priority == NULL))
+      return NULL;
+   if ((cof->cur_dir < 0) || ((cof->dir > 0) && (cof->cur_dir >= cof->dir)))
+      return NULL;
+   return cof;
+}
+
+/* Floor-level object: the game's floor-layer flag (death mode or flagged
+   units, D2Client 0x6fb2a5d0), which is the editor's orderflag 1. */
+static int sw_object_floor_level(const COF_S *cof)
+{
+   return cof->orderflag == 1;
+}
+
+/* Frame f of a layer. Without index data but with a bitmap the decode
+   failed half-way: the placeholder box for the body, nothing for a shadow. */
+static const DS1_RLE *sw_layer_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
+                                      LAY_INF_S *lay, int f, int placeholder)
+{
+   CACHED_TILE        *ct = NULL;
+   DS1EDIT_INDEX_FRAME fr;
+   int                 mul, div, side;
+
+   if ((f < 0) || (f >= lay->bmp_num))
+      return NULL;
+   if (lay->cache != NULL)
+      ct = lay->cache[f];
+   if ((ct != NULL) && (ct->indices != NULL) && (ct->width > 0) && (ct->height > 0))
+   {
+      sw_frame_view(ct->indices, ct->width, ct->height, &fr);
+      return spritecache_get(ct, &fr, sw_zoom(ds1_idx));
+   }
+   if (!placeholder || (lay->bmp == NULL) || (lay->bmp[f] == NULL))
+      return NULL;
+   spritecache_log_failure_once(&lay->bmp[f], "a COF layer frame");
+   if (!sc_zoom_ratio(sw_zoom(ds1_idx), &mul, &div))
+      return NULL;
+   side = 16 * mul / div;
+   return spritecache_placeholder(side > 0 ? side : 1, side > 0 ? side : 1, ctx->placeholder);
+}
+
+/* One body layer in its draw mode (renderer-113c.json draw_modes): mode =
+   trans_b when trans_a is set, else 5. 0-4 and 6 blend through their table,
+   the source darkened first when lit; 7 remaps the source through the
+   brighten table, then through the darkness row of the light doubled (at
+   least 0x40); 5 and anything else is opaque, lit or not. `light` is the
+   game's light byte, 255 = none. */
+static void sw_draw_layer(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const DS1_RLE *spr,
+                          int32_t x, int32_t y, const LAY_INF_S *lay, int light)
+{
+   const SW_TABLES *t = ctx->tables;
+   const uint8_t   *blend, *dark, *bright;
+   uint8_t          src[256];
+   int              mode = lay->trans_a ? lay->trans_b : 5, i;
+
+   if (mode == 7)
+   {
+      light = (light * 2 > 0xff) ? 0xff : (light * 2 < 0x40) ? 0x40 : light * 2;
+      dark = sw_tables_dark(t, light);
+      bright = sw_tables_bright(t);
+      if (bright == NULL)
+         return;
+      if (dark != NULL)
+      {
+         for (i = 0; i < 256; i++)
+            src[i] = dark[bright[i]];
+         bright = src;
+      }
+      canvas_blit_rle_lit(cv, spr, x, y, 0, bright);
+      return;
+   }
+
+   dark = sw_tables_dark(t, light);
+   blend = ((mode >= 0) && (mode <= 6) && (mode != 5)) ? sw_tables_blend(t, mode) : NULL;
+   if (blend != NULL)
+   {
+      if (dark != NULL)
+         canvas_blit_rle_cmap_lit(cv, spr, x, y, 0, blend, dark, CANVAS_TAG_TABLE);
+      else
+         canvas_blit_rle_cmap(cv, spr, x, y, 0, blend);
+   }
+   else if (dark != NULL)
+      canvas_blit_rle_lit(cv, spr, x, y, 0, dark);
+   else
+      canvas_blit_rle(cv, spr, x, y, 0);
+}
+
+/* Object o's body (shadow = 0) or its shadow (shadow = 1). */
+static void sw_draw_object(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx, int o,
+                           int shadow)
+{
+   DS1_S         *d = &glb_ds1[ds1_idx];
+   COF_S         *cof = sw_object_cof(d, o);
+   LAY_INF_S     *lay;
+   const DS1_RLE *spr;
+   const uint8_t *shade;
+   int            c, f, p, stretch, light = 255;
+   int            mul = d->height_mul, div = d->height_div;
+   int64_t        dx0, dy0, dx, dy;
+   UBYTE          new_frame;
+   char           label[48];
+
+   if (cof == NULL)
+      return;
+   new_frame = (UBYTE) (cof->cur_frame + d->obj[o].frame_delta);
+   while (new_frame >= cof->fpd)
+      new_frame -= cof->fpd;
+
+   dx0 = (((int64_t) d->obj[o].y - 2) * -d->tile_w / 10) +
+         (((int64_t) d->obj[o].x + 3) * d->tile_w / 10);
+   dy0 = 4 + (((int64_t) d->obj[o].y - 2) * d->tile_h / 10) +
+         (((int64_t) d->obj[o].x + 3) * d->tile_h / 10);
+   if ((dx0 < -SW_OBJ_FAR) || (dx0 > SW_OBJ_FAR) || (dy0 < -SW_OBJ_FAR) || (dy0 > SW_OBJ_FAR))
+      return;
+   stretch = !((d->cur_zoom == ZM_11) || (d->cur_zoom == ZM_21) ||
+               (glb_config.stretch_sprites != TRUE));
+   if (!shadow && (glb_ds1edit.mode == MOD_L))
+      light = sw_light_at(ctx, (int) dx0, (int) dy0);   /* cof-light-mod-l */
+   shade = ctx->blended_shadows ? ctx->tables->dark[8] : s_zero_row;
+
+   for (c = 0; c < cof->lay; c++)
+   {
+      p = cof->cur_dir * cof->lay * cof->fpd + c + new_frame * cof->lay;
+      p = cof->priority[p];
+      if (p >= COMPOSIT_NB)
+         continue;
+      lay = &cof->lay_inf[p];
+      if (shadow && (lay->shad_a == 0))
+         continue;
+      if ((lay->bmp == NULL) && (lay->cache == NULL))
+         continue;
+      f = (new_frame >= lay->bmp_num) ? lay->last_good_frame : new_frame;
+      spr = sw_layer_sprite(ctx, ds1_idx, lay, f, !shadow);
+      if (spr == NULL)
+         continue;
+
+      if (shadow || stretch)
+      {
+         /* the two offsets rounded separately, as the GPU stretch and
+            shadow paths do */
+         dx = dx0 - glb_ds1edit.win_preview.x0 + (cof->xoffset * mul / div) + (lay->off_x * mul / div);
+         dy = dy0 - glb_ds1edit.win_preview.y0 + (cof->yoffset * mul / div) + (lay->off_y * mul / div);
+      }
+      else
+      {
+         dx = dx0 - glb_ds1edit.win_preview.x0 + (cof->xoffset + lay->off_x) * mul / div;
+         dy = dy0 - glb_ds1edit.win_preview.y0 + (cof->yoffset + lay->off_y) * mul / div;
+      }
+      if ((dx < -SW_OBJ_FAR) || (dx > SW_OBJ_FAR) || (dy < -SW_OBJ_FAR) || (dy > SW_OBJ_FAR))
+         continue;
+
+      if (shadow)
+         canvas_blit_rle_shadow(cv, spr, (int32_t) dx, (int32_t) dy, shade);
+      else
+      {
+         sw_draw_layer(cv, ctx, spr, (int32_t) dx, (int32_t) dy, lay, light);
+         if (new_frame < lay->bmp_num)
+            lay->last_good_frame = f;
+      }
+   }
+
+   if (shadow || (glb_ds1edit.mode == MOD_O))
+      return;
+   if (d->objects_layer_mask == OL_SPEED)
+   {
+      dx = dx0 - glb_ds1edit.win_preview.x0 - 44;
+      dy = dy0 - glb_ds1edit.win_preview.y0 - 8;
+      snprintf(label, sizeof(label), "speed = %3li", cof->spd_mul);
+      sw_text((int32_t) dx + 1, (int32_t) dy + 1, 0, label);
+      sw_text((int32_t) dx, (int32_t) dy, 255, label);
+   }
+}
+
+/* Objects by bin. A bin is the DS1 tile under the object (D2Client
+   0x6fb2a8b4), and inside a bin objects keep insertion order (0x6fb2a500
+   appends; no depth sort): here the DS1's object order. Rebuilt every
+   frame over the visible tiles; objects outside the map are left to
+   sw_pass_oob_objects and never index the grid. */
+static int   *s_bin_head, *s_bin_next;
+static size_t s_bin_head_cap, s_bin_next_cap;
+static int    s_bin_x0, s_bin_y0, s_bin_w, s_bin_h;
+
+static int sw_grow(int **buf, size_t *cap, size_t n)
+{
+   int *p;
+
+   if (n <= *cap)
+      return 1;
+   p = (int *) realloc(*buf, n * sizeof(int));
+   if (p == NULL)
+      return 0;
+   *buf = p;
+   *cap = n;
+   return 1;
+}
+
+static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1)
+{
+   const DS1_S *d = &glb_ds1[ds1_idx];
+   long tx, ty;
+   size_t cells, i;
+   int o;
+
+   s_bin_w = s_bin_h = 0;
+   if ((d->obj == NULL) || (d->obj_num <= 0) || (d->animations_layer_mask == 0) ||
+       (x1 < x0) || (y1 < y0))
+      return;
+   cells = (size_t) (x1 - x0 + 1) * (size_t) (y1 - y0 + 1);
+   if (!sw_grow(&s_bin_head, &s_bin_head_cap, cells) ||
+       !sw_grow(&s_bin_next, &s_bin_next_cap, (size_t) d->obj_num))
+   {
+      static int warned = 0;
+      if (!warned)
+      {
+         warned = 1;
+         fprintf(stderr, "render: out of memory binning %d objects; objects not drawn\n",
+                 d->obj_num);
+      }
+      return;
+   }
+   for (i = 0; i < cells; i++)
+      s_bin_head[i] = -1;
+   s_bin_x0 = x0;
+   s_bin_y0 = y0;
+   s_bin_w  = x1 - x0 + 1;
+   s_bin_h  = y1 - y0 + 1;
+   for (o = d->obj_num - 1; o >= 0; o--)        /* prepend backwards = append order */
+   {
+      if (sw_object_oob(d, o))
+         continue;
+      tx = sw_floor_div5(d->obj[o].x) - x0;
+      ty = sw_floor_div5(d->obj[o].y) - y0;
+      if ((tx < 0) || (tx >= s_bin_w) || (ty < 0) || (ty >= s_bin_h))
+         continue;
+      i = (size_t) ty * (size_t) s_bin_w + (size_t) tx;
+      s_bin_next[o] = s_bin_head[i];
+      s_bin_head[i] = o;
+   }
+}
+
+/* The first object of bin (c, r), -1 for none; then s_bin_next[o]. */
+static int sw_bin_first_object(int c, int r)
+{
+   c -= s_bin_x0;
+   r -= s_bin_y0;
+   if ((c < 0) || (c >= s_bin_w) || (r < 0) || (r >= s_bin_h))
+      return -1;
+   return s_bin_head[(size_t) r * (size_t) s_bin_w + (size_t) c];
+}
+
 /* ---- passes ---------------------------------------------------------------- */
 
 /* The visible tiles and the tile under the mouse. */
@@ -843,19 +1192,45 @@ static int sw_bin_cell(const SW_VIEW *v, int c, int r, int kind,
    for ((r) = (v)->y0 - 1; (r) <= (v)->y1; (r)++) \
       for ((c) = (v)->x0; (c) <= (v)->x1; (c)++)
 
-/* Task 10 slot, shadow pass: the bin's floor-level units (death mode or the
-   floor-layer flag) and unit shadows, before its shadow tiles. */
+/* Shadow pass, after the bin's shadow tiles: its units in insertion order,
+   each one as the game queues it (D2Client 0x6fb2a5d0): a floor-level unit
+   as itself, with no shadow; any other unit as its shadow. The tile under
+   the unit must be in the view, as the GPU path's per-tile test has it. */
 static void sw_bin_floor_units(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx,
                                const SW_VIEW *v, int c, int r)
 {
-   (void) cv; (void) ctx; (void) v; (void) c; (void) r;
+   const DS1_S *d = &glb_ds1[v->ds1_idx];
+   const COF_S *cof;
+   int o = sw_bin_first_object(c, r), x, y, mx, my, sel;
+
+   if ((o < 0) || !sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
+      return;
+   for (; o >= 0; o = s_bin_next[o])
+   {
+      cof = sw_object_cof(d, o);
+      if (cof == NULL)
+         continue;
+      sw_draw_object(cv, ctx, v->ds1_idx, o, sw_object_floor_level(cof) ? 0 : 1);
+   }
 }
 
-/* Task 10 slot, main pass: every unit of the bin, after the bin's walls. */
+/* Main pass, after the bin's walls: its other units in insertion order
+   (orderflag 0 and 2; any other value is never drawn, as on the GPU path). */
 static void sw_bin_units(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx,
                          const SW_VIEW *v, int c, int r)
 {
-   (void) cv; (void) ctx; (void) v; (void) c; (void) r;
+   const DS1_S *d = &glb_ds1[v->ds1_idx];
+   const COF_S *cof;
+   int o = sw_bin_first_object(c, r), x, y, mx, my, sel;
+
+   if ((o < 0) || !sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
+      return;
+   for (; o >= 0; o = s_bin_next[o])
+   {
+      cof = sw_object_cof(d, o);
+      if ((cof != NULL) && ((cof->orderflag == 0) || (cof->orderflag == 2)))
+         sw_draw_object(cv, ctx, v->ds1_idx, o, 0);
+   }
 }
 
 /* 1. Lower walls, orientation 16-19, every bin (0x6fb4ec10). */
@@ -881,16 +1256,18 @@ static void sw_pass_floors(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_V
                sw_draw_f(cv, ctx, v->ds1_idx, x, y, mx, my, sel, n);
 }
 
-/* 3. Shadow pass, per bin (0x6fb4f270). */
+/* 3. Shadow pass, per bin (0x6fb4f270): the bin's list in insertion order,
+   the room's shadow tiles first, then its units (0x6fb2a5d0 appends tile
+   entries before unit entries). */
 static void sw_pass_shadows(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_VIEW *v)
 {
    int c, r, x, y, mx, my, sel;
 
    SW_FOR_EACH_BIN(v, c, r)
    {
-      sw_bin_floor_units(cv, ctx, v, c, r);
       if (sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
          sw_draw_s(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
+      sw_bin_floor_units(cv, ctx, v, c, r);
    }
 }
 
@@ -930,6 +1307,29 @@ static void sw_pass_special(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_
             sw_draw_sp(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
 }
 
+/* Editor: objects outside the map (oob-objects-last). The game keeps them;
+   the per-bin passes never reach them, so, as wpreview_draw_oob_objects
+   does, every one is drawn at its real position after the map, shadows
+   first, in the editor's drawing order. Nothing is looked up by tile; the
+   blits clip. The warning marker and tinted labels stay the editor
+   overlay's (wpreview_draw_objects, editobj_draw_obj_lab). */
+static void sw_pass_oob_objects(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx)
+{
+   const DS1_S *d = &glb_ds1[ds1_idx];
+   int pass, i, o;
+
+   if ((d->obj == NULL) || (d->animations_layer_mask == 0))
+      return;
+   for (pass = 0; pass < 2; pass++)
+      for (i = 0; i < d->obj_num; i++)
+      {
+         o = (d->drawing_order != NULL) ? d->drawing_order[i] : i;
+         if ((o < 0) || (o >= d->obj_num) || !sw_object_oob(d, o))
+            continue;
+         sw_draw_object(cv, ctx, ds1_idx, o, pass == 0);
+      }
+}
+
 void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, int cx, int cy)
 {
    SW_VIEW v;
@@ -951,6 +1351,7 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    v.cx = cx;
    v.cy = cy;
    wpreview_get_visible_tile_bounds(ds1_idx, &v.x0, &v.x1, &v.y0, &v.y1);
+   sw_bin_objects(ds1_idx, v.x0, v.x1, v.y0, v.y1);
 
    sw_pass_lower_walls(cv, ctx, &v);
    sw_pass_floors(cv, ctx, &v);
@@ -961,6 +1362,7 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    sw_pass_roofs(cv, ctx, &v);
    if (d->special_layer_mask)
       sw_pass_special(cv, ctx, &v);
+   sw_pass_oob_objects(cv, ctx, ds1_idx);
 }
 
 /* ---- whole-map bounds (headless) -------------------------------------------
