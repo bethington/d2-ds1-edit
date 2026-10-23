@@ -103,7 +103,7 @@ void test_invalid_inputs_return_null(void)
 
 void test_placeholder_is_a_filled_box_and_reused(void)
 {
-   uint8_t back[3 * 2];
+   uint8_t back[4 * 2];
    const DS1_RLE *p = spritecache_placeholder(3, 2, 200);
    int i;
 
@@ -187,6 +187,58 @@ void test_masked_opaque_fills_the_opaque_slot(void)
    TEST_ASSERT_NULL(spritecache_find_opaque(NULL, SC_ZOOM_11));
 }
 
+/* SC_ZOOM_CENTRE (the parity gate's zoom-decimation switch): the source
+   pixel under each destination pixel's centre, floor((k + 0.5) * N), and
+   ceil(w / N - 0.5) pixels across; SC_ZOOM_LOW_X / _Y take the pixel one
+   before on that axis. Each variant is its own cache entry; at 1:1 and 2:1
+   the flag changes nothing and shares the entry. */
+void test_centre_sampling_and_its_low_variants(void)
+{
+   static uint8_t px7[7 * 5];
+   DS1EDIT_INDEX_FRAME f7;
+   uint8_t back[4 * 2];
+   const DS1_RLE *c, *lx, *lxy, *plain;
+   int x, y;
+
+   c = spritecache_get(s_px, &s_frame, SC_ZOOM_14 | SC_ZOOM_CENTRE);
+   plain = spritecache_get(s_px, &s_frame, SC_ZOOM_14);
+   TEST_ASSERT_NOT_NULL(c);
+   TEST_ASSERT_TRUE(c != plain);
+   TEST_ASSERT_EQUAL_INT(1, rle_decode(c, back, 4));
+   for (y = 0; y < 2; y++)
+      for (x = 0; x < 4; x++)
+         TEST_ASSERT_EQUAL_HEX8(s_px[(4 * y + 2) * 16 + (4 * x + 2)], back[y * 4 + x]);
+   lx = spritecache_get(s_px, &s_frame, SC_ZOOM_14 | SC_ZOOM_CENTRE | SC_ZOOM_LOW_X);
+   lxy = spritecache_get(s_px, &s_frame,
+                         SC_ZOOM_14 | SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   TEST_ASSERT_TRUE((lx != c) && (lxy != lx));
+   TEST_ASSERT_EQUAL_INT(1, rle_decode(lx, back, 4));
+   TEST_ASSERT_EQUAL_HEX8(s_px[2 * 16 + 1], back[0]);
+   TEST_ASSERT_EQUAL_INT(1, rle_decode(lxy, back, 4));
+   TEST_ASSERT_EQUAL_HEX8(s_px[1 * 16 + 1], back[0]);
+   /* the flag means nothing without a decimation */
+   TEST_ASSERT_EQUAL_PTR(spritecache_get(s_px, &s_frame, SC_ZOOM_11),
+                         spritecache_get(s_px, &s_frame, SC_ZOOM_11 | SC_ZOOM_CENTRE));
+
+   /* odd sizes: 7 x 5 at 1:2 -> 3 x 2 (centres 1, 3, 5 and 1, 3) */
+   for (x = 0; x < 35; x++)
+      px7[x] = (uint8_t) (x + 1);
+   memset(&f7, 0, sizeof(f7));
+   f7.width = 7;
+   f7.height = 5;
+   f7.stride = 7;
+   f7.pixels = px7;
+   f7.pixels_len = sizeof(px7);
+   c = spritecache_get(px7, &f7, SC_ZOOM_12 | SC_ZOOM_CENTRE);
+   TEST_ASSERT_NOT_NULL(c);
+   TEST_ASSERT_EQUAL_INT32(3, c->w);
+   TEST_ASSERT_EQUAL_INT32(2, c->h);
+   TEST_ASSERT_EQUAL_INT(1, rle_decode(c, back, 3));
+   for (y = 0; y < 2; y++)
+      for (x = 0; x < 3; x++)
+         TEST_ASSERT_EQUAL_HEX8(px7[(2 * y + 1) * 7 + (2 * x + 1)], back[y * 3 + x]);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -200,5 +252,6 @@ int main(void)
    RUN_TEST(test_failures_are_logged_once_per_key);
    RUN_TEST(test_opaque_is_a_separate_entry_without_skip_runs);
    RUN_TEST(test_masked_opaque_fills_the_opaque_slot);
+   RUN_TEST(test_centre_sampling_and_its_low_variants);
    return UNITY_END();
 }

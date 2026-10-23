@@ -350,7 +350,9 @@ void test_roofs_are_drawn_layer_major(void)
    the decoder's own record of the pixels it wrote (decode_sub_tile_*_mask,
    as dt1_all_zoom_make stores it on the floor tile; the DT1 bytes are gone
    by the time anything draws). */
-void test_iso_floor_block_is_opaque_including_index_zero(void)
+/* The authored iso floor block B_ISO (DT1 2) with its decoder mask: index 77
+   at map (14, 0), index 0 inside the diamond at (16, 7). */
+static void iso_floor_block(void)
 {
    uint8_t idx[32 * 15];
    uint8_t *mask = (uint8_t *) calloc(32 * 15, 1);
@@ -382,6 +384,11 @@ void test_iso_floor_block_is_opaque_including_index_zero(void)
    s_bt[B_ISO].block_idx = 0;
    s_bt[B_ISO].corner_pair_idx = -1;
 
+}
+
+void test_iso_floor_block_is_opaque_including_index_zero(void)
+{
+   iso_floor_block();
    wall(0, 0, 0, B_WIDE_LOWER, 16);             /* 40x20 of index 20 under it */
    F(0, 0, 0)->bt_idx = B_ISO;
    draw();
@@ -754,6 +761,141 @@ void test_every_walked_bin_matches_map_sw_tile_bin(void)
             TEST_ASSERT_TRUE(s_walk_seen[k][y][x] > 0);
 }
 
+/* ---- GPU-compatibility switches (the parity gate's attribution) ---------- */
+
+void test_compat_names_parse_back_to_their_bits(void)
+{
+   char bad[16];
+   int i;
+
+   for (i = 0; i < MAP_SW_COMPAT_COUNT; i++)
+   {
+      TEST_ASSERT_NOT_NULL(map_sw_compat_name(i));
+      TEST_ASSERT_EQUAL_UINT(1u << i, map_sw_compat_parse(map_sw_compat_name(i), bad, sizeof(bad)));
+      TEST_ASSERT_EQUAL_STRING("", bad);
+   }
+   TEST_ASSERT_NULL(map_sw_compat_name(MAP_SW_COMPAT_COUNT));
+   TEST_ASSERT_NULL(map_sw_compat_name(-1));
+   TEST_ASSERT_EQUAL_UINT(MAP_SW_COMPAT_ALL, map_sw_compat_parse("all", bad, sizeof(bad)));
+   TEST_ASSERT_EQUAL_UINT(0, map_sw_compat_parse("", bad, sizeof(bad)));
+   TEST_ASSERT_EQUAL_UINT(0, map_sw_compat_parse(NULL, bad, sizeof(bad)));
+   TEST_ASSERT_EQUAL_UINT(MAP_SW_COMPAT_PASS1_INTERLEAVE | MAP_SW_COMPAT_UNIT_ORDER,
+                          map_sw_compat_parse(" editor-pass1-interleave, unit-bin-order ,",
+                                              bad, sizeof(bad)));
+   TEST_ASSERT_EQUAL_UINT(0, map_sw_compat_parse("unit-bin-order,no-such-rule-at-all", bad, sizeof(bad)));
+   TEST_ASSERT_EQUAL_STRING("no-such-rule-at", bad);          /* truncated to fit */
+}
+
+void test_compat_hook_sets_the_context(void)
+{
+   map_sw_set_gpu_compat((int) MAP_SW_COMPAT_ROOF_TILE_MAJOR);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 0, 0));
+   TEST_ASSERT_EQUAL_UINT(MAP_SW_COMPAT_ROOF_TILE_MAJOR, s_ctx.gpu_compat);
+   TEST_ASSERT_NULL(s_ctx.compat);                  /* no table switch, no tables */
+   map_sw_set_gpu_compat((int) MAP_SW_COMPAT_BLEND_TABLES);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 0, 0));
+   TEST_ASSERT_NOT_NULL(s_ctx.compat);
+   map_sw_set_gpu_compat(-1);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 0, 0));
+   TEST_ASSERT_EQUAL_UINT(0, s_ctx.gpu_compat);     /* no environment variable here */
+}
+
+/* Each switch reverses the result of the game-order test above it. */
+void test_compat_interleave_draws_lower_walls_and_shadows_per_cell(void)
+{
+   F(0, 0, 0)->bt_idx = B_WIDE_FLOOR;
+   wall(1, 0, 0, B_LOWER, 16);
+   s_ctx.gpu_compat = MAP_SW_COMPAT_PASS1_INTERLEAVE;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(20, mp(80, 40));          /* cell (1,0)'s lower wall after (0,0)'s floor */
+
+   F(0, 0, 0)->bt_idx = 0;
+   wall(1, 0, 0, 0, 0);
+   S(0, 0)->bt_idx = B_WIDE_SHADOW;
+   F(1, 0, 0)->bt_idx = B_FLOOR_UP;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(12, mp(80, 0));           /* cell (1,0)'s floor over (0,0)'s shadow */
+   TEST_ASSERT_EQUAL_HEX8(31, mp(0, 0));
+}
+
+void test_compat_floor_tile_major_draws_every_layer_of_a_cell(void)
+{
+   F(0, 0, 1)->bt_idx = B_WIDE_FLOOR;
+   F(1, 0, 0)->bt_idx = B_FLOOR;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_FLOOR_TILE_MAJOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(80, 40));
+}
+
+void test_compat_prop1_sorts_floor_and_wall_layers(void)
+{
+   F(0, 0, 0)->bt_idx = B_FLOOR;
+   F(0, 0, 0)->prop1 = 9;
+   F(0, 0, 1)->bt_idx = B_FLOOR2;
+   F(0, 0, 1)->prop1 = 0;
+   wall(1, 0, 0, B_UPPER, 1);
+   Wl(1, 0, 0)->prop1 = 9;
+   wall(1, 0, 1, B_UPPER2, 1);
+   Wl(1, 0, 1)->prop1 = 0;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_LAYER_ORDER_PROP1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(0, 0));            /* prop1 9 last */
+   TEST_ASSERT_EQUAL_HEX8(40, mp(80, 40));
+   /* the same with the floors drawn cell by cell */
+   s_ctx.gpu_compat |= MAP_SW_COMPAT_FLOOR_TILE_MAJOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(0, 0));
+}
+
+void test_compat_roof_tile_major_draws_every_layer_of_a_cell(void)
+{
+   wall(0, 0, 1, B_WIDE_ROOF, 15);
+   wall(1, 0, 0, B_ROOF, 15);
+   s_ctx.gpu_compat = MAP_SW_COMPAT_ROOF_TILE_MAJOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(50, mp(80, 40));
+}
+
+void test_compat_floor_index0_keeps_index_zero_transparent(void)
+{
+   iso_floor_block();
+   wall(0, 0, 0, B_WIDE_LOWER, 16);
+   F(0, 0, 0)->bt_idx = B_ISO;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_FLOOR_INDEX0;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(77, mp(14, 0));
+   TEST_ASSERT_EQUAL_HEX8(20, mp(16, 7));           /* index 0: the lower wall shows */
+}
+
+void test_compat_shadow_tile_table_is_the_gpu_tint(void)
+{
+   F(0, 0, 0)->bt_idx = B_FLOOR;
+   S(0, 0)->bt_idx = B_SHADOW;
+   s_ds1[0].shadow_layer_mask[0] = 3;            /* default */
+   map_sw_set_gpu_compat((int) MAP_SW_COMPAT_SHADOW_TILE_TABLE);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 100000, 100000));
+   map_sw_set_gpu_compat(-1);
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.compat->tint50[10 * 256 + 30], mp(0, 0));
+   TEST_ASSERT_EQUAL_HEX8(CANVAS_TAG_TABLE, mt(0, 0));
+}
+
+/* selection-tint-cm-trans: the switch tints selection through the GPU's tint
+   as it draws it instead of CM_TRANS. */
+void test_compat_selection_tint_is_the_gpu_tint(void)
+{
+   F(0, 0, 0)->bt_idx = B_FLOOR;
+   F(0, 0, 0)->flags = FLG_SELECTED;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(TRANS_MARK, mp(0, 0));
+   map_sw_set_gpu_compat((int) MAP_SW_COMPAT_SELECTION_TINT);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 100000, 100000));
+   map_sw_set_gpu_compat(-1);
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.compat->tint50[0 * 256 + 10], mp(0, 0));
+   TEST_ASSERT_TRUE(s_ctx.trans == s_ctx.compat->tint50);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -787,5 +929,14 @@ int main(void)
    RUN_TEST(test_sprites_clip_at_the_canvas_edges);
    RUN_TEST(test_walls_of_overlapping_cells_follow_row_major_bin_order);
    RUN_TEST(test_every_walked_bin_matches_map_sw_tile_bin);
+   RUN_TEST(test_compat_names_parse_back_to_their_bits);
+   RUN_TEST(test_compat_hook_sets_the_context);
+   RUN_TEST(test_compat_interleave_draws_lower_walls_and_shadows_per_cell);
+   RUN_TEST(test_compat_floor_tile_major_draws_every_layer_of_a_cell);
+   RUN_TEST(test_compat_prop1_sorts_floor_and_wall_layers);
+   RUN_TEST(test_compat_roof_tile_major_draws_every_layer_of_a_cell);
+   RUN_TEST(test_compat_floor_index0_keeps_index_zero_transparent);
+   RUN_TEST(test_compat_shadow_tile_table_is_the_gpu_tint);
+   RUN_TEST(test_compat_selection_tint_is_the_gpu_tint);
    return UNITY_END();
 }

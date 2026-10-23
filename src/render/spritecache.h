@@ -40,6 +40,21 @@ int  sc_zoom_ratio(int zoom, int *mul, int *div);
    decimates to nothing. */
 int  sc_zoom_frame(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME *dst);
 
+/* Flag OR'ed into a zoom code passed to the spritecache_get* calls: at 1:N
+   decimate at each destination pixel's centre, source pixel floor((k + 0.5)
+   * N), ceil(w / N - 0.5) pixels across -- the GPU path's nearest-texel
+   sampling of a bitmap drawn N times smaller. Without the flag the copy keeps
+   index_buf_scale_down's pixel k * w / dw. Used only by the parity gate's
+   zoom-decimation switch (map_sw.h); 2:1 and 1:1 are the same either way. */
+#define SC_ZOOM_CENTRE 0x200
+/* With SC_ZOOM_CENTRE: take the source pixel one before the centre on that
+   axis, floor((k + 0.5) * N) - 1. A GPU's rasteriser may round a texel
+   coordinate that falls exactly on a texel boundary either way; the parity
+   gate renders these variants to recognise either choice. */
+#define SC_ZOOM_LOW_X  0x400
+#define SC_ZOOM_LOW_Y  0x800
+int  sc_zoom_frame_centre(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME *dst);
+
 /* Index 0 is transparent: it becomes skip bytes, never copy pixels. */
 int  rle_encode(const DS1EDIT_INDEX_FRAME *f, DS1_RLE *out);
 

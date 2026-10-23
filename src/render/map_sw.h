@@ -21,6 +21,7 @@
 #ifndef DS1EDIT_RENDER_MAP_SW_H
 #define DS1EDIT_RENDER_MAP_SW_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "render/canvas.h"
@@ -32,6 +33,18 @@ typedef struct MAP_SW_TEXT
    uint8_t color;
    char    text[48];
 } MAP_SW_TEXT;
+
+/* The GPU path's blends as palette tables (the compat switches below): each
+   continuous formula of preview.c evaluated on the palette's RGB and snapped
+   to the nearest entry, as CM_TRANS is. */
+typedef struct MAP_SW_COMPAT_TABLES
+{
+   uint8_t blend[7][65536];      /* [mode][dst*256 + src]; 5 unused           */
+   uint8_t shade[2][256];        /* GPU unit shadow dst*L/32, L = 10, 28      */
+   uint8_t tint50[65536];        /* wpreview_draw_trans_bitmap(0.5) as drawn:
+                                    0.25 src + 0.5 dst (tint (a,a,a,a) under
+                                    the non-premultiplied blender)           */
+} MAP_SW_COMPAT_TABLES;
 
 typedef struct MAP_SW_CONTEXT
 {
@@ -48,7 +61,55 @@ typedef struct MAP_SW_CONTEXT
                                         default: unit shadows through darkness
                                         level 8, shadow tiles through alpha75;
                                         0: solid index 0 / plain shadow tiles   */
+   unsigned         gpu_compat;      /* MAP_SW_COMPAT_* bits; 0 in normal use   */
+   int              zoom_low;        /* with the zoom-decimation switch: the
+                                        SC_ZOOM_LOW_X / _Y texel variants, from
+                                        DS1EDIT_SW_ZOOM_LOW=x|y|xy (test hook)  */
+   int              hide_objects;    /* 1: draw no object at all (test hook
+                                        DS1EDIT_SW_HIDE_OBJECTS=1, the game-
+                                        truth check's object mask)            */
+   const MAP_SW_COMPAT_TABLES *compat; /* GPU-formula tables, or NULL        */
 } MAP_SW_CONTEXT;
+
+/* ---- GPU-compatibility switches (the parity gate's attribution) ------------
+   Each bit puts back the GPU path's behaviour (preview.c) for one named
+   parity rule, so scripts/equivalence/renderer_parity.py can render the same
+   view with a rule on and off and count, per rule, exactly the pixels it
+   changes; with every bit set the canvas must match the GPU path except where
+   a table blend snaps a continuous blend to the palette. Never set in normal
+   use: the environment variable DS1EDIT_SW_GPU_COMPAT=<rule>[,<rule>...] (or
+   "all") sets them for a run, read by map_sw_prepare_context, as
+   DS1EDIT_SW_BAND_PIXELS is a test hook for banding. The names are the rule
+   names of map_sw.c's header. */
+#define MAP_SW_COMPAT_PASS1_INTERLEAVE   (1u << 0)  /* editor-pass1-interleave            */
+#define MAP_SW_COMPAT_LAYER_ORDER_PROP1  (1u << 1)  /* editor-layer-order-prop1           */
+#define MAP_SW_COMPAT_ROOF_TILE_MAJOR    (1u << 2)  /* roof-layer-major                   */
+#define MAP_SW_COMPAT_FLOOR_TILE_MAJOR   (1u << 3)  /* floor-layer-major                  */
+#define MAP_SW_COMPAT_FLOOR_INDEX0       (1u << 4)  /* iso-floor-index0-transparent       */
+#define MAP_SW_COMPAT_WALL_BIN_ROW       (1u << 5)  /* wall-bin-row-up                    */
+#define MAP_SW_COMPAT_SHADOW_TILE_ORDER  (1u << 6)  /* shadow-tile-bin-order              */
+#define MAP_SW_COMPAT_UNIT_ORDER         (1u << 7)  /* unit-bin-order                     */
+#define MAP_SW_COMPAT_FLOOR_UNITS_PASS   (1u << 8)  /* floor-level-objects-in-shadow-pass */
+#define MAP_SW_COMPAT_FLOOR_UNITS_SHADOW (1u << 9)  /* floor-level-objects-no-shadow      */
+#define MAP_SW_COMPAT_SHADOW_SHEAR       (1u << 10) /* cof-shadow-shear                   */
+#define MAP_SW_COMPAT_SHADOW_LEVEL       (1u << 11) /* cof-shadow-level                   */
+#define MAP_SW_COMPAT_SHADOW_TILE_TABLE  (1u << 12) /* shadow-tile-table                  */
+#define MAP_SW_COMPAT_BLEND_TABLES       (1u << 13) /* blend-mode-tables                  */
+#define MAP_SW_COMPAT_MODE7              (1u << 14) /* cof-mode-7-brighten                */
+#define MAP_SW_COMPAT_ZOOM_CENTRE        (1u << 15) /* zoom-decimation                    */
+#define MAP_SW_COMPAT_SELECTION_TINT     (1u << 16) /* selection-tint-cm-trans            */
+#define MAP_SW_COMPAT_COUNT              17
+#define MAP_SW_COMPAT_ALL                ((1u << MAP_SW_COMPAT_COUNT) - 1u)
+
+/* The rule name of bit i (0 <= i < MAP_SW_COMPAT_COUNT), NULL otherwise. */
+const char *map_sw_compat_name(int i);
+/* Parses "rule,rule,..." or "all" (spaces ignored, empty = 0). Returns the
+   mask; on an unknown name returns 0 and copies it (truncated) to bad. */
+unsigned    map_sw_compat_parse(const char *list, char *bad, size_t bad_cap);
+/* The mask in force for the next map_sw_prepare_context: the test hook's
+   value when set (>= 0), else DS1EDIT_SW_GPU_COMPAT. -1 clears the hook. */
+void        map_sw_set_gpu_compat(int mask);
+unsigned    map_sw_gpu_compat(void);
 
 int  map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx,
                             int32_t light_x, int32_t light_y);
@@ -91,6 +152,14 @@ int64_t map_sw_band_margin(int ds1_idx);
 int  map_sw_plan_bands(int64_t w, int64_t h, int64_t margin, int with_tags, int32_t *band_h);
 /* The band budget in force (MAP_SW_BAND_PIXELS unless the test hook changed it). */
 int64_t map_sw_band_budget(void);
+/* The budget a w x h picture with this margin is planned and rendered with:
+   the default band budget, grown when the margin alone (a map with very tall
+   sprites, at 2:1 in particular) leaves it fewer than MAP_SW_BAND_MIN_ROWS
+   rows, up to MAP_SW_BAND_PIXELS_CEILING pixel-planes. A budget set through
+   the test hook is never grown. */
+#define MAP_SW_BAND_MIN_ROWS       256
+#define MAP_SW_BAND_PIXELS_CEILING ((int64_t) 1024 * 1024 * 1024)
+int64_t map_sw_band_budget_for(int64_t w, int64_t h, int64_t margin, int with_tags);
 /* Pixels (all planes) of the band canvas the last render_banded allocated. */
 int64_t map_sw_last_band_canvas_pixels(void);
 

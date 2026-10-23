@@ -276,6 +276,20 @@ static void wpreview_draw_bitmap(ALLEGRO_BITMAP *bmp, int x, int y)
 }
 #endif /* DS1EDIT_PERF_LOG */
 
+/* A 1:1 bitmap extent as drawn at the map's zoom, rounded up. The GPU path
+   draws the 1:1 bitmaps scaled (wpreview_draw_bitmap); its off-view tests
+   compared the unscaled size, so at 2:1 a sprite whose top half lies above the
+   view was culled although its scaled lower half reaches into it (found by
+   the Task 13 parity gate: missing floors along the top edge, windowed 2:1). */
+static int wpreview_scaled_extent(int ds1_idx, int v)
+{
+   int mul = glb_ds1[ds1_idx].height_mul, div = glb_ds1[ds1_idx].height_div;
+
+   if ((mul <= 0) || (div <= 0))
+      return v;
+   return (v * mul + div - 1) / div;
+}
+
 static void wpreview_draw_trans_bitmap(ALLEGRO_BITMAP *bmp, int x, int y, float alpha)
 {
    int mul = 1, div = 1;
@@ -633,7 +647,7 @@ void wpreview_draw_s(int ds1_idx, int x, int y, int mx, int my, int z,
       y1 += glb_ds1[ds1_idx].tile_h; // shadow, like walls, are lower than floors
                                      //    (and than roofs) by 80 pixels
 
-      if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+      if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
          continue;
       if (y1 >= glb_ds1edit.win_preview.h)
          continue;
@@ -825,7 +839,7 @@ void wpreview_draw_f(int ds1_idx, int x, int y, int mx, int my, int z, int selec
 
       y1 = my - glb_ds1edit.win_preview.y0 -
            bt_ptr->zero_line * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
-      if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+      if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
          continue;
       if (y1 >= glb_ds1edit.win_preview.h)
          continue;
@@ -1058,7 +1072,7 @@ void wpreview_draw_w(int ds1_idx, int x, int y, int mx, int my, int z,
       y1 = my - glb_ds1edit.win_preview.y0 -
            bt_ptr->zero_line * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
       y1 += glb_ds1[ds1_idx].tile_h; // walls are lower than floors (and than roofs) by 80 pixels
-      if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+      if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
          continue;
       if (y1 >= glb_ds1edit.win_preview.h)
          continue;
@@ -1152,7 +1166,7 @@ void wpreview_draw_w(int ds1_idx, int x, int y, int mx, int my, int z,
             y1 = my - glb_ds1edit.win_preview.y0 -
                  bt_ptr->zero_line * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
             y1 += glb_ds1[ds1_idx].tile_h; // walls are lower than floors (and than roofs) by 80 pixels
-            if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+            if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
                continue;
             if (y1 >= glb_ds1edit.win_preview.h)
                continue;
@@ -1239,7 +1253,7 @@ void wpreview_draw_r(int ds1_idx, int x, int y, int mx, int my, int z,
       // roof height
       y1 -= bt_ptr->roof_y * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
 
-      if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+      if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
          continue;
       if (y1 >= glb_ds1edit.win_preview.h)
          continue;
@@ -1395,7 +1409,7 @@ void wpreview_draw_sp(int ds1_idx, int x, int y, int mx, int my, int z,
       y1 = my - glb_ds1edit.win_preview.y0 -
            bt_ptr->zero_line * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
       y1 += glb_ds1[ds1_idx].tile_h; // walls are lower than floors (and than roofs) by 80 pixels
-      if ((y1 + al_get_bitmap_height(tmp_bmp)) < 0)
+      if ((y1 + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(tmp_bmp))) < 0)
          continue;
       if (y1 >= glb_ds1edit.win_preview.h)
          continue;
@@ -1954,7 +1968,8 @@ void wpreview_draw_an_object(int ds1_idx, int o)
          dy = dy0 - glb_ds1edit.win_preview.y0 +
               (cof->yoffset + lay->off_y) * o_mul / o_div;
       }
-      if (((dx + al_get_bitmap_width(bmp)) < 0) || ((dy + al_get_bitmap_height(bmp)) < 0))
+      if (((dx + wpreview_scaled_extent(ds1_idx, al_get_bitmap_width(bmp))) < 0) ||
+          ((dy + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(bmp))) < 0))
          continue;
       if ((dx >= glb_ds1edit.win_preview.w) ||
           (dy >= glb_ds1edit.win_preview.h))
@@ -2080,9 +2095,16 @@ void wpreview_draw_an_object_shad(int ds1_idx, int o)
       bmp = bmp_ptr[f];
       if (bmp == NULL)
          continue;
-      dx = dx0 - glb_ds1edit.win_preview.x0 + cof->xoffset + lay->off_x;
-      dy = dy0 - glb_ds1edit.win_preview.y0 + cof->yoffset + lay->off_y;
-      if (((dx + al_get_bitmap_width(bmp)) < 0) || ((dy + al_get_bitmap_height(bmp)) < 0))
+      /* cull where it is drawn: the offsets scaled as below (they were the
+         1:1 offsets, which at 2:1 culled shadows that reach into the view) */
+      dx = dx0 - glb_ds1edit.win_preview.x0 +
+           cof->xoffset * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div +
+           lay->off_x * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
+      dy = dy0 - glb_ds1edit.win_preview.y0 +
+           cof->yoffset * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div +
+           lay->off_y * glb_ds1[ds1_idx].height_mul / glb_ds1[ds1_idx].height_div;
+      if (((dx + wpreview_scaled_extent(ds1_idx, al_get_bitmap_width(bmp))) < 0) ||
+          ((dy + wpreview_scaled_extent(ds1_idx, al_get_bitmap_height(bmp))) < 0))
          continue;
       if ((dx >= glb_ds1edit.win_preview.w) ||
           (dy >= glb_ds1edit.win_preview.h))
@@ -4012,6 +4034,10 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
       return wpreview_sw_fail("%lld x %lld pixels: %s", (long long) w64, (long long) h64, problem);
    w = (int32_t) w64;
    h = (int32_t) h64;
+   /* image pixel (0, 0) is this map pixel (tile (0, 0)'s anchor is (0, 0));
+      the parity gate maps game coordinates into the picture with it */
+   printf("headless mode : software map origin %ld %ld, %d x %d\n",
+          (long) minx, (long) miny, w, h);
 
    banded = map_sw_plan_bands(w, h, map_sw_band_margin(ds1_idx), out_indices != NULL, &band_h);
    if (banded < 0)
@@ -4019,7 +4045,8 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
                               "above and below it) needs more than the band budget of %lld "
                               "pixel-planes at this width",
                               w, h, (int) (2 * map_sw_band_margin(ds1_idx) + 1),
-                              (long long) map_sw_band_budget());
+                              (long long) map_sw_band_budget_for(w, h, map_sw_band_margin(ds1_idx),
+                                                                 out_indices != NULL));
    if (banded && !wpreview_sw_has_bmp_extension(out_image))
       return wpreview_sw_fail("%d x %d pixels is over the single-image budget (%lld pixels) and "
                               "is written in bands, which needs a .bmp output name",

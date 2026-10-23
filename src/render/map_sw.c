@@ -43,13 +43,29 @@
  *                                table, alpha75 (PL2 0x3500; DrawShadowTile,
  *                                a = 0xc0, Blended Shadows on). Modes 0-2 stay
  *                                editor display options.
- *   selection-tint-cm-trans      Selection keeps the GPU path's 50 % look
- *                                through CM_TRANS (maintainer decision).
+ *   selection-tint-cm-trans      Selection keeps the intended 50 % look
+ *                                through CM_TRANS (maintainer decision). The
+ *                                GPU path draws its tint (a,a,a,a) under the
+ *                                editor's non-premultiplied blender, so it
+ *                                shows 0.25 src + 0.5 dst (measured, Task 13).
  *   shadow-tile-bin-order        Shadow tiles are binned like walls (one row
  *                                up) and come first in their bin's shadow
  *                                list, before its units (D2Client 0x6fb2a5d0
  *                                appends a room's tile entries, then its
  *                                units; traced).
+ *   wall-bin-row-up              GPU: a tile's upper walls, then the objects
+ *                                on that tile. Here: walls are binned one
+ *                                row up (map_sw_tile_bin, D2Common 10512),
+ *                                so bin (c, r) draws the walls of cell
+ *                                (c, r + 1) and then the objects of cell
+ *                                (c, r): an object is drawn over the walls
+ *                                of the next row's cell (same for shadow
+ *                                tiles against unit shadows). Named by the
+ *                                Task 13 gate.
+ *
+ * Each rule above that the parity gate can see has a MAP_SW_COMPAT_* switch
+ * (map_sw.h) that puts the GPU path's behaviour back, so the gate counts the
+ * pixels of each rule exactly instead of excusing them.
  *
  * Objects (the game's units; ports of wpreview_draw_an_object*):
  *
@@ -170,6 +186,211 @@ const MAP_SW_TEXT *map_sw_text_at(int i)
    return ((i >= 0) && (i < s_text_count)) ? &s_text[i] : NULL;
 }
 
+/* ---- GPU-compatibility switches (parity gate) ------------------------------ */
+
+static const char *const s_compat_names[MAP_SW_COMPAT_COUNT] = {
+   "editor-pass1-interleave",
+   "editor-layer-order-prop1",
+   "roof-layer-major",
+   "floor-layer-major",
+   "iso-floor-index0-transparent",
+   "wall-bin-row-up",
+   "shadow-tile-bin-order",
+   "unit-bin-order",
+   "floor-level-objects-in-shadow-pass",
+   "floor-level-objects-no-shadow",
+   "cof-shadow-shear",
+   "cof-shadow-level",
+   "shadow-tile-table",
+   "blend-mode-tables",
+   "cof-mode-7-brighten",
+   "zoom-decimation",
+   "selection-tint-cm-trans",
+};
+
+const char *map_sw_compat_name(int i)
+{
+   return ((i >= 0) && (i < MAP_SW_COMPAT_COUNT)) ? s_compat_names[i] : NULL;
+}
+
+unsigned map_sw_compat_parse(const char *list, char *bad, size_t bad_cap)
+{
+   unsigned mask = 0;
+   char     word[64];
+   size_t   n;
+   int      i;
+
+   if (bad != NULL && bad_cap > 0)
+      bad[0] = 0;
+   if (list == NULL)
+      return 0;
+   while (*list)
+   {
+      while ((*list == ',') || (*list == ' ') || (*list == '\t'))
+         list++;
+      if (*list == 0)
+         break;
+      for (n = 0; list[n] && (list[n] != ',') && (list[n] != ' ') && (list[n] != '\t'); n++)
+         ;
+      if (n >= sizeof(word))
+         i = -1;
+      else
+      {
+         memcpy(word, list, n);
+         word[n] = 0;
+         if (strcmp(word, "all") == 0)
+         {
+            mask |= MAP_SW_COMPAT_ALL;
+            list += n;
+            continue;
+         }
+         for (i = 0; i < MAP_SW_COMPAT_COUNT; i++)
+            if (strcmp(word, s_compat_names[i]) == 0)
+               break;
+      }
+      if ((i < 0) || (i >= MAP_SW_COMPAT_COUNT))
+      {
+         if ((bad != NULL) && (bad_cap > 0))
+         {
+            size_t c = (n < bad_cap - 1) ? n : bad_cap - 1;
+            memcpy(bad, list, c);
+            bad[c] = 0;
+         }
+         return 0;
+      }
+      mask |= 1u << i;
+      list += n;
+   }
+   return mask;
+}
+
+static int s_compat_hook = -1;
+
+void map_sw_set_gpu_compat(int mask)
+{
+   s_compat_hook = (mask >= 0) ? (int) ((unsigned) mask & MAP_SW_COMPAT_ALL) : -1;
+}
+
+/* DS1EDIT_SW_GPU_COMPAT is parsed once per distinct value; an unknown name
+   turns every switch off and says so on stderr, and the switches in force
+   are announced once on stdout so a harness can confirm them. */
+unsigned map_sw_gpu_compat(void)
+{
+   static char     last[512];
+   static int      have = 0;
+   static unsigned mask = 0;
+   const char     *env;
+   char            bad[64];
+   int             i;
+
+   if (s_compat_hook >= 0)
+      return (unsigned) s_compat_hook;
+   env = getenv("DS1EDIT_SW_GPU_COMPAT");
+   if (env == NULL)
+      env = "";
+   if (have && (strncmp(env, last, sizeof(last) - 1) == 0))
+      return mask;
+   have = 1;
+   snprintf(last, sizeof(last), "%s", env);
+   mask = map_sw_compat_parse(env, bad, sizeof(bad));
+   if (bad[0])
+      fprintf(stderr, "render: DS1EDIT_SW_GPU_COMPAT: unknown rule \"%s\"; no switch set\n", bad);
+   if (mask)
+   {
+      printf("map_sw: gpu-compat");
+      for (i = 0; i < MAP_SW_COMPAT_COUNT; i++)
+         if (mask & (1u << i))
+            printf(" %s", s_compat_names[i]);
+      printf("\n");
+      fflush(stdout);
+   }
+   return mask;
+}
+
+/* The GPU path's blends as palette tables: each continuous formula of
+   preview.c (Allegro's premultiplied blender, tint (a,a,a,a)) evaluated on
+   the palette's RGB and snapped to the nearest entry, as CM_TRANS is. Used
+   only under the switches above. */
+
+static MAP_SW_COMPAT_TABLES *s_compat_tab[ACT_MAX];
+static const SW_TABLES      *s_compat_src[ACT_MAX];
+static RGBA_PALETTE          s_compat_pal[ACT_MAX];   /* the palette they were built on */
+
+static uint8_t sw_round_channel(double v)
+{
+   return (uint8_t) ((v <= 0.0) ? 0 : (v >= 255.0) ? 255 : (int) (v + 0.5));
+}
+
+static const MAP_SW_COMPAT_TABLES *sw_compat_tables(int pal_idx, const SW_TABLES *t)
+{
+   const RGBA_PALETTE   *pal = &glb_ds1edit.vga_pal[pal_idx];
+   MAP_SW_COMPAT_TABLES *c;
+   static const double   alpha[3] = { 0.25, 0.50, 0.75 };
+   int                   m, d, s, k, level;
+   double                rd[3], rs[3], o[3];
+
+   if ((s_compat_tab[pal_idx] != NULL) && (s_compat_src[pal_idx] == t) &&
+       (memcmp(&s_compat_pal[pal_idx], pal, sizeof(*pal)) == 0))
+      return s_compat_tab[pal_idx];
+   if (s_compat_tab[pal_idx] == NULL)
+   {
+      s_compat_tab[pal_idx] = (MAP_SW_COMPAT_TABLES *) calloc(1, sizeof(MAP_SW_COMPAT_TABLES));
+      if (s_compat_tab[pal_idx] == NULL)
+         return NULL;
+   }
+   c = s_compat_tab[pal_idx];
+   for (d = 0; d < 256; d++)
+   {
+      rd[0] = pal->colors[d].r;
+      rd[1] = pal->colors[d].g;
+      rd[2] = pal->colors[d].b;
+      for (s = 0; s < 256; s++)
+      {
+         rs[0] = pal->colors[s].r;
+         rs[1] = pal->colors[s].g;
+         rs[2] = pal->colors[s].b;
+         for (m = 0; m < 7; m++)
+         {
+            if (m == 5)
+               continue;
+            for (k = 0; k < 3; k++)
+            {
+               if (m <= 2)
+                  /* tint (a,a,a,a) under the editor's non-premultiplied
+                     blender (ALPHA, INVERSE_ALPHA, set by a5_clear and after
+                     every blended draw): colour s*a weighted by alpha a */
+                  o[k] = rs[k] * alpha[m] * alpha[m] + rd[k] * (1.0 - alpha[m]);
+               else if (m == 3)
+                  o[k] = rs[k] + rd[k];                      /* ONE, ONE              */
+               else if (m == 4)
+                  o[k] = rs[k] * rd[k] / 255.0;              /* DEST_COLOR, ZERO      */
+               else
+                  o[k] = rs[k] + rd[k] * (1.0 - rs[k] / 255.0); /* ONE, INV_SRC_COLOR */
+            }
+            c->blend[m][d * 256 + s] = palette_find_closest(pal, sw_round_channel(o[0]),
+                                                            sw_round_channel(o[1]),
+                                                            sw_round_channel(o[2]));
+         }
+      }
+      for (s = 0; s < 256; s++)          /* wpreview_draw_trans_bitmap(0.5): same blender */
+         c->tint50[d * 256 + s] = palette_find_closest(
+            pal, sw_round_channel(pal->colors[s].r * 0.25 + rd[0] * 0.5),
+            sw_round_channel(pal->colors[s].g * 0.25 + rd[1] * 0.5),
+            sw_round_channel(pal->colors[s].b * 0.25 + rd[2] * 0.5));
+      for (k = 0; k < 2; k++)
+      {
+         level = k ? 28 : 10;                               /* a5_draw_shadow_sprite */
+         c->shade[k][d] = palette_find_closest(pal,
+                                               sw_round_channel(rd[0] * level / 32.0),
+                                               sw_round_channel(rd[1] * level / 32.0),
+                                               sw_round_channel(rd[2] * level / 32.0));
+      }
+   }
+   s_compat_src[pal_idx] = t;
+   s_compat_pal[pal_idx] = *pal;
+   return c;
+}
+
 /* ---- context and frame canvas ------------------------------------------- */
 
 static SW_TABLES   *s_tables[ACT_MAX];
@@ -208,6 +429,28 @@ int map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx, int32_t light_x, in
    ctx->light_x     = light_x;
    ctx->light_y     = light_y;
    ctx->blended_shadows = 1;          /* the game's default (renderer-113c.json) */
+   ctx->gpu_compat  = map_sw_gpu_compat();
+   {
+      const char *low = getenv("DS1EDIT_SW_ZOOM_LOW");
+
+      ctx->zoom_low = 0;
+      if ((low != NULL) && (strchr(low, 'x') != NULL))
+         ctx->zoom_low |= SC_ZOOM_LOW_X;
+      if ((low != NULL) && (strchr(low, 'y') != NULL))
+         ctx->zoom_low |= SC_ZOOM_LOW_Y;
+      low = getenv("DS1EDIT_SW_HIDE_OBJECTS");
+      ctx->hide_objects = (low != NULL) && (low[0] == '1');
+   }
+   if (ctx->gpu_compat & (MAP_SW_COMPAT_SHADOW_SHEAR | MAP_SW_COMPAT_SHADOW_LEVEL |
+                          MAP_SW_COMPAT_BLEND_TABLES | MAP_SW_COMPAT_SHADOW_TILE_TABLE |
+                          MAP_SW_COMPAT_SELECTION_TINT))
+   {
+      ctx->compat = sw_compat_tables(pal_idx, ctx->tables);
+      if (ctx->compat == NULL)
+         return 0;
+      if (ctx->gpu_compat & MAP_SW_COMPAT_SELECTION_TINT)
+         ctx->trans = ctx->compat->tint50;     /* the GPU's tint as it draws it */
+   }
    return 1;
 }
 
@@ -280,6 +523,15 @@ static int sw_zoom(int ds1_idx)
 {
    int z = (int) glb_ds1[ds1_idx].cur_zoom;
    return ((z < ZM_21) || (z >= ZM_MAX)) ? ZM_11 : z;
+}
+
+/* The zoom code for the sprite cache: under the zoom-decimation switch the
+   copies are sampled at each pixel's centre, as the GPU samples a scaled
+   bitmap (SC_ZOOM_CENTRE). */
+static int sw_sprite_zoom(const MAP_SW_CONTEXT *ctx, int ds1_idx)
+{
+   return sw_zoom(ds1_idx) |
+          ((ctx->gpu_compat & MAP_SW_COMPAT_ZOOM_CENTRE) ? (SC_ZOOM_CENTRE | ctx->zoom_low) : 0);
 }
 
 static void sw_frame_view(uint8_t *pixels, int w, int h, DS1EDIT_INDEX_FRAME *f)
@@ -361,7 +613,7 @@ static const DS1_RLE *sw_block_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
    {
       *w1 = ct->width;
       sw_frame_view(ct->indices, ct->width, ct->height, &f);
-      return spritecache_get(ct, &f, sw_zoom(ds1_idx));   /* NULL = decimated to nothing */
+      return spritecache_get(ct, &f, sw_sprite_zoom(ctx, ds1_idx)); /* NULL = decimated to nothing */
    }
    return sw_placeholder(ctx, ds1_idx, dt1_idx, block_idx, w1);
 }
@@ -376,13 +628,13 @@ static const DS1_RLE *sw_floor_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
 {
    CACHED_TILE        *ct = sw_block_tile(dt1_idx, block_idx);
    DS1EDIT_INDEX_FRAME f, mask;
-   int                 z = sw_zoom(ds1_idx);
+   int                 z = sw_sprite_zoom(ctx, ds1_idx);
 
    if (ct == NULL)
       return sw_placeholder(ctx, ds1_idx, dt1_idx, block_idx, w1);
    *w1 = ct->width;
    sw_frame_view(ct->indices, ct->width, ct->height, &f);
-   if (ct->opaque_mask == NULL)
+   if ((ct->opaque_mask == NULL) || (ctx->gpu_compat & MAP_SW_COMPAT_FLOOR_INDEX0))
       return spritecache_get(ct, &f, z);
    sw_frame_view(ct->opaque_mask, ct->width, ct->height, &mask);
    return spritecache_get_opaque_masked(ct, &f, &mask, z);
@@ -545,7 +797,9 @@ static void sw_draw_s(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
          /* 3, the default: the game's shadow tile, DrawShadowTile with
             a = 0xc0 -> d = alpha75[256*d + s] (Blended Shadows on) */
          case 3:
-            if (ctx->blended_shadows)
+            if ((ctx->gpu_compat & MAP_SW_COMPAT_SHADOW_TILE_TABLE) && (ctx->compat != NULL))
+               canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->compat->tint50); /* GPU's 50 % tint */
+            else if (ctx->blended_shadows)
                canvas_blit_rle_cmap(cv, spr, sx, y1, 0, ctx->shadow);
             else
                canvas_blit_rle(cv, spr, sx, y1, 0);   /* Blended Shadows off */
@@ -555,6 +809,44 @@ static void sw_draw_s(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
          }
       }
    }
+}
+
+/* The order a cell's layers are drawn in: by layer index, stable
+   (editor-layer-order-prop1), or under the switch the GPU path's prop1
+   sort (wpreview_sort_order_data; walls of orientation 10 count as 255 in
+   wpreview_draw_w, not in wpreview_draw_r). order[] gets layer indices. */
+#define SW_MAX_LAYERS 8
+enum { SW_LAYERS_FLOOR, SW_LAYERS_WALL, SW_LAYERS_ROOF };
+
+static void sw_layer_order(const MAP_SW_CONTEXT *ctx, const DS1_S *d, int x, int y,
+                           int which, int order[SW_MAX_LAYERS])
+{
+   ORDER_DATA_S od[SW_MAX_LAYERS];
+   int n, num = (which == SW_LAYERS_FLOOR) ? d->floor_num : d->wall_num;
+
+   if (num > SW_MAX_LAYERS)
+      num = SW_MAX_LAYERS;
+   for (n = 0; n < SW_MAX_LAYERS; n++)
+      order[n] = n;
+   if (!(ctx->gpu_compat & MAP_SW_COMPAT_LAYER_ORDER_PROP1))
+      return;
+   for (n = 0; n < num; n++)
+   {
+      od[n].idx = n;
+      if (which == SW_LAYERS_FLOOR)
+         od[n].height = d->floor_buff[(y * d->floor_line) + (x * d->floor_num) + n].prop1;
+      else
+      {
+         const CELL_W_S *w = d->wall_buff + (y * d->wall_line) + (x * d->wall_num) + n;
+
+         od[n].height = w->prop1;
+         if ((which == SW_LAYERS_WALL) && (w->orientation == 10))
+            od[n].height = 255;
+      }
+   }
+   wpreview_sort_order_data(od, num);
+   for (n = 0; n < num; n++)
+      order[n] = od[n].idx;
 }
 
 /* Floor layer n of one cell (wpreview_draw_f, one layer). */
@@ -634,9 +926,12 @@ static void sw_draw_w(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
    int32_t y1, sx;
    uint8_t l[4];
    char label[48];
+   int order[SW_MAX_LAYERS], k;
 
-   for (n = 0; n < d->wall_num; n++)
+   sw_layer_order(ctx, d, x, y, SW_LAYERS_WALL, order);
+   for (k = 0; k < d->wall_num; k++)
    {
+      n = order[k];
       if (d->wall_layer_mask[n] == 0)
          continue;
       if (IS_HIDE(w_ptr[n].flags))
@@ -926,7 +1221,7 @@ static const DS1_RLE *sw_layer_sprite(const MAP_SW_CONTEXT *ctx, int ds1_idx,
    if ((ct != NULL) && (ct->indices != NULL) && (ct->width > 0) && (ct->height > 0))
    {
       sw_frame_view(ct->indices, ct->width, ct->height, &fr);
-      return spritecache_get(ct, &fr, sw_zoom(ds1_idx));
+      return spritecache_get(ct, &fr, sw_sprite_zoom(ctx, ds1_idx));
    }
    if (!placeholder || (lay->bmp == NULL) || (lay->bmp[f] == NULL))
       return NULL;
@@ -951,6 +1246,8 @@ static void sw_draw_layer(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const DS1_R
    uint8_t          src[256];
    int              mode = lay->trans_a ? lay->trans_b : 5, i;
 
+   if ((mode == 7) && (ctx->gpu_compat & MAP_SW_COMPAT_MODE7))
+      mode = 5;                                  /* GPU: trans_b 7 is opaque */
    if (mode == 7)
    {
       light = (light * 2 > 0xff) ? 0xff : (light * 2 < 0x40) ? 0x40 : light * 2;
@@ -970,6 +1267,8 @@ static void sw_draw_layer(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const DS1_R
 
    dark = sw_tables_dark(t, light);
    blend = ((mode >= 0) && (mode <= 6) && (mode != 5)) ? sw_tables_blend(t, mode) : NULL;
+   if ((blend != NULL) && (ctx->gpu_compat & MAP_SW_COMPAT_BLEND_TABLES) && (ctx->compat != NULL))
+      blend = ctx->compat->blend[mode];          /* GPU formula, snapped */
    if (blend != NULL)
    {
       if (dark != NULL)
@@ -1048,7 +1347,18 @@ static void sw_draw_object(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_id
          continue;
 
       if (shadow)
-         canvas_blit_rle_shadow(cv, spr, (int32_t) dx, (int32_t) dy, shade);
+      {
+         const uint8_t *tab = shade;
+
+         /* cof-shadow-level's switch: the GPU's black tint, dst * L / 32 with
+            L = trans_a ? 28 : 10; cof-shadow-shear's: the sprite's own shape */
+         if ((ctx->gpu_compat & MAP_SW_COMPAT_SHADOW_LEVEL) && (ctx->compat != NULL))
+            tab = ctx->compat->shade[lay->trans_a ? 1 : 0];
+         if (ctx->gpu_compat & MAP_SW_COMPAT_SHADOW_SHEAR)
+            canvas_blit_rle_shade(cv, spr, (int32_t) dx, (int32_t) dy, 0, tab);
+         else
+            canvas_blit_rle_shadow(cv, spr, (int32_t) dx, (int32_t) dy, tab);
+      }
       else
       {
          sw_draw_layer(cv, ctx, spr, (int32_t) dx, (int32_t) dy, lay, light);
@@ -1092,12 +1402,12 @@ static int sw_grow(int **buf, size_t *cap, size_t n)
    return 1;
 }
 
-static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1)
+static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1, int drawing_order)
 {
    const DS1_S *d = &glb_ds1[ds1_idx];
    long tx, ty;
    size_t cells, i;
-   int o;
+   int o, k;
 
    s_bin_w = s_bin_h = 0;
    if ((d->obj == NULL) || (d->obj_num <= 0) || (d->animations_layer_mask == 0) ||
@@ -1122,8 +1432,12 @@ static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1)
    s_bin_y0 = y0;
    s_bin_w  = x1 - x0 + 1;
    s_bin_h  = y1 - y0 + 1;
-   for (o = d->obj_num - 1; o >= 0; o--)        /* prepend backwards = append order */
+   for (k = d->obj_num - 1; k >= 0; k--)        /* prepend backwards = append order */
    {
+      /* the unit-bin-order switch: the GPU path's sub-tile drawing_order */
+      o = (drawing_order && (d->drawing_order != NULL)) ? d->drawing_order[k] : k;
+      if ((o < 0) || (o >= d->obj_num))
+         continue;
       if (sw_object_oob(d, o))
          continue;
       tx = sw_floor_div5(d->obj[o].x) - x0;
@@ -1154,6 +1468,7 @@ typedef struct SW_VIEW
    int ds1_idx;
    int x0, x1, y0, y1;
    int cx, cy;
+   unsigned compat;                    /* MAP_SW_COMPAT_* */
 } SW_VIEW;
 
 static MAP_SW_WALK_FN s_walk_fn;
@@ -1176,7 +1491,7 @@ static int sw_bin_cell(const SW_VIEW *v, int c, int r, int kind,
    const WIN_PREVIEW_S *w = &glb_ds1edit.win_preview;
 
    *x = c;
-   *y = (kind == MAP_SW_BIN_WALL) ? r + 1 : r;
+   *y = ((kind == MAP_SW_BIN_WALL) && !(v->compat & MAP_SW_COMPAT_WALL_BIN_ROW)) ? r + 1 : r;
    if ((*x < v->x0) || (*x > v->x1) || (*y < v->y0) || (*y > v->y1))
       return 0;
    sw_cell_anchor(d, *x, *y, mx, my);
@@ -1212,8 +1527,40 @@ static void sw_bin_floor_units(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx,
       cof = sw_object_cof(d, o);
       if (cof == NULL)
          continue;
-      sw_draw_object(cv, ctx, v->ds1_idx, o, sw_object_floor_level(cof) ? 0 : 1);
+      if (!sw_object_floor_level(cof))
+         sw_draw_object(cv, ctx, v->ds1_idx, o, 1);
+      else
+      {
+         if (v->compat & MAP_SW_COMPAT_FLOOR_UNITS_SHADOW)
+            sw_draw_object(cv, ctx, v->ds1_idx, o, 1);     /* GPU: casts one */
+         if (!(v->compat & MAP_SW_COMPAT_FLOOR_UNITS_PASS))
+            sw_draw_object(cv, ctx, v->ds1_idx, o, 0);
+      }
    }
+}
+
+/* Under the floor-level-objects-in-shadow-pass switch: the GPU path's pass 3,
+   every orderflag 1 object after all the shadows, tile by tile. */
+static void sw_pass_floor_level_objects(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx,
+                                        const SW_VIEW *v)
+{
+   const DS1_S *d = &glb_ds1[v->ds1_idx];
+   const COF_S *cof;
+   int c, r, o, x, y, mx, my, sel;
+
+   for (r = v->y0; r <= v->y1; r++)
+      for (c = v->x0; c <= v->x1; c++)
+      {
+         o = sw_bin_first_object(c, r);
+         if ((o < 0) || !sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
+            continue;
+         for (; o >= 0; o = s_bin_next[o])
+         {
+            cof = sw_object_cof(d, o);
+            if ((cof != NULL) && sw_object_floor_level(cof))
+               sw_draw_object(cv, ctx, v->ds1_idx, o, 0);
+         }
+      }
 }
 
 /* Main pass, after the bin's walls: its other units in insertion order
@@ -1245,17 +1592,58 @@ static void sw_pass_lower_walls(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const
          sw_draw_w(cv, ctx, v->ds1_idx, x, y, mx, my, sel, SW_WALLS_LOWER);
 }
 
-/* 2. Floors, layer 1 then layer 2 across the DS1 as one room (0x6fac4050). */
+/* A cell's floors, all layers, in sw_layer_order. */
+static void sw_draw_cell_floors(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
+                                int x, int y, int mx, int my, int sel)
+{
+   int order[SW_MAX_LAYERS], n;
+
+   sw_layer_order(ctx, &glb_ds1[ds1_idx], x, y, SW_LAYERS_FLOOR, order);
+   for (n = 0; (n < glb_ds1[ds1_idx].floor_num) && (n < SW_MAX_LAYERS); n++)
+      sw_draw_f(cv, ctx, ds1_idx, x, y, mx, my, sel, order[n]);
+}
+
+/* 2. Floors, layer 1 then layer 2 across the DS1 as one room (0x6fac4050);
+   under the floor-layer-major switch, cell by cell, every layer of a cell. */
 static void sw_pass_floors(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_VIEW *v)
 {
    const DS1_S *d = &glb_ds1[v->ds1_idx];
-   int n, c, r, x, y, mx, my, sel;
+   int n, c, r, x, y, mx, my, sel, order[SW_MAX_LAYERS];
 
-   for (n = 0; n < d->floor_num; n++)
+   if (v->compat & MAP_SW_COMPAT_FLOOR_TILE_MAJOR)
+   {
       for (r = v->y0; r <= v->y1; r++)
          for (c = v->x0; c <= v->x1; c++)
             if (sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
-               sw_draw_f(cv, ctx, v->ds1_idx, x, y, mx, my, sel, n);
+               sw_draw_cell_floors(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
+      return;
+   }
+   for (n = 0; (n < d->floor_num) && (n < SW_MAX_LAYERS); n++)
+      for (r = v->y0; r <= v->y1; r++)
+         for (c = v->x0; c <= v->x1; c++)
+            if (sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
+            {
+               sw_layer_order(ctx, d, x, y, SW_LAYERS_FLOOR, order);
+               sw_draw_f(cv, ctx, v->ds1_idx, x, y, mx, my, sel, order[n]);
+            }
+}
+
+/* Under the editor-pass1-interleave switch, the GPU path's pass 1 in place of
+   passes 1 and 2 and the shadow tiles: cell by cell, its lower walls, its
+   floors, its shadow tiles. */
+static void sw_pass_base_interleaved(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx,
+                                     const SW_VIEW *v)
+{
+   int c, r, x, y, mx, my, sel;
+
+   for (r = v->y0; r <= v->y1; r++)
+      for (c = v->x0; c <= v->x1; c++)
+         if (sw_bin_cell(v, c, r, MAP_SW_BIN_FLOOR, &x, &y, &mx, &my, &sel))
+         {
+            sw_draw_w(cv, ctx, v->ds1_idx, x, y, mx, my, sel, SW_WALLS_LOWER);
+            sw_draw_cell_floors(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
+            sw_draw_s(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
+         }
 }
 
 /* 3. Shadow pass, per bin (0x6fb4f270): the bin's list in insertion order,
@@ -1264,10 +1652,19 @@ static void sw_pass_floors(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_V
 static void sw_pass_shadows(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_VIEW *v)
 {
    int c, r, x, y, mx, my, sel;
+   int tiles = !(v->compat & MAP_SW_COMPAT_PASS1_INTERLEAVE);    /* else in pass 1 */
 
+   if (tiles && (v->compat & MAP_SW_COMPAT_SHADOW_TILE_ORDER))
+   {
+      /* GPU: every shadow tile (pass 1) before any object shadow (pass 2) */
+      SW_FOR_EACH_BIN(v, c, r)
+         if (sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
+            sw_draw_s(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
+      tiles = 0;
+   }
    SW_FOR_EACH_BIN(v, c, r)
    {
-      if (sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
+      if (tiles && sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
          sw_draw_s(cv, ctx, v->ds1_idx, x, y, mx, my, sel);
       sw_bin_floor_units(cv, ctx, v, c, r);
    }
@@ -1290,12 +1687,27 @@ static void sw_pass_main(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_VIE
 static void sw_pass_roofs(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, const SW_VIEW *v)
 {
    const DS1_S *d = &glb_ds1[v->ds1_idx];
-   int n, c, r, x, y, mx, my, sel;
+   int n, c, r, x, y, mx, my, sel, order[SW_MAX_LAYERS];
 
-   for (n = 0; n < d->wall_num; n++)
+   if (v->compat & MAP_SW_COMPAT_ROOF_TILE_MAJOR)
+   {
+      /* GPU: tile by tile, every roof layer of a tile */
       SW_FOR_EACH_BIN(v, c, r)
          if (sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
-            sw_draw_r(cv, ctx, v->ds1_idx, x, y, mx, my, sel, n);
+         {
+            sw_layer_order(ctx, d, x, y, SW_LAYERS_ROOF, order);
+            for (n = 0; (n < d->wall_num) && (n < SW_MAX_LAYERS); n++)
+               sw_draw_r(cv, ctx, v->ds1_idx, x, y, mx, my, sel, order[n]);
+         }
+      return;
+   }
+   for (n = 0; (n < d->wall_num) && (n < SW_MAX_LAYERS); n++)
+      SW_FOR_EACH_BIN(v, c, r)
+         if (sw_bin_cell(v, c, r, MAP_SW_BIN_WALL, &x, &y, &mx, &my, &sel))
+         {
+            sw_layer_order(ctx, d, x, y, SW_LAYERS_ROOF, order);
+            sw_draw_r(cv, ctx, v->ds1_idx, x, y, mx, my, sel, order[n]);
+         }
 }
 
 /* Editor: special tiles with F9 on, over everything (GPU pass 6). */
@@ -1352,19 +1764,32 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    v.ds1_idx = ds1_idx;
    v.cx = cx;
    v.cy = cy;
+   v.compat = ctx->gpu_compat;
    wpreview_get_visible_tile_bounds(ds1_idx, &v.x0, &v.x1, &v.y0, &v.y1);
-   sw_bin_objects(ds1_idx, v.x0, v.x1, v.y0, v.y1);
+   if (ctx->hide_objects)
+      s_bin_w = s_bin_h = 0;              /* no bin holds an object */
+   else
+      sw_bin_objects(ds1_idx, v.x0, v.x1, v.y0, v.y1,
+                     (v.compat & MAP_SW_COMPAT_UNIT_ORDER) != 0);
 
-   sw_pass_lower_walls(cv, ctx, &v);
-   sw_pass_floors(cv, ctx, &v);
+   if (v.compat & MAP_SW_COMPAT_PASS1_INTERLEAVE)
+      sw_pass_base_interleaved(cv, ctx, &v);
+   else
+   {
+      sw_pass_lower_walls(cv, ctx, &v);
+      sw_pass_floors(cv, ctx, &v);
+   }
    sw_pass_shadows(cv, ctx, &v);
+   if (v.compat & MAP_SW_COMPAT_FLOOR_UNITS_PASS)
+      sw_pass_floor_level_objects(cv, ctx, &v);
    if (glb_ds1edit.display_tile_grid == TG_OVERFLOOR)
       sw_tile_grid(cv, ds1_idx);        /* editor: over floors, under walls */
    sw_pass_main(cv, ctx, &v);
    sw_pass_roofs(cv, ctx, &v);
    if (d->special_layer_mask)
       sw_pass_special(cv, ctx, &v);
-   sw_pass_oob_objects(cv, ctx, ds1_idx);
+   if (!ctx->hide_objects)
+      sw_pass_oob_objects(cv, ctx, ds1_idx);
 }
 
 /* ---- banded rendering ------------------------------------------------------- */
@@ -1394,9 +1819,29 @@ int64_t map_sw_band_budget(void)
    return (s_band_budget > 0) ? s_band_budget : MAP_SW_BAND_PIXELS;
 }
 
+int64_t map_sw_band_budget_for(int64_t w, int64_t h, int64_t margin, int with_tags)
+{
+   int64_t b = map_sw_band_budget(), planes = with_tags ? 2 : 1, rows, need;
+
+   if ((s_band_budget > 0) || (w <= 0) || (h <= 0))
+      return b;                               /* the test hook is a hard limit */
+   if (margin < 0)
+      margin = 0;
+   if (margin > h)
+      margin = h;
+   rows = (h < MAP_SW_BAND_MIN_ROWS) ? h : MAP_SW_BAND_MIN_ROWS;
+   if ((w > MAP_SW_BAND_PIXELS_CEILING) || (rows + 2 * margin > MAP_SW_BAND_PIXELS_CEILING))
+      return b;
+   need = (rows + 2 * margin) * planes;
+   if (need > MAP_SW_BAND_PIXELS_CEILING / w)
+      return b;                               /* over the ceiling: refused as before */
+   need *= w;
+   return (need > b) ? need : b;
+}
+
 int map_sw_plan_bands(int64_t w, int64_t h, int64_t margin, int with_tags, int32_t *band_h)
 {
-   int64_t band_px = map_sw_band_budget();
+   int64_t band_px = map_sw_band_budget_for(w, h, margin, with_tags);
    int64_t rows, planes = with_tags ? 2 : 1;
 
    if ((w <= 0) || (h <= 0))
@@ -1537,7 +1982,8 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
    /* never allocate over the band budget: (band + both margins) rows, every plane */
    s_last_band_pixels = 0;
    if (((int64_t) band_h + 2 * margin > 0x7FFFFFFF) ||
-       ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1) > map_sw_band_budget())
+       ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1) >
+          map_sw_band_budget_for(w, h, margin, with_tags))
       return 0;
    if (!canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
       return 0;

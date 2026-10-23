@@ -983,6 +983,208 @@ void test_hidden_animation_layer_draws_no_objects(void)
    }
 }
 
+/* ---- GPU-compatibility switches (the parity gate's attribution) ---------- */
+
+/* wall-bin-row-up: bin (0,0) holds the walls of cell (0,1) and then the
+   objects of cell (0,0), so the object covers the next row's wall; the
+   switch puts the GPU's per-tile order back (a tile's walls, then its
+   objects). */
+void test_compat_wall_bin_row_draws_a_tiles_walls_before_its_objects(void)
+{
+   free_tile(&s_tiles[B_UPPER]);
+   block(B_UPPER, BT_WALL_UP, 200, 60, WALL, 110);  /* cell (0,1): canvas (-70..129, 20..79) */
+   s_wall[1].bt_idx = B_UPPER;
+   s_wall[1].orientation = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   s_ctx.gpu_compat = MAP_SW_COMPAT_WALL_BIN_ROW;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(WALL, px(90, 22));
+}
+
+/* shadow-tile-bin-order and wall-bin-row-up on shadow tiles: the shadow tile
+   of cell (0,1) is in the unit's bin (0,0) and comes first; binned at its
+   own row it comes after the unit's shadow; with every tile first (GPU
+   pass 1) it is under the unit's shadow again. */
+void test_compat_shadow_tiles_against_unit_shadows(void)
+{
+   use_diagonal_sprite();
+   s_floor[0].bt_idx = B_FLOOR;
+   s_shadow[1].bt_idx = B_SHADOW;
+   s_cof[0].orderflag = 3;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_WALL_BIN_ROW;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(A75(DK(8, FLOOR), SHTILE), px(93, 25));
+   s_ctx.gpu_compat |= MAP_SW_COMPAT_SHADOW_TILE_ORDER;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DK(8, A75(FLOOR, SHTILE)), px(93, 25));
+}
+
+/* unit-bin-order: the switch draws a bin's objects in drawing_order. */
+void test_compat_unit_order_follows_drawing_order(void)
+{
+   s_ds1[0].obj_num = 2;
+   s_order[0] = 1;
+   s_order[1] = 0;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_UNIT_ORDER;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));        /* 1, then 0 */
+   s_order[0] = 0;
+   s_order[1] = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY2, px(90, 22));
+}
+
+/* floor-level-objects-in-shadow-pass: in the game a floor-level object is
+   drawn in its bin's slot of the shadow pass, so a later bin's unit shadow
+   darkens it; under the switch it is drawn after every shadow (GPU pass 3).
+   Object 1 (tile (0,1), orderflag 3: shadow only) is offset over object 0. */
+void test_compat_floor_level_objects_after_every_shadow(void)
+{
+   s_ds1[0].obj_num = 2;
+   s_obj[1].x = 4;
+   s_obj[1].y = 5;                                  /* dx0 64, dy0 84 */
+   s_cof[1].xoffset = 16;
+   s_cof[1].yoffset = -72;                          /* -> canvas (90, 22) */
+   s_cof[1].orderflag = 3;
+   s_cof[1].lay_inf[0].shad_a = 1;
+   s_cof[0].orderflag = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DK(8, BODY), px(90, 23)); /* the 2x2 shadow's one row */
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   s_ctx.gpu_compat = MAP_SW_COMPAT_FLOOR_UNITS_PASS;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 23));
+}
+
+/* floor-level-objects-no-shadow: the switch gives a floor-level object its
+   shadow back (the sheared row 1 pixel at (90,24) is not under the body). */
+void test_compat_floor_level_objects_cast_a_shadow(void)
+{
+   use_diagonal_sprite();
+   s_cof[0].orderflag = 1;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(0, px(90, 24));
+   s_ctx.gpu_compat = MAP_SW_COMPAT_FLOOR_UNITS_SHADOW;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(90, 24));
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(93, 25));
+}
+
+/* cof-shadow-shear: the switch shades the sprite's own shape at the shadow
+   position; cof-shadow-level: through the GPU tint's table (L = trans_a ? 28
+   : 10), here the compat table built on the fixture's palette. */
+void test_compat_shadow_shape_and_level(void)
+{
+   int x, y, n = 0;
+
+   use_diagonal_sprite();
+   s_cof[0].orderflag = 3;
+   s_cof[0].lay_inf[0].shad_a = 1;
+   s_ctx.gpu_compat = MAP_SW_COMPAT_SHADOW_SHEAR;
+   draw();
+   for (y = 0; y < CH; y++)
+      for (x = 0; x < CW; x++)
+         if (px(x, y) != 0)
+            n++;
+   TEST_ASSERT_EQUAL_INT(4, n);
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(90, 22));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(92, 24));
+
+   map_sw_set_gpu_compat((int) (MAP_SW_COMPAT_SHADOW_SHEAR | MAP_SW_COMPAT_SHADOW_LEVEL));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 100000, 100000));
+   map_sw_set_gpu_compat(-1);
+   TEST_ASSERT_NOT_NULL(s_ctx.compat);
+   s_floor[0].bt_idx = B_FLOOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.compat->shade[0][FLOOR], px(90, 22));
+   s_cof[0].lay_inf[0].trans_a = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(s_ctx.compat->shade[1][FLOOR], px(90, 22));
+}
+
+/* blend-mode-tables: the switch swaps each D2CMP table for the GPU formula's
+   palette table; the cof-mode-7-brighten switch makes trans_b 7 opaque. */
+void test_compat_blend_tables_and_mode_7(void)
+{
+   int mode;
+   char msg[32];
+
+   map_sw_set_gpu_compat((int) (MAP_SW_COMPAT_BLEND_TABLES | MAP_SW_COMPAT_MODE7));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 100000, 100000));
+   map_sw_set_gpu_compat(-1);
+   TEST_ASSERT_NOT_NULL(s_ctx.compat);
+   s_floor[0].bt_idx = B_FLOOR;
+   s_cof[0].lay_inf[0].trans_a = 1;
+   for (mode = 0; mode <= 7; mode++)
+   {
+      s_cof[0].lay_inf[0].trans_b = (UBYTE) mode;
+      draw();
+      snprintf(msg, sizeof(msg), "trans_b %d", mode);
+      TEST_ASSERT_EQUAL_HEX8_MESSAGE(((mode == 5) || (mode == 7)) ? BODY
+                                        : s_ctx.compat->blend[mode][FLOOR * 256 + BODY],
+                                     px(90, 22), msg);
+   }
+}
+
+/* The GPU formulas behind the compat tables, on a grey-ramp palette. */
+void test_compat_tables_follow_the_gpu_formulas(void)
+{
+   RGBA_PALETTE *pal = &glb_ds1edit.vga_pal[0];
+   int i;
+
+   for (i = 0; i < 256; i++)
+   {
+      pal->colors[i].r = (uint8_t) i;
+      pal->colors[i].g = (uint8_t) i;
+      pal->colors[i].b = (uint8_t) i;
+   }
+   map_sw_set_gpu_compat((int) MAP_SW_COMPAT_ALL);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 0, 0));
+   map_sw_set_gpu_compat(-1);
+   /* grey ramp: the nearest entry is the value itself (index 0 is never chosen) */
+   /* tint (a,a,a,a) under the editor's non-premultiplied blender: s*a*a + d*(1-a) */
+   TEST_ASSERT_EQUAL_HEX8(85,  s_ctx.compat->blend[0][100 * 256 + 160]);  /* 10 + 75        */
+   TEST_ASSERT_EQUAL_HEX8(90,  s_ctx.compat->blend[1][100 * 256 + 160]);  /* 40 + 50        */
+   TEST_ASSERT_EQUAL_HEX8(115, s_ctx.compat->blend[2][100 * 256 + 160]);  /* 90 + 25        */
+   TEST_ASSERT_EQUAL_HEX8(90,  s_ctx.compat->tint50[100 * 256 + 160]);    /* .25s + .5d     */
+   TEST_ASSERT_EQUAL_HEX8(255, s_ctx.compat->blend[3][100 * 256 + 160]);  /* clamped add    */
+   TEST_ASSERT_EQUAL_HEX8(63,  s_ctx.compat->blend[4][100 * 256 + 160]);  /* 160 * 100/255  */
+   TEST_ASSERT_EQUAL_HEX8(197, s_ctx.compat->blend[6][100 * 256 + 160]);  /* 160 + 100*95/255 */
+   TEST_ASSERT_EQUAL_HEX8(31,  s_ctx.compat->shade[0][100]);              /* 100 * 10/32    */
+   TEST_ASSERT_EQUAL_HEX8(88,  s_ctx.compat->shade[1][100]);              /* 100 * 28/32    */
+   memset(pal, 0, sizeof(*pal));
+}
+
+/* 2:1 renders of maps with very tall sprites: the margin alone can exceed
+   the default band budget; the plan then grows it to MAP_SW_BAND_MIN_ROWS
+   rows (within the ceiling). A budget from the test hook is never grown. */
+void test_band_plan_grows_the_default_budget_for_a_tall_margin(void)
+{
+   const int64_t w = 15680, h = 7840, m = 4545;    /* act1_town at 2:1 */
+   int32_t bh = 0;
+   int64_t budget;
+
+   map_sw_set_band_budget(0, 0);
+   budget = map_sw_band_budget_for(w, h, m, 1);
+   TEST_ASSERT_TRUE(budget > MAP_SW_BAND_PIXELS);
+   TEST_ASSERT_TRUE(budget <= MAP_SW_BAND_PIXELS_CEILING);
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(w, h, m, 1, &bh));
+   TEST_ASSERT_TRUE(bh >= MAP_SW_BAND_MIN_ROWS);
+   TEST_ASSERT_TRUE(((int64_t) bh + 2 * m) * w * 2 <= budget);
+   /* a margin that leaves room for MAP_SW_BAND_MIN_ROWS keeps the default */
+   TEST_ASSERT_TRUE(map_sw_band_budget_for(1000, h, 10, 1) == MAP_SW_BAND_PIXELS);
+   /* beyond the ceiling: refused as before */
+   TEST_ASSERT_TRUE(map_sw_band_budget_for(2000000000, h, m, 1) == MAP_SW_BAND_PIXELS);
+   TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(2000000000, h, m, 1, &bh));
+   /* the hook is a hard limit */
+   map_sw_set_band_budget(1000, MAP_SW_BAND_PIXELS);
+   TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(w, h, m, 1, &bh));
+   map_sw_set_band_budget(0, 0);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -1015,5 +1217,14 @@ int main(void)
    RUN_TEST(test_zoomed_offsets_follow_stretch_sprite);
    RUN_TEST(test_frame_without_index_data_draws_a_placeholder);
    RUN_TEST(test_hidden_animation_layer_draws_no_objects);
+   RUN_TEST(test_compat_wall_bin_row_draws_a_tiles_walls_before_its_objects);
+   RUN_TEST(test_compat_shadow_tiles_against_unit_shadows);
+   RUN_TEST(test_compat_unit_order_follows_drawing_order);
+   RUN_TEST(test_compat_floor_level_objects_after_every_shadow);
+   RUN_TEST(test_compat_floor_level_objects_cast_a_shadow);
+   RUN_TEST(test_compat_shadow_shape_and_level);
+   RUN_TEST(test_compat_blend_tables_and_mode_7);
+   RUN_TEST(test_compat_tables_follow_the_gpu_formulas);
+   RUN_TEST(test_band_plan_grows_the_default_budget_for_a_tall_margin);
    return UNITY_END();
 }

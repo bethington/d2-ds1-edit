@@ -106,6 +106,47 @@ int sc_zoom_frame(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME 
    return 1;
 }
 
+int sc_zoom_frame_centre(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME *dst)
+{
+   int     mul, div, low_x = (zoom & SC_ZOOM_LOW_X) != 0, low_y = (zoom & SC_ZOOM_LOW_Y) != 0;
+   int32_t w, h, x, y, sx, sy;
+
+   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   if (dst == NULL)
+      return 0;
+   memset(dst, 0, sizeof(*dst));
+   if (!frame_ok(src) || !sc_zoom_ratio(zoom, &mul, &div))
+      return 0;
+   if (div == 1)
+      return sc_zoom_frame(src, zoom, dst);
+   /* k such that (k + 0.5) * div < width: floor((2w + div - 1) / (2 div)) */
+   w = (2 * src->width + div - 1) / (2 * div);
+   h = (2 * src->height + div - 1) / (2 * div);
+   if ((w <= 0) || (h <= 0))
+      return 0;
+   dst->pixels = (uint8_t *) malloc((size_t) w * (size_t) h);
+   if (dst->pixels == NULL)
+      return 0;
+   dst->width      = w;
+   dst->height     = h;
+   dst->stride     = w;
+   dst->pixels_len = (size_t) w * (size_t) h;
+   dst->origin_x   = floor_div(src->origin_x * mul, div);
+   dst->origin_y   = floor_div(src->origin_y * mul, div);
+   dst->frame      = src->frame;
+   dst->direction  = src->direction;
+   for (y = 0; y < h; y++)
+   {
+      sy = (2 * y + 1) * div / 2 - low_y;
+      for (x = 0; x < w; x++)
+      {
+         sx = (2 * x + 1) * div / 2 - low_x;
+         dst->pixels[(size_t) y * w + x] = src->pixels[(size_t) sy * src->stride + (size_t) sx];
+      }
+   }
+   return 1;
+}
+
 /* opaque: index 0 is a copy pixel. mask (with opaque): only pixels whose mask
    byte is non-zero are copy pixels, index 0 included; the rest are skipped. */
 static int rle_encode_impl(const DS1EDIT_INDEX_FRAME *f, const DS1EDIT_INDEX_FRAME *mask,
@@ -353,12 +394,18 @@ static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1
    SC_ENTRY            *e;
    DS1_RLE             *r;
    DS1EDIT_INDEX_FRAME  zf, zm;
-   int                  ok, mul, div, tag;
+   int                  ok, mul, div, tag, centre = (zoom & SC_ZOOM_CENTRE) != 0, flags;
    size_t               j;
+   int (*zoom_fn)(const DS1EDIT_INDEX_FRAME *, int, DS1EDIT_INDEX_FRAME *);
 
+   flags = zoom & (SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
    if ((key == NULL) || (src_1x1 == NULL) || !sc_zoom_ratio(zoom, &mul, &div))
       return NULL;
-   tag = zoom | (opaque ? SC_OPAQUE_FLAG : 0);
+   if ((div == 1) || !centre)
+      flags = 0;                      /* the same copy: share the entry */
+   zoom_fn = flags ? sc_zoom_frame_centre : sc_zoom_frame;
+   tag = zoom | (opaque ? SC_OPAQUE_FLAG : 0) | flags;
    e = sc_find(key, tag);
    if (e != NULL)
    {
@@ -373,11 +420,11 @@ static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1
       ok = sc_encode(src_1x1, mask_1x1, r, opaque);
    else
    {
-      ok = sc_zoom_frame(src_1x1, zoom, &zf);
+      ok = zoom_fn(src_1x1, zoom | flags, &zf);
       if (ok && (mask_1x1 != NULL))
       {
          /* the mask decimates by the same rule, so it stays on its pixels */
-         ok = sc_zoom_frame(mask_1x1, zoom, &zm);
+         ok = zoom_fn(mask_1x1, zoom | flags, &zm);
          if (ok)
          {
             ok = sc_encode(&zf, &zm, r, opaque);
@@ -436,10 +483,14 @@ const DS1_RLE *spritecache_get_opaque_masked(const void *key, const DS1EDIT_INDE
 const DS1_RLE *spritecache_find_opaque(const void *key, int zoom)
 {
    SC_ENTRY *e;
+   int       flags = zoom & (SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y), mul, div;
 
-   if ((key == NULL) || (zoom < 0) || (zoom >= SC_ZOOM_MAX))
+   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   if ((key == NULL) || (zoom < 0) || (zoom >= SC_ZOOM_MAX) || !sc_zoom_ratio(zoom, &mul, &div))
       return NULL;
-   e = sc_find(key, zoom | SC_OPAQUE_FLAG);
+   if ((div == 1) || !(flags & SC_ZOOM_CENTRE))
+      flags = 0;
+   e = sc_find(key, zoom | SC_OPAQUE_FLAG | flags);
    if (e == NULL)
       return NULL;
    s_stats.hits++;
