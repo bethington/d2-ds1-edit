@@ -16,6 +16,8 @@
 #include "config.h"
 #include "ui/props_panel.h"
 #include "misc.h"
+#include "render/present.h"
+#include "render/render_select.h"
 
 // ==========================================================================
 // make a palette from the original one, with the current gamma correction
@@ -1688,6 +1690,36 @@ int misc_cmd_line_parse(int argc, char **argv)
          if (glb_ds1edit.cmd_line.selftest_frames <= 0)
             glb_ds1edit.cmd_line.selftest_frames = 30;
       }
+      else if (strnicmp(argv[i], "--selftest-indices=", 19) == 0)
+      {
+         const char *eq = strchr(argv[i], '=');
+         glb_ds1edit.cmd_line.selftest_indices = (eq[1] != 0) ? (char *) (eq + 1) : NULL;
+         if (glb_ds1edit.cmd_line.selftest_indices == NULL)
+         {
+            printf("misc_cmd_line_parse(), error : --selftest-indices needs a filename\n");
+            return -1;
+         }
+         if (glb_ds1edit.cmd_line.selftest_frames <= 0)
+            glb_ds1edit.cmd_line.selftest_frames = 30;
+      }
+      else if (strnicmp(argv[i], "--headless-indices=", 19) == 0)
+      {
+         const char *eq = strchr(argv[i], '=');
+         glb_ds1edit.cmd_line.headless_indices = (eq[1] != 0) ? (char *) (eq + 1) : NULL;
+         if (glb_ds1edit.cmd_line.headless_indices == NULL)
+         {
+            printf("misc_cmd_line_parse(), error : --headless-indices needs a filename\n");
+            return -1;
+         }
+      }
+      else if (stricmp(argv[i], "--uncapped") == 0)
+      {
+         glb_ds1edit.cmd_line.uncapped = TRUE;
+      }
+      else if (stricmp(argv[i], "--deterministic") == 0)
+      {
+         glb_ds1edit.cmd_line.deterministic = TRUE;
+      }
       else if (strnicmp(argv[i], "--selftest-shot=", 16) == 0
                || strnicmp(argv[i], "-selftest-shot=", 15) == 0)
       {
@@ -1813,6 +1845,16 @@ void misc_draw_screen(int mx, int my)
    else if (mouse_sprite != NULL)
    {
       al_draw_bitmap(mouse_sprite, (float)mx, (float)my, 0);
+   }
+   /* Software path: presents are capped at 60 Hz whatever the vsync state,
+      with a real sleep (never a spin). --uncapped turns the cap off. */
+   if ((render_select_active() == DS1EDIT_RENDERER_SOFTWARE) &&
+       !glb_ds1edit.cmd_line.uncapped)
+   {
+      static double next_present_s = 0.0;
+      double wait_s = present_pace_delay(al_get_time(), &next_present_s, 1.0 / 60.0);
+      if (wait_s > 0.0)
+         al_rest(wait_s);
    }
    al_flip_display();
 

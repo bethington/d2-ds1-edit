@@ -3,6 +3,9 @@
 
 #include "structs.h"
 #include "render/preview.h"
+#include "render/canvas.h"
+#include "render/map_sw.h"
+#include "render/render_select.h"
 #include "editor/objects.h"
 #include "misc.h"
 #include "core/ds1.h"
@@ -2244,6 +2247,22 @@ void interfac_user_handler(int start_ds1_idx)
                else
                   fprintf(stdout, "selftest: could not write %s\n",
                           glb_ds1edit.cmd_line.selftest_shot);
+            }
+
+            /* --selftest-indices: the software canvas of that last frame
+               (renderer = software only), indices plus tag plane. */
+            if (glb_ds1edit.cmd_line.selftest_indices != NULL)
+            {
+               const DS1_CANVAS *last = map_sw_last_canvas();
+
+               if ((render_select_active() == DS1EDIT_RENDERER_SOFTWARE) &&
+                   (last != NULL) &&
+                   canvas_write_dump(last, glb_ds1edit.cmd_line.selftest_indices))
+                  fprintf(stdout, "selftest: wrote %s\n",
+                          glb_ds1edit.cmd_line.selftest_indices);
+               else
+                  fprintf(stdout, "selftest: could not write %s\n",
+                          glb_ds1edit.cmd_line.selftest_indices);
             }
 
             /* Rendering proves nothing about input: a main loop that never

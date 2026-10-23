@@ -473,6 +473,10 @@ void ds1edit_init(void)
    glb_ds1edit.cmd_line.headless_mode = FALSE;
    glb_ds1edit.cmd_line.selftest_frames = 0;
    glb_ds1edit.cmd_line.selftest_shot = NULL;
+   glb_ds1edit.cmd_line.selftest_indices = NULL;
+   glb_ds1edit.cmd_line.headless_indices = NULL;
+   glb_ds1edit.cmd_line.uncapped = FALSE;
+   glb_ds1edit.cmd_line.deterministic = FALSE;
    glb_ds1edit.cmd_line.selftest_report = NULL;
    glb_ds1edit.cmd_line.switchbench_group = -1;
    glb_ds1edit.cmd_line.switchbench_count = 0;
@@ -964,7 +968,10 @@ static ALLEGRO_DISPLAY * ds1edit_try_create_display(void)
       is whatever the GPU will give -- 120 fps of identical frames on an idle
       map. SUGGEST rather than REQUIRE: a driver that will not do it should
       still give us a display. */
-   al_set_new_display_option(ALLEGRO_VSYNC, 1, ALLEGRO_SUGGEST);
+   /* ALLEGRO_VSYNC: 1 = on, 2 = off. --uncapped turns it off so a benchmark
+      measures the renderer rather than the refresh rate. */
+   al_set_new_display_option(ALLEGRO_VSYNC, glb_ds1edit.cmd_line.uncapped ? 2 : 1,
+                             ALLEGRO_SUGGEST);
 
    if (glb_config.fullscreen == TRUE)
    {
@@ -1499,6 +1506,7 @@ int main(int argc, char *argv[])
     * comparison. Re-seed with a fixed value now that we know nobody is
     * watching the animation play. */
    if ((glb_ds1edit.cmd_line.headless_mode == TRUE) ||
+       (glb_ds1edit.cmd_line.deterministic == TRUE) ||
        (glb_ds1edit.cmd_line.selftest_frames > 0))
       srand(DS1EDIT_DETERMINISTIC_SEED);
 
@@ -1841,22 +1849,41 @@ int main(int argc, char *argv[])
       a5_current_palette = &glb_ds1edit.vga_pal[pal_idx];
       dt1_rebuild_bitmaps_from_cache(a5_current_palette);
 
-      // render complete map
-      old_screen_buff = glb_ds1edit.screen_buff;
-      if (wpreview_draw_tiles_big_screenshot(ds1_idx) == 0)
+      printf("renderer: %s (renderer = %s, device \"none\")\n",
+             render_select_name(render_select_active()),
+             render_select_name(glb_config.renderer));
+
+      if (render_select_active() == DS1EDIT_RENDERER_SOFTWARE)
       {
-         al_save_bitmap(glb_ds1edit.cmd_line.headless_output,
-                        glb_ds1edit.screen_buff);
-         printf("headless mode : saved %i x %i screenshot\n",
-                al_get_bitmap_width(glb_ds1edit.screen_buff),
-                al_get_bitmap_height(glb_ds1edit.screen_buff));
-         al_destroy_bitmap(glb_ds1edit.screen_buff);
+         if (wpreview_draw_tiles_big_screenshot_sw(
+                ds1_idx, glb_ds1edit.cmd_line.headless_output,
+                glb_ds1edit.cmd_line.headless_indices) == 0)
+            printf("headless mode : saved software render\n");
+         else
+            printf("headless mode : render failed (empty map?)\n");
       }
       else
       {
-         printf("headless mode : render failed (empty map?)\n");
+         if (glb_ds1edit.cmd_line.headless_indices != NULL)
+            printf("headless mode : --headless-indices is only written by renderer = software\n");
+
+         // render complete map
+         old_screen_buff = glb_ds1edit.screen_buff;
+         if (wpreview_draw_tiles_big_screenshot(ds1_idx) == 0)
+         {
+            al_save_bitmap(glb_ds1edit.cmd_line.headless_output,
+                           glb_ds1edit.screen_buff);
+            printf("headless mode : saved %i x %i screenshot\n",
+                   al_get_bitmap_width(glb_ds1edit.screen_buff),
+                   al_get_bitmap_height(glb_ds1edit.screen_buff));
+            al_destroy_bitmap(glb_ds1edit.screen_buff);
+         }
+         else
+         {
+            printf("headless mode : render failed (empty map?)\n");
+         }
+         glb_ds1edit.screen_buff = old_screen_buff;
       }
-      glb_ds1edit.screen_buff = old_screen_buff;
 
       fflush(stdout);
       fflush(stderr);

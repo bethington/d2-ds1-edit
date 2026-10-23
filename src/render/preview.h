@@ -33,5 +33,9 @@ void wpreview_init_palette_state        (int ds1_idx);
 void wpreview_draw_tiles                (int ds1_idx);
 void wpreview_reiinit_animated_floor    (int ds1_idx);
 int  wpreview_draw_tiles_big_screenshot (int ds1_idx);
+extern double glb_sw_compose_ms;   /* last software frame: compose time, ms (0 on the GPU path) */
+extern double glb_sw_upload_ms;    /* last software frame: present upload, ms (0 on the GPU path) */
+int  wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
+                                           const char *out_indices);
 
 #endif

@@ -13,6 +13,10 @@
 #include "core/dt1.h"
 #include "core/palette.h"
 #include "core/project.h"
+#include "render/canvas.h"
+#include "render/map_sw.h"
+#include "render/present.h"
+#include "render/render_select.h"
 
 typedef struct
 {
@@ -160,6 +164,10 @@ static void render_perf_print_summary(void)
 // Palette state: tracks which palette is active to avoid redundant rebuilds.
 // Initialized by wpreview_init_palette_state() before the render loop starts.
 static int wpreview_old_pal = -1;
+
+/* Software path timing of the last frame, for the --selftest report. */
+double glb_sw_compose_ms = 0.0;
+double glb_sw_upload_ms  = 0.0;
 
 void wpreview_init_palette_state(int ds1_idx)
 {
@@ -2325,6 +2333,10 @@ void wpreview_draw_oob_objects(int ds1_idx)
 {
    int o_idx, o, pass;
 
+   /* renderer = software: map_sw already drew every out-of-bounds sprite into
+      the canvas; drawing them again here would blend them twice. */
+   if (!render_select_gpu_draws_map())
+      return;
    if (glb_ds1[ds1_idx].animations_layer_mask == 0)
       return;
 
@@ -2421,6 +2433,56 @@ void wpreview_draw_tile_grid(int ds1_idx)
 
 // ==========================================================================
 // draw all tiles of this ds1
+
+// ==========================================================================
+// renderer = software: passes 1-6 composed into the 8-bit canvas, uploaded
+// into screen_buff with one write-only lock, then the labels the passes
+// queued. Everything after pass 6 is still drawn by Allegro on top (phase 1
+// of the software renderer; the UI port is phase 2).
+static void wpreview_compose_software(int ds1_idx, int cx, int cy)
+{
+   static int warned = 0;
+   MAP_SW_CONTEXT ctx;
+   DS1_CANVAS *cv;
+   double t0, t1;
+   int i, w, h;
+
+   glb_sw_compose_ms = 0.0;
+   glb_sw_upload_ms = 0.0;
+   w = al_get_bitmap_width(glb_ds1edit.screen_buff);
+   h = al_get_bitmap_height(glb_ds1edit.screen_buff);
+   cv = map_sw_frame_canvas(w, h, glb_ds1edit.cmd_line.selftest_indices != NULL);
+   if ((cv == NULL) ||
+       !map_sw_prepare_context(&ctx, wpreview_old_pal,
+                               glb_ds1edit.win_preview.x0 + a5_mouse_x,
+                               glb_ds1edit.win_preview.y0 + a5_mouse_y))
+   {
+      if (!warned)
+      {
+         warned = 1;
+         fprintf(stderr, "render: software compositor unavailable (canvas %dx%d, "
+                         "palette %d); the map is not drawn\n", w, h, wpreview_old_pal);
+      }
+      return;
+   }
+
+   t0 = al_get_time();
+   map_sw_draw_view(cv, ds1_idx, &ctx, cx, cy);
+   t1 = al_get_time();
+   present_canvas_to_bitmap(glb_ds1edit.screen_buff, cv,
+                            &glb_ds1edit.vga_pal[wpreview_old_pal]);
+   glb_sw_compose_ms = (t1 - t0) * 1000.0;
+   glb_sw_upload_ms = (al_get_time() - t1) * 1000.0;
+
+   al_set_target_bitmap(glb_ds1edit.screen_buff);
+   for (i = 0; i < map_sw_text_count(); i++)
+   {
+      const MAP_SW_TEXT *t = map_sw_text_at(i);
+      wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
+   }
+}
+
+// ==========================================================================
 void wpreview_draw_tiles(int ds1_idx)
 {
    int x, y, base_x = 0, base_y = 0, mx, my;
@@ -2452,7 +2514,8 @@ void wpreview_draw_tiles(int ds1_idx)
       {
          wpreview_old_pal = cur_pal;
          a5_current_palette = &glb_ds1edit.vga_pal[wpreview_old_pal];
-         dt1_rebuild_bitmaps_from_cache(a5_current_palette);
+         if (render_select_active() != DS1EDIT_RENDERER_SOFTWARE)
+            dt1_rebuild_bitmaps_from_cache(a5_current_palette);
       }
    }
    else
@@ -2462,7 +2525,8 @@ void wpreview_draw_tiles(int ds1_idx)
       {
          wpreview_old_pal = glb_ds1edit.cmd_line.force_pal_num - 1;
          a5_current_palette = &glb_ds1edit.vga_pal[wpreview_old_pal];
-         dt1_rebuild_bitmaps_from_cache(a5_current_palette);
+         if (render_select_active() != DS1EDIT_RENDERER_SOFTWARE)
+            dt1_rebuild_bitmaps_from_cache(a5_current_palette);
       }
    }
    render_perf_add(
@@ -2533,6 +2597,12 @@ void wpreview_draw_tiles(int ds1_idx)
    // All a5_draw_* helpers use a5_begin/end_target_bitmap which skip the switch
    // when the target is already correct.
    al_set_target_bitmap(glb_ds1edit.screen_buff);
+
+   if (render_select_active() == DS1EDIT_RENDERER_SOFTWARE)
+   {
+      wpreview_compose_software(ds1_idx, cx, cy);
+      goto overlays;
+   }
 
    // Pass 1: Base terrain (lower walls, floors, tile shadows)
    perf_section_start_ms = render_perf_now_ms();
@@ -2745,6 +2815,7 @@ void wpreview_draw_tiles(int ds1_idx)
        &glb_render_perf_stats.loop_5_ms_max,
        render_perf_now_ms() - perf_section_start_ms);
 
+overlays:
    // Pass 7: Walkable info overlay (optional debug view)
    perf_section_start_ms = render_perf_now_ms();
    switch (glb_ds1[ds1_idx].walkable_layer_mask)
@@ -3122,6 +3193,12 @@ void wpreview_draw_tiles(int ds1_idx)
        glb_config.screen.width - 112, glb_config.screen.height - 8, 255, "Mode :");
    wpreview_textprintf(
        glb_config.screen.width - 56, glb_config.screen.height - 8, 108, "%s", mode);
+
+   /* The one-time present fallback, in the status line as well as stderr. */
+   if ((render_select_active() == DS1EDIT_RENDERER_SOFTWARE) && (present_warning() != NULL))
+      wpreview_textprintf(
+          glb_config.screen.width - 400, glb_config.screen.height - 8, 98,
+          "slow present (see stderr.txt)");
    render_perf_add(
        &glb_render_perf_stats.hud_ms_total,
        &glb_render_perf_stats.hud_ms_max,
@@ -3680,6 +3757,79 @@ int wpreview_draw_tiles_big_screenshot(int ds1_idx)
    glb_config.screen.height = old_screen_height;
 
    return 0;
+}
+
+// ==========================================================================
+// renderer = software, --headless: the whole map at the current zoom into an
+// index canvas with a tag plane, expanded through the act palette into a
+// memory bitmap and saved. out_indices (may be NULL) also gets the indices and
+// tags (canvas_write_dump) for scripts/equivalence/renderer_parity.py. Like
+// the GPU big screenshot it draws the map and its labels, not the editor
+// overlays that are off by default (walkable info, grid, paths, object info).
+// Returns 0 on success, -1 on failure.
+int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
+                                          const char *out_indices)
+{
+   int32_t minx, miny, maxx, maxy, w, h;
+   DS1_CANVAS cv;
+   MAP_SW_CONTEXT ctx;
+   ALLEGRO_BITMAP *bmp = NULL;
+   WIN_PREVIEW_S saved_view = glb_ds1edit.win_preview;
+   int saved_w = glb_config.screen.width, saved_h = glb_config.screen.height;
+   int prev_flags = al_get_new_bitmap_flags(), prev_format = al_get_new_bitmap_format();
+   int pal, i, rc = -1;
+
+   if (!map_sw_full_bounds(ds1_idx, &minx, &miny, &maxx, &maxy))
+      return -1;
+   w = maxx - minx;
+   h = maxy - miny;
+   if ((w <= 0) || (h <= 0) || !canvas_create(&cv, w, h, 1))
+      return -1;
+
+   pal = (glb_ds1edit.cmd_line.force_pal_num == -1)
+            ? palette_resolve_index(glb_ds1[ds1_idx].txt_act, glb_ds1[ds1_idx].act)
+            : glb_ds1edit.cmd_line.force_pal_num - 1;
+   a5_current_palette = &glb_ds1edit.vga_pal[pal];
+
+   glb_ds1edit.win_preview.x0 = minx;
+   glb_ds1edit.win_preview.y0 = miny;
+   glb_ds1edit.win_preview.w = w;
+   glb_ds1edit.win_preview.h = h;
+   glb_config.screen.width = w;
+   glb_config.screen.height = h;
+
+   if (map_sw_prepare_context(&ctx, pal, 0, 0))
+   {
+      map_sw_draw_view(&cv, ds1_idx, &ctx, -1, -1);
+
+      al_set_new_bitmap_flags(ALLEGRO_MEMORY_BITMAP);
+      al_set_new_bitmap_format(ALLEGRO_PIXEL_FORMAT_ABGR_8888_LE);
+      bmp = al_create_bitmap(w, h);
+      al_set_new_bitmap_flags(prev_flags);
+      al_set_new_bitmap_format(prev_format);
+
+      if ((bmp != NULL) && (present_canvas_to_bitmap(bmp, &cv, a5_current_palette) > 0))
+      {
+         al_set_target_bitmap(bmp);
+         for (i = 0; i < map_sw_text_count(); i++)
+         {
+            const MAP_SW_TEXT *t = map_sw_text_at(i);
+            wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
+         }
+         rc = al_save_bitmap(out_image, bmp) ? 0 : -1;
+         if ((rc == 0) && (out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
+            rc = -1;
+         al_set_target_bitmap(NULL);
+      }
+   }
+
+   if (bmp != NULL)
+      al_destroy_bitmap(bmp);
+   canvas_destroy(&cv);
+   glb_ds1edit.win_preview = saved_view;
+   glb_config.screen.width = saved_w;
+   glb_config.screen.height = saved_h;
+   return rc;
 }
 
 #ifdef WIN32

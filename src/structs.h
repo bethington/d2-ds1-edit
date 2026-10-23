@@ -528,6 +528,18 @@ typedef struct CMD_LINE_S
    /* --selftest-shot=<path>: save the final --selftest frame. The only way to
       see what the GUI path actually drew; NULL means do not save. */
    char        * selftest_shot;
+   /* --selftest-indices=<path>: renderer = software only -- also dump the
+      final frame's palette indices and tag plane (canvas_write_dump), for
+      scripts/equivalence/renderer_parity.py. NULL means do not. */
+   char        * selftest_indices;
+   /* --headless-indices=<path>: the same for a --headless software render. */
+   char        * headless_indices;
+   /* --uncapped: vsync off and no 60 Hz present pacing. For benchmarks: a
+      capped frame rate measures the cap, not the renderer. */
+   int           uncapped;
+   /* --deterministic: re-seed rand() with DS1EDIT_DETERMINISTIC_SEED even
+      outside --selftest/--headless (those already do). */
+   int           deterministic;
    /* --selftest-report=<path>: the frame-time summary as JSON (schema
       "ds1edit.fps/1"). */
    char        * selftest_report;

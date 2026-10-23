@@ -551,6 +551,20 @@ void test_out_of_bounds_object_is_drawn_at_its_real_position(void)
    assert_borders_intact();
 }
 
+/* The software compositor draws an out-of-bounds sprite exactly once (preview.c
+   no longer draws it too on this path: render_select_gpu_draws_map()). A
+   blended sprite shows a second draw: it would be blended over itself. */
+void test_out_of_bounds_blended_sprite_is_blended_once(void)
+{
+   s_obj[0].x = -1;
+   s_obj[0].y = 2;                              /* canvas (42, 30), nothing under it */
+   s_cof[0].lay_inf[0].trans_a = 1;
+   s_cof[0].lay_inf[0].trans_b = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(TBL(1, 0, BODY), px(42, 30));
+   TEST_ASSERT_NOT_EQUAL(TBL(1, TBL(1, 0, BODY), BODY), px(42, 30));
+}
+
 void test_far_out_of_bounds_objects_are_clipped_safely(void)
 {
    static const long far[][2] = {
@@ -704,6 +718,7 @@ int main(void)
    RUN_TEST(test_floor_level_objects_cast_no_shadow);
    RUN_TEST(test_blended_shadows_off_draws_solid_shadows);
    RUN_TEST(test_out_of_bounds_object_is_drawn_at_its_real_position);
+   RUN_TEST(test_out_of_bounds_blended_sprite_is_blended_once);
    RUN_TEST(test_far_out_of_bounds_objects_are_clipped_safely);
    RUN_TEST(test_objects_clip_at_the_canvas_edges);
    RUN_TEST(test_speed_label_is_queued_in_speed_mode);

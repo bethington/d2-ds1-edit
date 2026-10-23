@@ -69,6 +69,17 @@ void test_active_defaults_to_gpu_and_can_be_set(void)
    TEST_ASSERT_EQUAL_INT(DS1EDIT_RENDERER_GPU, render_select_active());
 }
 
+/* preview.c draws the GPU map passes (and the out-of-bounds sprites) only when
+   this is true; the software compositor draws both itself. */
+void test_gpu_draws_the_map_only_on_the_gpu_path(void)
+{
+   render_select_set_active(DS1EDIT_RENDERER_GPU);
+   TEST_ASSERT_TRUE(render_select_gpu_draws_map());
+   render_select_set_active(DS1EDIT_RENDERER_SOFTWARE);
+   TEST_ASSERT_FALSE(render_select_gpu_draws_map());
+   render_select_set_active(DS1EDIT_RENDERER_GPU);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -78,5 +89,6 @@ int main(void)
    RUN_TEST(test_software_devices_are_recognised);
    RUN_TEST(test_resolve);
    RUN_TEST(test_active_defaults_to_gpu_and_can_be_set);
+   RUN_TEST(test_gpu_draws_the_map_only_on_the_gpu_path);
    return UNITY_END();
 }

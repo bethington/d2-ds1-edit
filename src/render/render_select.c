@@ -95,3 +95,8 @@ int render_select_active(void)
 {
    return s_active;
 }
+
+int render_select_gpu_draws_map(void)
+{
+   return s_active != DS1EDIT_RENDERER_SOFTWARE;
+}
