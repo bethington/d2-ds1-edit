@@ -3918,7 +3918,7 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
          wpreview_sw_fail("could not open %s for writing", out_image);
       else if (sb.want_idx && !canvas_dump_begin(&sb.idx, out_indices, w, h, 1))
       {
-         bmp_stream_end(&sb.bmpw);
+         bmp_stream_abort(&sb.bmpw);              /* leave nothing behind */
          wpreview_sw_fail("could not open %s for writing", out_indices);
       }
       else
@@ -3931,9 +3931,16 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
          if (ok && ok_bmp && ok_idx)
             rc = 0;
          else
+         {
+            /* a failed stream removes its own file; one that finished fine
+               while the other failed is removed here */
+            remove(out_image);
+            if (sb.want_idx)
+               remove(out_indices);
             wpreview_sw_fail("writing the %d x %d render in %d-row bands failed (%d of %d rows "
                              "done; disk full or an allocation failed?)",
                              w, h, band_h, sb.rows_written, h);
+         }
       }
       al_destroy_bitmap(sb.bmp);
       return rc;
@@ -3978,9 +3985,16 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
             wpreview_textprintf(t->x, t->y, t->color, "%s", t->text);
          }
          if (!al_save_bitmap(out_image, bmp))
+         {
+            remove(out_image);
             wpreview_sw_fail("could not save %s", out_image);
+         }
          else if ((out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
+         {
+            remove(out_image);                    /* both outputs or neither */
+            remove(out_indices);
             wpreview_sw_fail("could not write %s", out_indices);
+         }
          else
             rc = 0;
          al_set_target_bitmap(NULL);

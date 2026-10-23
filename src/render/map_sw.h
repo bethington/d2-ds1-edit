@@ -95,7 +95,18 @@ typedef int (*MAP_SW_BAND_FN)(const DS1_CANVAS *band, int32_t y_off, void *user)
    its labels are shifted to band coordinates. Sets glb_ds1edit.win_preview and
    glb_config.screen for each band and puts them back. 1 when every band was
    made and accepted. */
-#define MAP_SW_BAND_MARGIN_TILES 8
+#define MAP_SW_BAND_MARGIN_TILES 8   /* twice the floor under the derived margin, in tile heights */
+
+/* Largest vertical reach, in pixels at the map's zoom, of anything the passes
+   draw from its cell or object anchor: the biggest DT1 block (zero_line, roof_y
+   and height, plus a tile), every object layer frame (COF and layer offsets
+   plus the frame's height) and the placeholder box. A sprite anchored further
+   than this from a row cannot touch it, so it is the band margin. */
+int64_t map_sw_max_extent(int ds1_idx);
+
+/* Test hook: force the band margin to px (>= 0); -1 restores the derived one
+   (map_sw_max_extent plus two tile heights, never below the floor above). */
+void map_sw_set_band_margin(int64_t px);
 int  map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int32_t y0,
                           int32_t w, int32_t h, int32_t band_h, int with_tags,
                           MAP_SW_BAND_FN fn, void *user);

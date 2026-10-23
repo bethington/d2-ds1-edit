@@ -1413,6 +1413,86 @@ int map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h)
    return 1;
 }
 
+static int64_t s_band_margin = -1;
+
+void map_sw_set_band_margin(int64_t px)
+{
+   s_band_margin = (px >= 0) ? px : -1;
+}
+
+static int64_t sw_scaled_up(int64_t v, int mul, int div)
+{
+   return (v * mul + div - 1) / div;          /* v >= 0: rounded up, never short */
+}
+
+int64_t map_sw_max_extent(int ds1_idx)
+{
+   const DS1_S *d = &glb_ds1[ds1_idx];
+   int64_t best = 0, r, h;
+   int mul = d->height_mul, div = d->height_div, i, o, p, f;
+
+   if ((mul <= 0) || (div <= 0))
+      return 0;
+
+   /* DT1 blocks: drawn from the cell anchor up by zero_line (and roof_y for
+      roofs) and down by the block's height, on top of a tile for the lower
+      walls and floors. The cache's height and the header's can differ for a
+      block that failed to decode (placeholder at header size): take both. */
+   for (i = 0; (d->block_table != NULL) && (i < d->bt_num); i++)
+   {
+      const BLOCK_TABLE_S *bt = d->block_table + i;
+      const CACHED_TILE *ct = sw_block_tile(bt->dt1_idx, bt->block_idx);
+      const BLOCK_S *hdr = sw_block_header(bt->dt1_idx, bt->block_idx);
+
+      h = (ct != NULL) ? ct->height : 0;
+      if ((hdr != NULL) && (-(int64_t) hdr->size_y > h))
+         h = -(int64_t) hdr->size_y;
+      r = sw_scaled_up(llabs((long long) bt->zero_line) + llabs((long long) bt->roof_y) + h,
+                       mul, div) + d->tile_h;
+      if (r > best)
+         best = r;
+   }
+
+   /* Objects: every layer frame, from the object anchor by the COF and layer
+      offsets and the frame's height (placeholders are 16 px). */
+   for (o = 0; (d->obj != NULL) && (o < d->obj_num); o++)
+   {
+      COF_S *cof = sw_object_cof(d, o);
+
+      if (cof == NULL)
+         continue;
+      for (p = 0; p < COMPOSIT_NB; p++)
+      {
+         const LAY_INF_S *lay = &cof->lay_inf[p];
+
+         if ((lay->bmp == NULL) && (lay->cache == NULL))
+            continue;
+         for (f = 0; f < lay->bmp_num; f++)
+         {
+            h = 16;
+            if ((lay->cache != NULL) && (lay->cache[f] != NULL) && (lay->cache[f]->height > h))
+               h = lay->cache[f]->height;
+            r = sw_scaled_up(llabs((long long) cof->yoffset) + llabs((long long) lay->off_y) + h,
+                             mul, div) + 8;
+            if (r > best)
+               best = r;
+         }
+      }
+   }
+   return best;
+}
+
+static int64_t sw_band_margin(int ds1_idx)
+{
+   int64_t floor_px = (int64_t) MAP_SW_BAND_MARGIN_TILES / 2 * glb_ds1[ds1_idx].tile_h;
+   int64_t m;
+
+   if (s_band_margin >= 0)
+      return s_band_margin;
+   m = map_sw_max_extent(ds1_idx) + 2 * (int64_t) glb_ds1[ds1_idx].tile_h;
+   return (m > floor_px) ? m : floor_px;
+}
+
 int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int32_t y0,
                          int32_t w, int32_t h, int32_t band_h, int with_tags,
                          MAP_SW_BAND_FN fn, void *user)
@@ -1428,7 +1508,7 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
       return 0;
    if (band_h > h)
       band_h = h;
-   margin = (int64_t) MAP_SW_BAND_MARGIN_TILES * glb_ds1[ds1_idx].tile_h;
+   margin = sw_band_margin(ds1_idx);
    if ((margin < 0) || (margin > h))
       margin = (margin < 0) ? 0 : h;
    if (((int64_t) band_h + 2 * margin > 0x7FFFFFFF) ||

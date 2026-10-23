@@ -118,7 +118,8 @@ int  canvas_write_dump(const DS1_CANVAS *cv, const char *path);
 typedef struct DS1_CANVAS_DUMP
 {
    FILE   *f, *ft;
-   char    tmp[1040];
+   char    path[1040];
+   char    tmp[1052];
    int32_t w, h, rows;
    int     with_tags, ok;
 } DS1_CANVAS_DUMP;
@@ -126,8 +127,11 @@ typedef struct DS1_CANVAS_DUMP
 int  canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h, int with_tags);
 int  canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band);
 /* 1 only when exactly h rows were written and nothing failed; always closes
-   the files and removes the temporary one. */
+   the files and removes the temporary one. On failure the partial dump is
+   removed too. */
 int  canvas_dump_end(DS1_CANVAS_DUMP *d);
+/* The caller gave up: close and remove both files. */
+void canvas_dump_abort(DS1_CANVAS_DUMP *d);
 
 #ifdef __cplusplus
 }

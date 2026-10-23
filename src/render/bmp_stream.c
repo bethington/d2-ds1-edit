@@ -36,8 +36,10 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
    if (b == NULL)
       return 0;
    memset(b, 0, sizeof(*b));
-   if ((path == NULL) || (bmp_stream_size_problem(w, h) != NULL))
+   if ((path == NULL) || (strlen(path) >= sizeof(b->path)) ||
+       (bmp_stream_size_problem(w, h) != NULL))
       return 0;
+   strcpy(b->path, path);
    b->w = w;
    b->h = h;
    memset(hdr, 0, sizeof(hdr));
@@ -56,8 +58,7 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
       return 0;
    if (fwrite(hdr, 1, sizeof(hdr), b->f) != sizeof(hdr))
    {
-      fclose(b->f);
-      b->f = NULL;
+      bmp_stream_abort(b);
       return 0;
    }
    b->ok = 1;
@@ -88,10 +89,12 @@ int bmp_stream_rows(BMP_STREAM *b, const uint8_t *rgba, int32_t n, size_t pitch)
 
       for (x = 0; x < b->w; x++)
       {
-         row[x * 4 + 0] = s[x * 4 + 2];
-         row[x * 4 + 1] = s[x * 4 + 1];
-         row[x * 4 + 2] = s[x * 4 + 0];
-         row[x * 4 + 3] = 0xFF;
+         const size_t o = (size_t) x * 4;
+
+         row[o + 0] = s[o + 2];
+         row[o + 1] = s[o + 1];
+         row[o + 2] = s[o + 0];
+         row[o + 3] = 0xFF;
       }
       b->ok = (fwrite(row, 1, (size_t) b->w * 4, b->f) == (size_t) b->w * 4);
    }
@@ -112,7 +115,19 @@ int bmp_stream_end(BMP_STREAM *b)
       if (fclose(b->f) != 0)
          ok = 0;
       b->f = NULL;
+      if (!ok)
+         remove(b->path);
    }
    b->ok = 0;
    return ok;
+}
+
+void bmp_stream_abort(BMP_STREAM *b)
+{
+   if ((b == NULL) || (b->f == NULL))
+      return;
+   fclose(b->f);
+   b->f = NULL;
+   b->ok = 0;
+   remove(b->path);
 }

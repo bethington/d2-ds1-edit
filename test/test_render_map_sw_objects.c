@@ -725,6 +725,87 @@ void test_banded_output_equals_single_pass_output(void)
       assert_banded_equals_single(heights[i]);
 }
 
+/* A tall sprite anchored far outside a band still reaches into it. With a
+   small tile (4 px) the tile walk's own padding is a few dozen pixels, so a
+   fixed margin of tile heights loses the sprite in every band it only reaches
+   from outside; the margin derived from the map's largest sprite does not.
+   Map 60 x 60 cells; object at sub-cell (125, 125) = cell (25, 25), anchored
+   at canvas row 114, its 2 x 150 sprite drawn 114 rows above the anchor, so it
+   covers canvas rows 0..149: the anchor is 100 rows from the top bands. */
+void test_band_margin_covers_a_tall_sprite_anchored_outside_the_band(void)
+{
+   static CELL_F_S f[3600];
+   static CELL_W_S w[3600];
+   static CELL_S_S sh[3600];
+   static uint8_t whole[CW * CH], banded[CW * CH];
+   BAND_SINK sink;
+   int32_t y;
+   int k, nz = 0, diff = 0;
+
+   memset(f, 0, sizeof(f));
+   memset(w, 0, sizeof(w));
+   memset(sh, 0, sizeof(sh));
+   s_ds1[0].width = 60;
+   s_ds1[0].height = 60;
+   s_ds1[0].floor_line = 60;
+   s_ds1[0].wall_line = 60;
+   s_ds1[0].shadow_line = 60;
+   s_ds1[0].tile_w = 8;
+   s_ds1[0].tile_h = 4;
+   s_ds1[0].floor_buff = f;
+   s_ds1[0].wall_buff = w;
+   s_ds1[0].shadow_buff = sh;
+   free_tile(&s_lay_cache[0][0]);
+   s_lay_cache[0][0] = solid_tile(2, 150, BODY);
+   s_cof[0].xoffset = 0;
+   s_cof[0].yoffset = -114;
+   s_obj[0].x = 125;
+   s_obj[0].y = 125;
+   draw();
+   for (y = 0; y < CH; y++)
+      memcpy(whole + (size_t) y * CW, s_cv.pixels + (size_t) y * s_cv.stride, CW);
+   for (k = 0; k < CW * CH; k++)
+      nz += (whole[k] == BODY);
+   TEST_ASSERT_TRUE_MESSAGE(nz > 200, "the tall sprite must be on the canvas");
+
+   /* the old rule: a margin of 8 tile heights loses it */
+   map_sw_set_band_margin(8 * 4);
+   memset(&sink, 0, sizeof(sink));
+   sink.img = banded;
+   memset(banded, 0, sizeof(banded));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, 10, 0,
+                                                 collect_band, &sink));
+   for (k = 0; k < CW * CH; k++)
+      diff += (whole[k] != banded[k]);
+   TEST_ASSERT_TRUE_MESSAGE(diff > 0, "a fixed margin of 8 tile heights should miss the sprite");
+
+   /* the margin derived from the largest sprite does not */
+   map_sw_set_band_margin(-1);
+   memset(&sink, 0, sizeof(sink));
+   sink.img = banded;
+   memset(banded, 0, sizeof(banded));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, 10, 0,
+                                                 collect_band, &sink));
+   TEST_ASSERT_EQUAL_MEMORY(whole, banded, sizeof(whole));
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 114 + 150);   /* |yoffset| + sprite height */
+}
+
+void test_max_extent_follows_blocks_zoom_and_floor(void)
+{
+   int64_t base = map_sw_max_extent(0);
+
+   TEST_ASSERT_TRUE(base >= 60 + 80);                    /* the 60-high floor block, a tile */
+   s_ds1[0].height_mul = 2;                              /* 2:1 doubles every reach */
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 2 * 60);
+   s_ds1[0].height_mul = 1;
+   s_bt[B_UPPER].roof_y = 500;                           /* a roof block reaching up */
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 500 + 30);
+   s_bt[B_UPPER].roof_y = 0;
+   s_ds1[0].bt_num = 0;                                  /* nothing loaded: only the floor */
+   s_ds1[0].obj_num = 0;
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 0);
+}
+
 void test_band_plan_follows_the_budget_hook(void)
 {
    int32_t bh = 0;
@@ -865,6 +946,8 @@ int main(void)
    RUN_TEST(test_far_out_of_bounds_objects_are_clipped_safely);
    RUN_TEST(test_objects_clip_at_the_canvas_edges);
    RUN_TEST(test_banded_output_equals_single_pass_output);
+   RUN_TEST(test_band_margin_covers_a_tall_sprite_anchored_outside_the_band);
+   RUN_TEST(test_max_extent_follows_blocks_zoom_and_floor);
    RUN_TEST(test_band_plan_follows_the_budget_hook);
    RUN_TEST(test_render_banded_refuses_bad_arguments);
    RUN_TEST(test_speed_label_is_queued_in_speed_mode);

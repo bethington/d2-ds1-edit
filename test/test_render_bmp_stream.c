@@ -116,6 +116,42 @@ void test_missing_rows_or_overflow_are_refused(void)
    TEST_ASSERT_EQUAL_INT(0, bmp_stream_begin(&b, "test_render_bmp_x.bmp", 4, -1));
 }
 
+static int exists(const char *path)
+{
+   FILE *f = fopen(path, "rb");
+
+   if (f != NULL)
+      fclose(f);
+   return f != NULL;
+}
+
+/* A failed render leaves no partial file: end() on a short or failed stream
+   removes it, and a stream that cannot be opened creates nothing. */
+void test_a_failed_stream_leaves_no_file(void)
+{
+   uint8_t src[W * 2 * 4];
+   BMP_STREAM b;
+
+   memset(src, 0, sizeof(src));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_f.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, 2, W * 4));
+   TEST_ASSERT_TRUE(exists("test_render_bmp_f.bmp"));
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));            /* 3 rows short */
+   TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp"));
+
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_f.bmp", W, 1));
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_rows(&b, src, 2, W * 4));   /* too many rows */
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));
+   TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp"));
+
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_f.bmp", W, H));
+   bmp_stream_abort(&b);                                    /* the caller's own failure */
+   TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp"));
+
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_begin(&b, "no_such_dir_ds1edit/x.bmp", W, H));
+   TEST_ASSERT_FALSE(exists("no_such_dir_ds1edit/x.bmp"));
+}
+
 /* A file the format cannot describe is refused up front, with a reason. */
 void test_size_check_names_the_reason(void)
 {
@@ -132,5 +168,6 @@ int main(void)
    RUN_TEST(test_any_band_height_writes_the_same_file);
    RUN_TEST(test_missing_rows_or_overflow_are_refused);
    RUN_TEST(test_size_check_names_the_reason);
+   RUN_TEST(test_a_failed_stream_leaves_no_file);
    return UNITY_END();
 }

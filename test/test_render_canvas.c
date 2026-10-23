@@ -292,10 +292,28 @@ void test_streamed_dump_equals_the_one_shot_dump(void)
    canvas_init_view(&band, cv.pixels, cv.tags, CW, 2, cv.stride);
    TEST_ASSERT_EQUAL_INT(1, canvas_dump_band(&d, &band));
    TEST_ASSERT_EQUAL_INT(0, canvas_dump_end(&d));
-   /* no temp file is left behind */
+   /* a failed dump leaves neither the file nor the temp file behind */
    TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin.tags.tmp", whole, 1));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin", whole, 1));
+
+   /* a band of the wrong width fails the dump, and end() cleans up */
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+   canvas_init_view(&band, cv.pixels, cv.tags, CW - 1, 2, cv.stride);
+   TEST_ASSERT_EQUAL_INT(0, canvas_dump_band(&d, &band));
+   TEST_ASSERT_EQUAL_INT(0, canvas_dump_end(&d));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin", whole, 1));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin.tags.tmp", whole, 1));
+
+   /* the caller's own failure: abort removes everything */
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+   canvas_dump_abort(&d);
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin", whole, 1));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin.tags.tmp", whole, 1));
+
+   /* a path that cannot be created */
+   TEST_ASSERT_EQUAL_INT(0, canvas_dump_begin(&d, "no_such_dir_ds1edit/x.idx", CW, CH, 1));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("no_such_dir_ds1edit/x.idx", whole, 1));
    remove("test_render_canvas_whole.bin");
-   remove("test_render_canvas_streamed.bin");
    canvas_destroy(&cv);
 }
 

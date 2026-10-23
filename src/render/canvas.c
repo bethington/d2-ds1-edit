@@ -302,8 +302,9 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    if (d == NULL)
       return 0;
    memset(d, 0, sizeof(*d));
-   if ((path == NULL) || (w <= 0) || (h <= 0) || (strlen(path) + 12 >= sizeof(d->tmp)))
+   if ((path == NULL) || (w <= 0) || (h <= 0) || (strlen(path) >= sizeof(d->path)))
       return 0;
+   strcpy(d->path, path);
    d->w = w;
    d->h = h;
    d->with_tags = with_tags ? 1 : 0;
@@ -314,10 +315,10 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    d->f = fopen(path, "wb");
    if (d->f == NULL)
       return 0;
+   d->ok = 1;
    if (fwrite(hdr, 1, sizeof(hdr), d->f) != sizeof(hdr))
    {
-      fclose(d->f);
-      d->f = NULL;
+      canvas_dump_abort(d);
       return 0;
    }
    if (d->with_tags)
@@ -326,12 +327,10 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
       d->ft = fopen(d->tmp, "wb");
       if (d->ft == NULL)
       {
-         fclose(d->f);
-         d->f = NULL;
+         canvas_dump_abort(d);
          return 0;
       }
    }
-   d->ok = 1;
    return 1;
 }
 
@@ -388,9 +387,30 @@ int canvas_dump_end(DS1_CANVAS_DUMP *d)
       if (fclose(d->f) != 0)
          ok = 0;
       d->f = NULL;
+      if (!ok)
+         remove(d->path);
    }
    d->ok = 0;
    return ok;
+}
+
+void canvas_dump_abort(DS1_CANVAS_DUMP *d)
+{
+   if (d == NULL)
+      return;
+   if (d->ft != NULL)
+   {
+      fclose(d->ft);
+      d->ft = NULL;
+      remove(d->tmp);
+   }
+   if (d->f != NULL)
+   {
+      fclose(d->f);
+      d->f = NULL;
+      remove(d->path);
+   }
+   d->ok = 0;
 }
 
 /* ---- RLE blits ------------------------------------------------------------ */
