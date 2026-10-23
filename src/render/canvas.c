@@ -22,6 +22,32 @@ static int in_clip(const DS1_CANVAS *cv, int64_t x, int64_t y)
           (y >= cv->clip.y0) && (y < cv->clip.y1);
 }
 
+/* The coverage planes (parity gate): every write counts one more layer on
+   the pixel; a table write deepens the stack of blends since the last opaque
+   write, any other write resets it. Both saturate at 255. */
+static void mark(DS1_CANVAS *cv, size_t off, size_t n, uint8_t tag)
+{
+   uint8_t *cov, *dep;
+   size_t   i;
+
+   if (cv->cover == NULL)
+      return;
+   cov = cv->cover + off;
+   dep = cv->depth + off;
+   for (i = 0; i < n; i++)
+   {
+      if (cov[i] < 255)
+         cov[i]++;
+      if (tag == CANVAS_TAG_TABLE)
+      {
+         if (dep[i] < 255)
+            dep[i]++;
+      }
+      else
+         dep[i] = 0;
+   }
+}
+
 static void plot(DS1_CANVAS *cv, int64_t x, int64_t y, uint8_t c, uint8_t tag)
 {
    size_t off;
@@ -32,6 +58,7 @@ static void plot(DS1_CANVAS *cv, int64_t x, int64_t y, uint8_t c, uint8_t tag)
    cv->pixels[off] = c;
    if (cv->tags != NULL)
       cv->tags[off] = tag;
+   mark(cv, off, 1, tag);
 }
 
 static void span(DS1_CANVAS *cv, int32_t y, int32_t x0, int32_t x1, uint8_t c)
@@ -42,6 +69,7 @@ static void span(DS1_CANVAS *cv, int32_t y, int32_t x0, int32_t x1, uint8_t c)
    memset(cv->pixels + off, c, n);
    if (cv->tags != NULL)
       memset(cv->tags + off, CANVAS_TAG_EXACT, n);
+   mark(cv, off, n, CANVAS_TAG_EXACT);
 }
 
 void canvas_init_view(DS1_CANVAS *cv, uint8_t *pixels, uint8_t *tags,
@@ -62,7 +90,7 @@ void canvas_init_view(DS1_CANVAS *cv, uint8_t *pixels, uint8_t *tags,
 
 int canvas_create(DS1_CANVAS *cv, int32_t w, int32_t h, int with_tags)
 {
-   size_t   n;
+   size_t   n, planes = (size_t) canvas_plane_count(with_tags);
    uint8_t *mem;
 
    if (cv == NULL)
@@ -70,15 +98,32 @@ int canvas_create(DS1_CANVAS *cv, int32_t w, int32_t h, int with_tags)
    memset(cv, 0, sizeof(*cv));
    if ((w <= 0) || (h <= 0))
       return 0;
-   if ((size_t) w > SIZE_MAX / 2 / (size_t) h)
+   if ((size_t) w > SIZE_MAX / 4 / (size_t) h)
       return 0;
    n   = (size_t) w * (size_t) h;
-   mem = (uint8_t *) calloc(with_tags ? n * 2 : n, 1);
+   mem = (uint8_t *) calloc(n * planes, 1);
    if (mem == NULL)
       return 0;
-   canvas_init_view(cv, mem, with_tags ? mem + n : NULL, w, h, w);
+   canvas_init_view(cv, mem, (with_tags & CANVAS_PLANE_TAGS) ? mem + n : NULL, w, h, w);
+   if ((with_tags & CANVAS_PLANE_TAGS) && (with_tags & CANVAS_PLANE_COVERAGE))
+      canvas_attach_coverage(cv, mem + 2 * n, mem + 3 * n);
    cv->owned = mem;
    return 1;
+}
+
+int canvas_plane_count(int with_tags)
+{
+   if (!(with_tags & CANVAS_PLANE_TAGS))
+      return 1;
+   return (with_tags & CANVAS_PLANE_COVERAGE) ? 4 : 2;
+}
+
+void canvas_attach_coverage(DS1_CANVAS *cv, uint8_t *cover, uint8_t *depth)
+{
+   if (cv == NULL)
+      return;
+   cv->cover = (cover != NULL) && (depth != NULL) ? cover : NULL;
+   cv->depth = (cover != NULL) && (depth != NULL) ? depth : NULL;
 }
 
 void canvas_destroy(DS1_CANVAS *cv)
@@ -116,7 +161,17 @@ void canvas_fill(DS1_CANVAS *cv, uint8_t c)
    if ((cv == NULL) || (cv->pixels == NULL) || (cv->clip.x1 <= cv->clip.x0))
       return;
    for (y = cv->clip.y0; y < cv->clip.y1; y++)
+   {
       span(cv, y, cv->clip.x0, cv->clip.x1 - 1, c);
+      if (cv->cover != NULL)                   /* a fill is a clear: nothing drawn yet */
+      {
+         size_t off = (size_t) y * (size_t) cv->stride + (size_t) cv->clip.x0;
+         size_t n   = (size_t) (cv->clip.x1 - cv->clip.x0);
+
+         memset(cv->cover + off, 0, n);
+         memset(cv->depth + off, 0, n);
+      }
+   }
 }
 
 void canvas_putpixel(DS1_CANVAS *cv, int32_t x, int32_t y, uint8_t c)
@@ -278,7 +333,7 @@ int canvas_write_dump_file(const DS1_CANVAS *cv, const char *path)
    memcpy(hdr, magic, sizeof(magic));
    put_le32(hdr + 8, (uint32_t) cv->w);
    put_le32(hdr + 12, (uint32_t) cv->h);
-   hdr[16] = (cv->tags != NULL) ? 1 : 0;
+   hdr[16] = (cv->tags == NULL) ? 0 : (cv->cover != NULL) ? 3 : 1;
 
    f = file_replace_fopen(path, "wb");
    if (f == NULL)
@@ -289,6 +344,12 @@ int canvas_write_dump_file(const DS1_CANVAS *cv, const char *path)
             == (size_t) cv->w);
    for (y = 0; ok && (cv->tags != NULL) && (y < cv->h); y++)
       ok = (fwrite(cv->tags + (size_t) y * cv->stride, 1, (size_t) cv->w, f)
+            == (size_t) cv->w);
+   for (y = 0; ok && (cv->tags != NULL) && (cv->cover != NULL) && (y < cv->h); y++)
+      ok = (fwrite(cv->cover + (size_t) y * cv->stride, 1, (size_t) cv->w, f)
+            == (size_t) cv->w);
+   for (y = 0; ok && (cv->tags != NULL) && (cv->cover != NULL) && (y < cv->h); y++)
+      ok = (fwrite(cv->depth + (size_t) y * cv->stride, 1, (size_t) cv->w, f)
             == (size_t) cv->w);
    if (fclose(f) != 0)
       ok = 0;
@@ -325,7 +386,8 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
       return 0;
    d->w = w;
    d->h = h;
-   d->with_tags = with_tags ? 1 : 0;
+   d->with_tags = !(with_tags & CANVAS_PLANE_TAGS) ? 0 :
+                  (with_tags & CANVAS_PLANE_COVERAGE) ? 3 : 1;
    memcpy(hdr, magic, sizeof(magic));
    put_le32(hdr + 8, (uint32_t) w);
    put_le32(hdr + 12, (uint32_t) h);
@@ -349,6 +411,18 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
          return 0;
       }
    }
+   if (d->with_tags == 3)
+   {
+      sprintf(d->tmp_cover, "%s.cover.tmp", path);
+      sprintf(d->tmp_depth, "%s.depth.tmp", path);
+      d->fc = file_replace_fopen(d->tmp_cover, "wb");
+      d->fd = (d->fc != NULL) ? file_replace_fopen(d->tmp_depth, "wb") : NULL;
+      if (d->fd == NULL)
+      {
+         canvas_dump_abort(d);
+         return 0;
+      }
+   }
    return 1;
 }
 
@@ -358,7 +432,8 @@ int canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band)
 
    if ((d == NULL) || !d->ok || (band == NULL) || (band->pixels == NULL) ||
        (band->w != d->w) || (band->h < 0) || (d->rows + band->h > d->h) ||
-       (d->with_tags && (band->tags == NULL)))
+       (d->with_tags && (band->tags == NULL)) ||
+       ((d->with_tags == 3) && (band->cover == NULL)))
    {
       if (d != NULL)
          d->ok = 0;
@@ -370,8 +445,38 @@ int canvas_dump_band(DS1_CANVAS_DUMP *d, const DS1_CANVAS *band)
    for (y = 0; d->ok && d->with_tags && (y < band->h); y++)
       d->ok = (fwrite(band->tags + (size_t) y * band->stride, 1, (size_t) d->w, d->ft)
                == (size_t) d->w);
+   for (y = 0; d->ok && (d->with_tags == 3) && (y < band->h); y++)
+      d->ok = (fwrite(band->cover + (size_t) y * band->stride, 1, (size_t) d->w, d->fc)
+               == (size_t) d->w) &&
+              (fwrite(band->depth + (size_t) y * band->stride, 1, (size_t) d->w, d->fd)
+               == (size_t) d->w);
    d->rows += band->h;
    return d->ok;
+}
+
+/* Close a plane's temporary file, append it to the dump when all is well,
+   and remove it either way. */
+static int dump_append(DS1_CANVAS_DUMP *d, FILE **fp, const char *tmp, int ok)
+{
+   if (*fp == NULL)
+      return ok;
+   if (fclose(*fp) != 0)
+      ok = 0;
+   *fp = NULL;
+   if (ok)
+   {
+      FILE *t = file_replace_fopen(tmp, "rb");
+      static uint8_t buf[65536];
+      size_t n;
+
+      ok = (t != NULL);
+      while (ok && ((n = fread(buf, 1, sizeof(buf), t)) > 0))
+         ok = (fwrite(buf, 1, n, d->f) == n);
+      if (t != NULL)
+         fclose(t);
+   }
+   file_replace_remove(tmp);
+   return ok;
 }
 
 int canvas_dump_finish(DS1_CANVAS_DUMP *d)
@@ -381,25 +486,9 @@ int canvas_dump_finish(DS1_CANVAS_DUMP *d)
    if (d == NULL)
       return 0;
    ok = d->ok && (d->rows == d->h) && (d->f != NULL);
-   if (d->ft != NULL)
-   {
-      if (fclose(d->ft) != 0)
-         ok = 0;
-      d->ft = NULL;
-      if (ok)
-      {
-         FILE *t = file_replace_fopen(d->tmp, "rb");
-         uint8_t buf[65536];
-         size_t n;
-
-         ok = (t != NULL);
-         while (ok && ((n = fread(buf, 1, sizeof(buf), t)) > 0))
-            ok = (fwrite(buf, 1, n, d->f) == n);
-         if (t != NULL)
-            fclose(t);
-      }
-      file_replace_remove(d->tmp);
-   }
+   ok = dump_append(d, &d->ft, d->tmp, ok);
+   ok = dump_append(d, &d->fc, d->tmp_cover, ok);
+   ok = dump_append(d, &d->fd, d->tmp_depth, ok);
    if (d->f != NULL)
    {
       if (fclose(d->f) != 0)
@@ -430,6 +519,18 @@ void canvas_dump_abort(DS1_CANVAS_DUMP *d)
       fclose(d->ft);
       d->ft = NULL;
       file_replace_remove(d->tmp);
+   }
+   if (d->fc != NULL)
+   {
+      fclose(d->fc);
+      d->fc = NULL;
+      file_replace_remove(d->tmp_cover);
+   }
+   if (d->fd != NULL)
+   {
+      fclose(d->fd);
+      d->fd = NULL;
+      file_replace_remove(d->tmp_depth);
    }
    if (d->f != NULL)
    {
@@ -582,6 +683,7 @@ static void blit_rle_row(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t sy, int64_t
          run(drow + dx0, p + lo, m, flip ? -1 : 1, tb);
          if (trow != NULL)
             memset(trow + low, tag, (size_t) m);
+         mark(cv, (size_t) dy * (size_t) cv->stride + (size_t) low, (size_t) m, tag);
       }
       p += n;
       sx += n;
@@ -786,6 +888,9 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
          }
          if ((trow != NULL) && (hi > lo))
             memset(trow + d0 + lo, CANVAS_TAG_TABLE, (size_t) (hi - lo));
+         if (hi > lo)
+            mark(cv, (size_t) dy * (size_t) cv->stride + (size_t) (d0 + lo),
+                 (size_t) (hi - lo), CANVAS_TAG_TABLE);
          p += n;
          sx += n;
       }

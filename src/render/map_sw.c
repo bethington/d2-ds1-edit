@@ -45,9 +45,9 @@
  *                                editor display options.
  *   selection-tint-cm-trans      Selection keeps the intended 50 % look
  *                                through CM_TRANS (maintainer decision). The
- *                                GPU path draws its tint (a,a,a,a) under the
- *                                editor's non-premultiplied blender, so it
- *                                shows 0.25 src + 0.5 dst (measured, Task 13).
+ *                                GPU path draws 0.5 src + 0.5 dst, rounded
+ *                                (a5_alpha_tint); CM_TRANS floors the sum and
+ *                                differs from it by rounding.
  *   shadow-tile-bin-order        Shadow tiles are binned like walls (one row
  *                                up) and come first in their bin's shadow
  *                                list, before its units (D2Client 0x6fb2a5d0
@@ -271,46 +271,81 @@ void map_sw_set_gpu_compat(int mask)
    s_compat_hook = (mask >= 0) ? (int) ((unsigned) mask & MAP_SW_COMPAT_ALL) : -1;
 }
 
-/* DS1EDIT_SW_GPU_COMPAT is parsed once per distinct value; an unknown name
-   turns every switch off and says so on stderr, and the switches in force
-   are announced once on stdout so a harness can confirm them. */
-unsigned map_sw_gpu_compat(void)
-{
-   static char     last[512];
-   static int      have = 0;
-   static unsigned mask = 0;
-   const char     *env;
-   char            bad[64];
-   int             i;
+/* The DS1EDIT_SW_* test hooks, read once. An unknown compat name turns
+   every switch off and says so on stderr; the switches in force are
+   announced once on stdout so a harness can confirm them. */
+static int      s_env_read = 0;
+static unsigned s_env_compat = 0;
+static int      s_env_hide_objects = 0;
+static int      s_env_coverage = 0;
+static int      s_env_block_variant = 0;
+static int      s_env_variant_walls = 0;
+static char     s_env_palette_out[512];
 
-   if (s_compat_hook >= 0)
-      return (unsigned) s_compat_hook;
+void map_sw_read_env(void)
+{
+   const char *env;
+   char        bad[64];
+   int         i;
+
+   if (s_env_read)
+      return;
+   s_env_read = 1;
    env = getenv("DS1EDIT_SW_GPU_COMPAT");
-   if (env == NULL)
-      env = "";
-   if (have && (strncmp(env, last, sizeof(last) - 1) == 0))
-      return mask;
-   have = 1;
-   snprintf(last, sizeof(last), "%s", env);
-   mask = map_sw_compat_parse(env, bad, sizeof(bad));
+   s_env_compat = map_sw_compat_parse((env != NULL) ? env : "", bad, sizeof(bad));
    if (bad[0])
       fprintf(stderr, "render: DS1EDIT_SW_GPU_COMPAT: unknown rule \"%s\"; no switch set\n", bad);
-   if (mask)
+   if (s_env_compat)
    {
       printf("map_sw: gpu-compat");
       for (i = 0; i < MAP_SW_COMPAT_COUNT; i++)
-         if (mask & (1u << i))
+         if (s_env_compat & (1u << i))
             printf(" %s", s_compat_names[i]);
       printf("\n");
-      fflush(stdout);
    }
-   return mask;
+   env = getenv("DS1EDIT_SW_HIDE_OBJECTS");
+   s_env_hide_objects = (env == NULL) ? 0 : (env[0] == '1') ? 1 :
+                        (strcmp(env, "oob") == 0) ? 2 : 0;
+   if (s_env_hide_objects)
+      printf("map_sw: hide-objects %s (test hook: the output is not the shipped one)\n",
+             (s_env_hide_objects == 2) ? "oob" : "all");
+   env = getenv("DS1EDIT_SW_BLOCK_VARIANT");     /* "k": floors, "wk": walls */
+   s_env_variant_walls = (env != NULL) && ((env[0] == 'w') || (env[0] == 'W'));
+   s_env_block_variant = (env != NULL) ? atoi(env + (s_env_variant_walls ? 1 : 0)) : 0;
+   if (s_env_block_variant < 0)
+      s_env_block_variant = 0;
+   if (s_env_block_variant)
+      printf("map_sw: block-variant %d %s (test hook: the output is not the shipped one)\n",
+             s_env_block_variant, s_env_variant_walls ? "walls" : "floors");
+   env = getenv("DS1EDIT_SW_PALETTE_OUT");
+   snprintf(s_env_palette_out, sizeof(s_env_palette_out), "%s", (env != NULL) ? env : "");
+   env = getenv("DS1EDIT_SW_COVERAGE");
+   s_env_coverage = (env != NULL) && (env[0] == '1');
+   if (s_env_coverage)
+      printf("map_sw: coverage planes\n");
+   fflush(stdout);
+}
+
+unsigned map_sw_gpu_compat(void)
+{
+   if (s_compat_hook >= 0)
+      return (unsigned) s_compat_hook;
+   map_sw_read_env();
+   return s_env_compat;
+}
+
+int map_sw_dump_planes(int with_tags)
+{
+   map_sw_read_env();
+   if ((with_tags & CANVAS_PLANE_TAGS) && s_env_coverage)
+      with_tags |= CANVAS_PLANE_COVERAGE;
+   return with_tags;
 }
 
 /* The GPU path's blends as palette tables: each continuous formula of
-   preview.c (Allegro's premultiplied blender, tint (a,a,a,a)) evaluated on
-   the palette's RGB and snapped to the nearest entry, as CM_TRANS is. Used
-   only under the switches above. */
+   preview.c (a5_alpha_tint(a) under ALPHA / INVERSE_ALPHA, the additive,
+   multiply and screen blenders) evaluated on the palette's RGB and snapped
+   to the nearest entry, as CM_TRANS is. Used only under the switches above. */
 
 static MAP_SW_COMPAT_TABLES *s_compat_tab[ACT_MAX];
 static const SW_TABLES      *s_compat_src[ACT_MAX];
@@ -325,9 +360,11 @@ static const MAP_SW_COMPAT_TABLES *sw_compat_tables(int pal_idx, const SW_TABLES
 {
    const RGBA_PALETTE   *pal = &glb_ds1edit.vga_pal[pal_idx];
    MAP_SW_COMPAT_TABLES *c;
-   static const double   alpha[3] = { 0.25, 0.50, 0.75 };
+   /* the tint's alpha reaches the blender as an 8-bit value (measured on
+      both the memory-bitmap and the OpenGL path: 0.5 blends as 128/255) */
+   static const double   alpha[3] = { 64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0 };
    int                   m, d, s, k, level;
-   double                rd[3], rs[3], o[3];
+   double                rd[3], rs[3], o[3], keep;
 
    if ((s_compat_tab[pal_idx] != NULL) && (s_compat_src[pal_idx] == t) &&
        (memcmp(&s_compat_pal[pal_idx], pal, sizeof(*pal)) == 0))
@@ -356,10 +393,8 @@ static const MAP_SW_COMPAT_TABLES *sw_compat_tables(int pal_idx, const SW_TABLES
             for (k = 0; k < 3; k++)
             {
                if (m <= 2)
-                  /* tint (a,a,a,a) under the editor's non-premultiplied
-                     blender (ALPHA, INVERSE_ALPHA, set by a5_clear and after
-                     every blended draw): colour s*a weighted by alpha a */
-                  o[k] = rs[k] * alpha[m] * alpha[m] + rd[k] * (1.0 - alpha[m]);
+                  /* a5_alpha_tint(a) under ALPHA / INVERSE_ALPHA */
+                  o[k] = rs[k] * alpha[m] + rd[k] * (1.0 - alpha[m]);
                else if (m == 3)
                   o[k] = rs[k] + rd[k];                      /* ONE, ONE              */
                else if (m == 4)
@@ -372,18 +407,20 @@ static const MAP_SW_COMPAT_TABLES *sw_compat_tables(int pal_idx, const SW_TABLES
                                                             sw_round_channel(o[2]));
          }
       }
-      for (s = 0; s < 256; s++)          /* wpreview_draw_trans_bitmap(0.5): same blender */
+      for (s = 0; s < 256; s++)          /* wpreview_draw_trans_bitmap(0.5) */
          c->tint50[d * 256 + s] = palette_find_closest(
-            pal, sw_round_channel(pal->colors[s].r * 0.25 + rd[0] * 0.5),
-            sw_round_channel(pal->colors[s].g * 0.25 + rd[1] * 0.5),
-            sw_round_channel(pal->colors[s].b * 0.25 + rd[2] * 0.5));
+            pal, sw_round_channel(pal->colors[s].r * alpha[1] + rd[0] * (1.0 - alpha[1])),
+            sw_round_channel(pal->colors[s].g * alpha[1] + rd[1] * (1.0 - alpha[1])),
+            sw_round_channel(pal->colors[s].b * alpha[1] + rd[2] * (1.0 - alpha[1])));
       for (k = 0; k < 2; k++)
       {
          level = k ? 28 : 10;                               /* a5_draw_shadow_sprite */
+         /* black at alpha 1 - L/32, the alpha as an 8-bit value */
+         keep = 1.0 - (double) (int) ((1.0 - level / 32.0) * 255.0 + 0.5) / 255.0;
          c->shade[k][d] = palette_find_closest(pal,
-                                               sw_round_channel(rd[0] * level / 32.0),
-                                               sw_round_channel(rd[1] * level / 32.0),
-                                               sw_round_channel(rd[2] * level / 32.0));
+                                               sw_round_channel(rd[0] * keep),
+                                               sw_round_channel(rd[1] * keep),
+                                               sw_round_channel(rd[2] * keep));
       }
    }
    s_compat_src[pal_idx] = t;
@@ -430,16 +467,27 @@ int map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx, int32_t light_x, in
    ctx->light_y     = light_y;
    ctx->blended_shadows = 1;          /* the game's default (renderer-113c.json) */
    ctx->gpu_compat  = map_sw_gpu_compat();
+   map_sw_read_env();
+   ctx->hide_objects = s_env_hide_objects;
+   ctx->block_variant = s_env_block_variant;
+   ctx->variant_walls = s_env_variant_walls;
+   if (s_env_palette_out[0])
    {
-      const char *low = getenv("DS1EDIT_SW_ZOOM_LOW");
+      /* test hook: the RGB the presentation uses, 256 x 3 bytes, once */
+      FILE *pf = fopen(s_env_palette_out, "wb");
+      int   i;
 
-      ctx->zoom_low = 0;
-      if ((low != NULL) && (strchr(low, 'x') != NULL))
-         ctx->zoom_low |= SC_ZOOM_LOW_X;
-      if ((low != NULL) && (strchr(low, 'y') != NULL))
-         ctx->zoom_low |= SC_ZOOM_LOW_Y;
-      low = getenv("DS1EDIT_SW_HIDE_OBJECTS");
-      ctx->hide_objects = (low != NULL) && (low[0] == '1');
+      if (pf != NULL)
+      {
+         for (i = 0; i < 256; i++)
+         {
+            fputc(glb_ds1edit.vga_pal[pal_idx].colors[i].r, pf);
+            fputc(glb_ds1edit.vga_pal[pal_idx].colors[i].g, pf);
+            fputc(glb_ds1edit.vga_pal[pal_idx].colors[i].b, pf);
+         }
+         fclose(pf);
+      }
+      s_env_palette_out[0] = 0;
    }
    if (ctx->gpu_compat & (MAP_SW_COMPAT_SHADOW_SHEAR | MAP_SW_COMPAT_SHADOW_LEVEL |
                           MAP_SW_COMPAT_BLEND_TABLES | MAP_SW_COMPAT_SHADOW_TILE_TABLE |
@@ -459,7 +507,7 @@ static int        s_frame_tags;
 
 DS1_CANVAS *map_sw_frame_canvas(int32_t w, int32_t h, int with_tags)
 {
-   with_tags = with_tags ? 1 : 0;
+   with_tags = with_tags ? map_sw_dump_planes(CANVAS_PLANE_TAGS) : 0;
    if ((s_frame.pixels == NULL) || (s_frame.w != w) || (s_frame.h != h) ||
        (s_frame_tags != with_tags))
    {
@@ -531,7 +579,7 @@ static int sw_zoom(int ds1_idx)
 static int sw_sprite_zoom(const MAP_SW_CONTEXT *ctx, int ds1_idx)
 {
    return sw_zoom(ds1_idx) |
-          ((ctx->gpu_compat & MAP_SW_COMPAT_ZOOM_CENTRE) ? (SC_ZOOM_CENTRE | ctx->zoom_low) : 0);
+          ((ctx->gpu_compat & MAP_SW_COMPAT_ZOOM_CENTRE) ? SC_ZOOM_CENTRE : 0);
 }
 
 static void sw_frame_view(uint8_t *pixels, int w, int h, DS1EDIT_INDEX_FRAME *f)
@@ -745,6 +793,64 @@ static int32_t sw_block_y(const DS1_S *d, const BLOCK_TABLE_S *bt, int my)
    return my - glb_ds1edit.win_preview.y0 - bt->zero_line * d->height_mul / d->height_div;
 }
 
+/* Test hook DS1EDIT_SW_BLOCK_VARIANT=k (k >= 1, the game-truth check): the
+   cell's block replaced by the k-th (mod count) of the blocks the game may
+   pick for the same orientation / main / sub index (used_by_game, by rarity,
+   misc_check_tiles_conflicts). The block table is sorted on that key, so the
+   candidates are contiguous. 0 = the editor's block, as shipped. */
+static int sw_variant_bt(const MAP_SW_CONTEXT *ctx, const DS1_S *d, int bt_idx)
+{
+   const BLOCK_TABLE_S *bt = d->block_table, *b0;
+   int lo, hi, i, n = 0, k;
+
+   if ((ctx->block_variant <= 0) || (bt == NULL) || (bt_idx <= 0) || (bt_idx >= d->bt_num))
+      return bt_idx;
+   b0 = bt + bt_idx;
+   for (lo = bt_idx; (lo > 1) && (bt[lo - 1].orientation == b0->orientation) &&
+                     (bt[lo - 1].main_index == b0->main_index) &&
+                     (bt[lo - 1].sub_index == b0->sub_index); lo--)
+      ;
+   for (hi = bt_idx; (hi + 1 < d->bt_num) && (bt[hi + 1].orientation == b0->orientation) &&
+                     (bt[hi + 1].main_index == b0->main_index) &&
+                     (bt[hi + 1].sub_index == b0->sub_index); hi++)
+      ;
+   for (i = lo; i <= hi; i++)
+      n += bt[i].used_by_game ? 1 : 0;
+   if (n <= 1)
+      return bt_idx;
+   k = ctx->block_variant % n;
+   for (i = lo; i <= hi; i++)
+      if (bt[i].used_by_game && (k-- == 0))
+         return i;
+   return bt_idx;
+}
+
+/* With the variant hook on: the largest number of blocks the game may pick
+   for one key in this DS1, printed once, so a harness knows how many
+   variants cover every candidate (k = 0 .. n - 1). */
+static void sw_report_variant_groups(const MAP_SW_CONTEXT *ctx, const DS1_S *d)
+{
+   static int reported = 0;
+   int i, n = 0, best = 1;
+
+   if ((ctx->block_variant <= 0) || reported || (d->block_table == NULL))
+      return;
+   reported = 1;
+   for (i = 1; i < d->bt_num; i++)
+   {
+      const BLOCK_TABLE_S *a = d->block_table + i, *b = a - 1;
+
+      if ((i == 1) || (a->orientation != b->orientation) || (a->main_index != b->main_index) ||
+          (a->sub_index != b->sub_index))
+         n = 0;
+      n += a->used_by_game ? 1 : 0;
+      if (n > best)
+         best = n;
+   }
+   printf("map_sw: block-variant candidates up to %d\n", best);
+   fflush(stdout);
+}
+
 /* Shadow tiles of one cell (wpreview_draw_s). */
 static void sw_draw_s(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
                       int x, int y, int mx, int my, int selected)
@@ -882,6 +988,8 @@ static void sw_draw_f(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
    if (bt_idx <= 0)
       return;
    bt_ptr = d->block_table + bt_idx;
+   if ((bt_ptr->type == BT_STATIC) && !ctx->variant_walls)
+      bt_ptr = d->block_table + sw_variant_bt(ctx, d, bt_idx);
    if ((bt_ptr->type != BT_STATIC) && (bt_ptr->type != BT_ANIMATED))
       return;
    if (bt_ptr->type == BT_ANIMATED)
@@ -957,7 +1065,7 @@ static void sw_draw_w(DS1_CANVAS *cv, const MAP_SW_CONTEXT *ctx, int ds1_idx,
          sw_marker(cv, ds1_idx, mx, my, label);
          continue;
       }
-      bt_ptr = d->block_table + bt_idx;
+      bt_ptr = d->block_table + (ctx->variant_walls ? sw_variant_bt(ctx, d, bt_idx) : bt_idx);
       if ((bt_ptr->type != BT_WALL_UP) && (bt_ptr->type != BT_WALL_DOWN) &&
           (bt_ptr->type != BT_SPECIAL))
          continue;
@@ -1428,6 +1536,8 @@ static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1, int draw
    }
    for (i = 0; i < cells; i++)
       s_bin_head[i] = -1;
+   for (o = 0; o < d->obj_num; o++)
+      s_bin_next[o] = -2;                     /* not binned yet */
    s_bin_x0 = x0;
    s_bin_y0 = y0;
    s_bin_w  = x1 - x0 + 1;
@@ -1436,8 +1546,9 @@ static void sw_bin_objects(int ds1_idx, int x0, int x1, int y0, int y1, int draw
    {
       /* the unit-bin-order switch: the GPU path's sub-tile drawing_order */
       o = (drawing_order && (d->drawing_order != NULL)) ? d->drawing_order[k] : k;
-      if ((o < 0) || (o >= d->obj_num))
-         continue;
+      if ((o < 0) || (o >= d->obj_num) || (s_bin_next[o] != -2))
+         continue;                           /* out of range, or a repeated entry:
+                                                binning it twice would make a cycle */
       if (sw_object_oob(d, o))
          continue;
       tx = sw_floor_div5(d->obj[o].x) - x0;
@@ -1765,8 +1876,9 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    v.cx = cx;
    v.cy = cy;
    v.compat = ctx->gpu_compat;
+   sw_report_variant_groups(ctx, d);
    wpreview_get_visible_tile_bounds(ds1_idx, &v.x0, &v.x1, &v.y0, &v.y1);
-   if (ctx->hide_objects)
+   if (ctx->hide_objects == 1)
       s_bin_w = s_bin_h = 0;              /* no bin holds an object */
    else
       sw_bin_objects(ds1_idx, v.x0, v.x1, v.y0, v.y1,
@@ -1821,7 +1933,7 @@ int64_t map_sw_band_budget(void)
 
 int64_t map_sw_band_budget_for(int64_t w, int64_t h, int64_t margin, int with_tags)
 {
-   int64_t b = map_sw_band_budget(), planes = with_tags ? 2 : 1, rows, need;
+   int64_t b = map_sw_band_budget(), planes = canvas_plane_count(with_tags), rows, need;
 
    if ((s_band_budget > 0) || (w <= 0) || (h <= 0))
       return b;                               /* the test hook is a hard limit */
@@ -1836,13 +1948,26 @@ int64_t map_sw_band_budget_for(int64_t w, int64_t h, int64_t margin, int with_ta
    if (need > MAP_SW_BAND_PIXELS_CEILING / w)
       return b;                               /* over the ceiling: refused as before */
    need *= w;
-   return (need > b) ? need : b;
+   if (need > b)
+   {
+      static int64_t logged = 0;
+
+      if (need != logged)
+      {
+         logged = need;
+         printf("map_sw: band budget grown to %lld pixel-planes (%lld x %lld, margin %lld)\n",
+                (long long) need, (long long) w, (long long) h, (long long) margin);
+         fflush(stdout);
+      }
+      return need;
+   }
+   return b;
 }
 
 int map_sw_plan_bands(int64_t w, int64_t h, int64_t margin, int with_tags, int32_t *band_h)
 {
    int64_t band_px = map_sw_band_budget_for(w, h, margin, with_tags);
-   int64_t rows, planes = with_tags ? 2 : 1;
+   int64_t rows, planes = canvas_plane_count(with_tags);
 
    if ((w <= 0) || (h <= 0))
    {
@@ -1893,6 +2018,20 @@ static int64_t sw_scaled_up(int64_t v, int mul, int div)
    return (v * mul + div - 1) / div;          /* v >= 0: rounded up, never short */
 }
 
+/* The reach of a sprite whose top is `top` pixels below its anchor (negative:
+   above) and which is `h` high, both at 1:1: how far it can reach up or down
+   from the anchor, whichever is larger, scaled and rounded up. A band needs
+   that much margin on each side: up for sprites anchored below it, down for
+   sprites anchored above it. */
+static int64_t sw_reach(int64_t top, int64_t h, int mul, int div)
+{
+   int64_t up = (top < 0) ? -top : 0, down = top + h;
+
+   if (down < 0)
+      down = 0;
+   return sw_scaled_up((up > down) ? up : down, mul, div);
+}
+
 int64_t map_sw_max_extent(int ds1_idx)
 {
    const DS1_S *d = &glb_ds1[ds1_idx];
@@ -1903,8 +2042,8 @@ int64_t map_sw_max_extent(int ds1_idx)
       return 0;
 
    /* DT1 blocks: drawn from the cell anchor up by zero_line (and roof_y for
-      roofs) and down by the block's height, on top of a tile for the lower
-      walls and floors. The cache's height and the header's can differ for a
+      roofs) and down by the block's height, walls and shadows a tile lower;
+      the reach is the larger of the parts above and below the anchor. The cache's height and the header's can differ for a
       block that failed to decode (placeholder at header size): take both. */
    for (i = 0; (d->block_table != NULL) && (i < d->bt_num); i++)
    {
@@ -1915,8 +2054,9 @@ int64_t map_sw_max_extent(int ds1_idx)
       h = (ct != NULL) ? ct->height : 0;
       if ((hdr != NULL) && (-(int64_t) hdr->size_y > h))
          h = -(int64_t) hdr->size_y;
-      r = sw_scaled_up(llabs((long long) bt->zero_line) + llabs((long long) bt->roof_y) + h,
-                       mul, div) + d->tile_h;
+      /* top = -(zero_line + roof_y); walls and shadows sit a tile lower */
+      r = sw_reach(-(int64_t) bt->zero_line - (int64_t) bt->roof_y, h, mul, div) +
+          2 * (int64_t) d->tile_h;
       if (r > best)
          best = r;
    }
@@ -1940,8 +2080,7 @@ int64_t map_sw_max_extent(int ds1_idx)
             h = 16;
             if ((lay->cache != NULL) && (lay->cache[f] != NULL) && (lay->cache[f]->height > h))
                h = lay->cache[f]->height;
-            r = sw_scaled_up(llabs((long long) cof->yoffset) + llabs((long long) lay->off_y) + h,
-                             mul, div) + 8;
+            r = sw_reach((int64_t) cof->yoffset + (int64_t) lay->off_y, h, mul, div) + 8;
             if (r > best)
                best = r;
          }
@@ -1982,12 +2121,12 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
    /* never allocate over the band budget: (band + both margins) rows, every plane */
    s_last_band_pixels = 0;
    if (((int64_t) band_h + 2 * margin > 0x7FFFFFFF) ||
-       ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1) >
+       ((int64_t) band_h + 2 * margin) * w * canvas_plane_count(with_tags) >
           map_sw_band_budget_for(w, h, margin, with_tags))
       return 0;
    if (!canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
       return 0;
-   s_last_band_pixels = ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1);
+   s_last_band_pixels = ((int64_t) band_h + 2 * margin) * w * canvas_plane_count(with_tags);
    for (y = 0; ok && (y < h); y += rows)
    {
       rows = (h - y < band_h) ? h - y : band_h;
@@ -2006,6 +2145,9 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
       canvas_init_view(&view, cv.pixels + (size_t) top_m * cv.stride,
                        (cv.tags != NULL) ? cv.tags + (size_t) top_m * cv.stride : NULL,
                        w, rows, cv.stride);
+      if (cv.cover != NULL)
+         canvas_attach_coverage(&view, cv.cover + (size_t) top_m * cv.stride,
+                                cv.depth + (size_t) top_m * cv.stride);
       ok = fn(&view, y, user);
    }
    canvas_destroy(&cv);

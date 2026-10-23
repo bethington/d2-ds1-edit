@@ -787,7 +787,9 @@ void test_band_margin_covers_a_tall_sprite_anchored_outside_the_band(void)
    TEST_ASSERT_EQUAL_INT(1, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, 10, 0,
                                                  collect_band, &sink));
    TEST_ASSERT_EQUAL_MEMORY(whole, banded, sizeof(whole));
-   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 114 + 150);   /* |yoffset| + sprite height */
+   /* the reach is the larger part, above (114) or below (150 - 114) the anchor */
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) >= 114);
+   TEST_ASSERT_TRUE(map_sw_max_extent(0) < 114 + 150);
 }
 
 void test_max_extent_follows_blocks_zoom_and_floor(void)
@@ -1145,16 +1147,16 @@ void test_compat_tables_follow_the_gpu_formulas(void)
    TEST_ASSERT_EQUAL_INT(1, map_sw_prepare_context(&s_ctx, 0, 0, 0));
    map_sw_set_gpu_compat(-1);
    /* grey ramp: the nearest entry is the value itself (index 0 is never chosen) */
-   /* tint (a,a,a,a) under the editor's non-premultiplied blender: s*a*a + d*(1-a) */
-   TEST_ASSERT_EQUAL_HEX8(85,  s_ctx.compat->blend[0][100 * 256 + 160]);  /* 10 + 75        */
-   TEST_ASSERT_EQUAL_HEX8(90,  s_ctx.compat->blend[1][100 * 256 + 160]);  /* 40 + 50        */
-   TEST_ASSERT_EQUAL_HEX8(115, s_ctx.compat->blend[2][100 * 256 + 160]);  /* 90 + 25        */
-   TEST_ASSERT_EQUAL_HEX8(90,  s_ctx.compat->tint50[100 * 256 + 160]);    /* .25s + .5d     */
+   /* a5_alpha_tint(a) under ALPHA / INVERSE_ALPHA: s*a + d*(1-a) */
+   TEST_ASSERT_EQUAL_HEX8(115, s_ctx.compat->blend[0][100 * 256 + 160]);  /* 40 + 75        */
+   TEST_ASSERT_EQUAL_HEX8(130, s_ctx.compat->blend[1][100 * 256 + 160]);  /* 80 + 50        */
+   TEST_ASSERT_EQUAL_HEX8(145, s_ctx.compat->blend[2][100 * 256 + 160]);  /* 120 + 25       */
+   TEST_ASSERT_EQUAL_HEX8(130, s_ctx.compat->tint50[100 * 256 + 160]);    /* .5s + .5d      */
    TEST_ASSERT_EQUAL_HEX8(255, s_ctx.compat->blend[3][100 * 256 + 160]);  /* clamped add    */
    TEST_ASSERT_EQUAL_HEX8(63,  s_ctx.compat->blend[4][100 * 256 + 160]);  /* 160 * 100/255  */
    TEST_ASSERT_EQUAL_HEX8(197, s_ctx.compat->blend[6][100 * 256 + 160]);  /* 160 + 100*95/255 */
    TEST_ASSERT_EQUAL_HEX8(31,  s_ctx.compat->shade[0][100]);              /* 100 * 10/32    */
-   TEST_ASSERT_EQUAL_HEX8(88,  s_ctx.compat->shade[1][100]);              /* 100 * 28/32    */
+   TEST_ASSERT_EQUAL_HEX8(87,  s_ctx.compat->shade[1][100]);              /* 100 * (1 - 32/255): alpha 8-bit */
    memset(pal, 0, sizeof(*pal));
 }
 
@@ -1163,7 +1165,7 @@ void test_compat_tables_follow_the_gpu_formulas(void)
    rows (within the ceiling). A budget from the test hook is never grown. */
 void test_band_plan_grows_the_default_budget_for_a_tall_margin(void)
 {
-   const int64_t w = 15680, h = 7840, m = 4545;    /* act1_town at 2:1 */
+   const int64_t w = 15680, h = 7840, m = 1536;    /* act1_town at 2:1 */
    int32_t bh = 0;
    int64_t budget;
 
@@ -1179,10 +1181,27 @@ void test_band_plan_grows_the_default_budget_for_a_tall_margin(void)
    /* beyond the ceiling: refused as before */
    TEST_ASSERT_TRUE(map_sw_band_budget_for(2000000000, h, m, 1) == MAP_SW_BAND_PIXELS);
    TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(2000000000, h, m, 1, &bh));
+   TEST_ASSERT_TRUE(map_sw_band_budget_for(w, h, 40000, 1) == MAP_SW_BAND_PIXELS);
+   /* the coverage planes count: four planes need twice the tags-only budget */
+   TEST_ASSERT_TRUE(map_sw_band_budget_for(w, h, m, CANVAS_PLANE_TAGS | CANVAS_PLANE_COVERAGE) ==
+                    2 * map_sw_band_budget_for(w, h, m, CANVAS_PLANE_TAGS));
    /* the hook is a hard limit */
    map_sw_set_band_budget(1000, MAP_SW_BAND_PIXELS);
    TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(w, h, m, 1, &bh));
    map_sw_set_band_budget(0, 0);
+}
+
+/* A drawing_order with a repeated entry (a corrupt or stale table) must not
+   link an object into its bin twice: that would make the bin list a cycle. */
+void test_repeated_drawing_order_entries_are_binned_once(void)
+{
+   s_ds1[0].obj_num = 2;
+   s_order[0] = 0;
+   s_order[1] = 0;                               /* object 1 missing, 0 twice */
+   s_ctx.gpu_compat = MAP_SW_COMPAT_UNIT_ORDER;
+   draw();                                       /* returns: no endless bin walk */
+   TEST_ASSERT_EQUAL_HEX8(BODY, px(90, 22));
+   assert_borders_intact();
 }
 
 int main(void)
@@ -1226,5 +1245,6 @@ int main(void)
    RUN_TEST(test_compat_blend_tables_and_mode_7);
    RUN_TEST(test_compat_tables_follow_the_gpu_formulas);
    RUN_TEST(test_band_plan_grows_the_default_budget_for_a_tall_margin);
+   RUN_TEST(test_repeated_drawing_order_entries_are_binned_once);
    return UNITY_END();
 }

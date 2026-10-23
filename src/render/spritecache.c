@@ -108,10 +108,10 @@ int sc_zoom_frame(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME 
 
 int sc_zoom_frame_centre(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX_FRAME *dst)
 {
-   int     mul, div, low_x = (zoom & SC_ZOOM_LOW_X) != 0, low_y = (zoom & SC_ZOOM_LOW_Y) != 0;
+   int     mul, div;
    int32_t w, h, x, y, sx, sy;
 
-   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   zoom &= ~SC_ZOOM_CENTRE;
    if (dst == NULL)
       return 0;
    memset(dst, 0, sizeof(*dst));
@@ -137,10 +137,10 @@ int sc_zoom_frame_centre(const DS1EDIT_INDEX_FRAME *src, int zoom, DS1EDIT_INDEX
    dst->direction  = src->direction;
    for (y = 0; y < h; y++)
    {
-      sy = (2 * y + 1) * div / 2 - low_y;
+      sy = (2 * y + 1) * div / 2;
       for (x = 0; x < w; x++)
       {
-         sx = (2 * x + 1) * div / 2 - low_x;
+         sx = (2 * x + 1) * div / 2;
          dst->pixels[(size_t) y * w + x] = src->pixels[(size_t) sy * src->stride + (size_t) sx];
       }
    }
@@ -398,8 +398,8 @@ static const DS1_RLE *sc_get(const void *key, const DS1EDIT_INDEX_FRAME *src_1x1
    size_t               j;
    int (*zoom_fn)(const DS1EDIT_INDEX_FRAME *, int, DS1EDIT_INDEX_FRAME *);
 
-   flags = zoom & (SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
-   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   flags = zoom & SC_ZOOM_CENTRE;
+   zoom &= ~SC_ZOOM_CENTRE;
    if ((key == NULL) || (src_1x1 == NULL) || !sc_zoom_ratio(zoom, &mul, &div))
       return NULL;
    if ((div == 1) || !centre)
@@ -483,9 +483,9 @@ const DS1_RLE *spritecache_get_opaque_masked(const void *key, const DS1EDIT_INDE
 const DS1_RLE *spritecache_find_opaque(const void *key, int zoom)
 {
    SC_ENTRY *e;
-   int       flags = zoom & (SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y), mul, div;
+   int       flags = zoom & SC_ZOOM_CENTRE, mul, div;
 
-   zoom &= ~(SC_ZOOM_CENTRE | SC_ZOOM_LOW_X | SC_ZOOM_LOW_Y);
+   zoom &= ~SC_ZOOM_CENTRE;
    if ((key == NULL) || (zoom < 0) || (zoom >= SC_ZOOM_MAX) || !sc_zoom_ratio(zoom, &mul, &div))
       return NULL;
    if ((div == 1) || !(flags & SC_ZOOM_CENTRE))

@@ -100,3 +100,12 @@ int render_select_gpu_draws_map(void)
 {
    return s_active != DS1EDIT_RENDERER_SOFTWARE;
 }
+
+const char *render_select_hud_label(int setting, int active)
+{
+   int sw = (active == DS1EDIT_RENDERER_SOFTWARE);
+
+   if (setting == DS1EDIT_RENDERER_AUTO)
+      return sw ? "auto->sw" : "auto->gpu";
+   return sw ? "render=sw" : "render=gpu";
+}

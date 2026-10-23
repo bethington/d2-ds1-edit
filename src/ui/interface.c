@@ -499,6 +499,22 @@ void interfac_user_handler(int start_ds1_idx)
          input_begin_frame();
          while (al_get_next_event(a5_event_queue, &event))
          {
+            /* --deterministic (a parity capture): the keyboard and the mouse
+               never reach the editor, so a stray key or click on the window
+               cannot change what it draws. Close, timers and display events
+               still pass. */
+            if (glb_ds1edit.cmd_line.deterministic &&
+                ((event.type == ALLEGRO_EVENT_KEY_DOWN) ||
+                 (event.type == ALLEGRO_EVENT_KEY_UP) ||
+                 (event.type == ALLEGRO_EVENT_KEY_CHAR) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_AXES) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_BUTTON_DOWN) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_BUTTON_UP) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_WARPED) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_ENTER_DISPLAY) ||
+                 (event.type == ALLEGRO_EVENT_MOUSE_LEAVE_DISPLAY)))
+               continue;
+
             /* Key/button edges, wheel, resize, focus loss and close all go
                through the input layer; only the editor-specific events are
                worth handling by hand below. */

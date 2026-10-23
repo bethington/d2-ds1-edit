@@ -540,8 +540,10 @@ typedef struct CMD_LINE_S
    /* --deterministic: re-seed rand() with DS1EDIT_DETERMINISTIC_SEED even
       outside --selftest/--headless (those already do), and freeze the
       windowed session: the 25 Hz tick no longer advances animation, the
-      pointer is pinned to window (0,0) and the HUD shows fps=0 -- so two
-      windowed runs (one per renderer) draw the same frame. */
+      pointer is pinned to window (0,0), keyboard and mouse events are
+      ignored (a stray key cannot switch the mode mid-capture) and the HUD
+      shows fps=0 -- so two windowed runs (one per renderer) draw the same
+      frame. */
    int           deterministic;
    /* --selftest-report=<path>: the frame-time summary as JSON (schema
       "ds1edit.fps/1"). */

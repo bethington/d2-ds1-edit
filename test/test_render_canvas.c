@@ -433,6 +433,66 @@ void test_dump_writers_never_truncate_or_lose_an_output(void)
    canvas_destroy(&cv);
 }
 
+/* With the coverage planes the dump's flag byte is 3 and the cover and depth
+   planes follow the tags; the streamed dump writes the same bytes. */
+void test_coverage_planes_are_dumped_after_the_tags(void)
+{
+   enum { CW = 4, CH = 5 };
+   static uint8_t whole[17 + 4 * CW * CH + 8], streamed[17 + 4 * CW * CH + 8];
+   DS1_CANVAS cv, band;
+   DS1_CANVAS_DUMP d;
+   int32_t y, k;
+   size_t n1, n2;
+
+   TEST_ASSERT_EQUAL_INT(4, canvas_plane_count(CANVAS_PLANE_TAGS | CANVAS_PLANE_COVERAGE));
+   TEST_ASSERT_EQUAL_INT(2, canvas_plane_count(CANVAS_PLANE_TAGS));
+   TEST_ASSERT_EQUAL_INT(1, canvas_plane_count(0));
+   TEST_ASSERT_EQUAL_INT(1, canvas_create(&cv, CW, CH, CANVAS_PLANE_TAGS | CANVAS_PLANE_COVERAGE));
+   TEST_ASSERT_NOT_NULL(cv.cover);
+   TEST_ASSERT_NOT_NULL(cv.depth);
+   for (k = 0; k < CW * CH; k++)
+   {
+      cv.pixels[k] = (uint8_t) (k + 1);
+      cv.tags[k] = (uint8_t) (k % 3);
+      cv.cover[k] = (uint8_t) (k + 100);
+      cv.depth[k] = (uint8_t) (k + 200);
+   }
+   TEST_ASSERT_EQUAL_INT(1, canvas_write_dump(&cv, "test_render_canvas_cov.bin"));
+   n1 = slurp("test_render_canvas_cov.bin", whole, sizeof(whole));
+   TEST_ASSERT_EQUAL_size_t(17 + 4 * CW * CH, n1);
+   TEST_ASSERT_EQUAL_HEX8(3, whole[16]);
+   TEST_ASSERT_EQUAL_HEX8(100, whole[17 + 2 * CW * CH]);
+   TEST_ASSERT_EQUAL_HEX8(200, whole[17 + 3 * CW * CH]);
+
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_covs.bin", CW, CH,
+                                              CANVAS_PLANE_TAGS | CANVAS_PLANE_COVERAGE));
+   for (y = 0; y < CH; y += 2)
+   {
+      int32_t rows = (y + 2 <= CH) ? 2 : CH - y;
+
+      canvas_init_view(&band, cv.pixels + y * cv.stride, cv.tags + y * cv.stride, CW, rows,
+                       cv.stride);
+      canvas_attach_coverage(&band, cv.cover + y * cv.stride, cv.depth + y * cv.stride);
+      TEST_ASSERT_EQUAL_INT(1, canvas_dump_band(&d, &band));
+   }
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_end(&d));
+   n2 = slurp("test_render_canvas_covs.bin", streamed, sizeof(streamed));
+   TEST_ASSERT_EQUAL_size_t(n1, n2);
+   TEST_ASSERT_EQUAL_MEMORY(whole, streamed, n1);
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_covs.bin.cover.tmp", whole, 1));
+   TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_covs.bin.depth.tmp", whole, 1));
+
+   /* a band without the planes fails a coverage dump */
+   TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_covs.bin", CW, CH,
+                                              CANVAS_PLANE_TAGS | CANVAS_PLANE_COVERAGE));
+   canvas_init_view(&band, cv.pixels, cv.tags, CW, CH, cv.stride);
+   TEST_ASSERT_EQUAL_INT(0, canvas_dump_band(&d, &band));
+   canvas_dump_abort(&d);
+   remove("test_render_canvas_cov.bin");
+   remove("test_render_canvas_covs.bin");
+   canvas_destroy(&cv);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -453,5 +513,6 @@ int main(void)
    RUN_TEST(test_dump_round_trips_header_indices_and_tags);
    RUN_TEST(test_streamed_dump_equals_the_one_shot_dump);
    RUN_TEST(test_dump_writers_never_truncate_or_lose_an_output);
+   RUN_TEST(test_coverage_planes_are_dumped_after_the_tags);
    return UNITY_END();
 }

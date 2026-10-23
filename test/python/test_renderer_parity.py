@@ -16,13 +16,19 @@ from PIL import Image  # noqa: E402
 
 from scripts.equivalence import renderer_parity as rp  # noqa: E402
 
+NEEDS_NUMPY = unittest.skipIf(rp._np is None, "the comparison needs numpy")
 
-def write_dump(path, w, h, indices, tags=None):
+
+def write_dump(path, w, h, indices, tags=None, cover=None, depth=None):
+    flag = 0 if tags is None else (3 if cover is not None else 1)
     with open(path, "wb") as f:
-        f.write(b"DS1IDX1\0" + struct.pack("<II", w, h) + bytes([1 if tags else 0]))
+        f.write(b"DS1IDX1\0" + struct.pack("<II", w, h) + bytes([flag]))
         f.write(bytes(indices))
-        if tags:
+        if tags is not None:
             f.write(bytes(tags))
+        if cover is not None:
+            f.write(bytes(cover))
+            f.write(bytes(depth if depth is not None else [0] * (w * h)))
 
 
 def write_png(path, w, h, rgb):
@@ -51,11 +57,17 @@ def write_bmp(path, w, h, rgb, bpp=24, top_down=False):
     Path(path).write_bytes(head + data)
 
 
+def grey_palette():
+    """Entry i is (i, i, i): the nearest entry to a grey is itself."""
+    return rp._np.array([[i, i, i] for i in range(256)], dtype=rp._np.int32)
+
+
+@NEEDS_NUMPY
 class _Base(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.d = Path(self.tmp.name)
-        self.rgb = [(10, 20, 30), (40, 50, 60), (70, 80, 90), (1, 2, 3)]
+        self.rgb = [(10, 10, 10), (40, 40, 40), (70, 70, 70), (1, 1, 1)]
         write_png(self.d / "gpu.png", 2, 2, self.rgb)
 
     def tearDown(self):
@@ -71,6 +83,11 @@ class CompareTests(_Base):
         self.assertEqual((2, 1, b"\x05\x06", b"\x00\x01"), rp.read_dump(self.d / "a.idx"))
         write_dump(self.d / "b.idx", 1, 1, [7])
         self.assertEqual((1, 1, b"\x07", None), rp.read_dump(self.d / "b.idx"))
+        write_dump(self.d / "c.idx", 2, 1, [5, 6], [0, 1], cover=[3, 4], depth=[1, 0])
+        self.assertEqual((2, 1, b"\x05\x06", b"\x00\x01"), rp.read_dump(self.d / "c.idx"))
+        dd = rp.load_dump(self.d / "c.idx")
+        self.assertEqual([3, 4], list(dd["cover"]))
+        self.assertEqual([1, 0], list(dd["depth"]))
         (self.d / "bad.idx").write_bytes(b"NOTADUMP")
         with self.assertRaises(ValueError):
             rp.read_dump(self.d / "bad.idx")
@@ -92,41 +109,8 @@ class CompareTests(_Base):
         r = self.cmp()
         self.assertEqual("mismatch", r["status"])
         self.assertEqual("final_rgb", r["stage"])
-        self.assertEqual(1, r["differing"])
         self.assertEqual(1, r["residual"])
         self.assertEqual([1, 1], r["first_diff"])
-
-    def test_tagged_pixels_are_excluded_by_their_named_rule(self):
-        rgb = list(self.rgb)
-        rgb[1] = (36, 46, 56)       # table pixel, 4 off: within both bounds
-        rgb[2] = (0, 0, 0)          # line pixel
-        write_png(self.d / "sw.png", 2, 2, rgb)
-        write_dump(self.d / "sw.idx", 2, 2, [1, 2, 3, 4], [0, 1, 2, 0])
-        r = self.cmp()
-        self.assertEqual("pass", r["status"])
-        self.assertEqual(2, r["compared"])
-        self.assertEqual({"colour-table-blend": 1, "editor-line-raster": 1}, r["excluded"])
-        self.assertEqual(4, r["table"]["max"])
-
-    def test_a_table_pixel_beyond_the_bound_is_a_mismatch(self):
-        rgb = list(self.rgb)
-        rgb[2] = (0, 0, 0)          # 90 off
-        write_png(self.d / "sw.png", 2, 2, rgb)
-        write_dump(self.d / "sw.idx", 2, 2, [1, 2, 3, 4], [0, 0, 1, 0])
-        r = self.cmp()
-        self.assertEqual("mismatch", r["status"])
-        self.assertEqual(1, r["residual"])
-        self.assertEqual([0, 1], r["first_diff"])
-        self.assertEqual(90, r["table"]["max"])
-
-    def test_the_table_mean_bound(self):
-        rgb = [(v[0] - 10, v[1] - 10, v[2] - 10) for v in self.rgb[:3]] + [self.rgb[3]]
-        write_png(self.d / "sw.png", 2, 2, rgb)
-        write_dump(self.d / "sw.idx", 2, 2, [1, 2, 3, 4], [1, 1, 1, 0])
-        r = self.cmp()
-        self.assertEqual("mismatch", r["status"])
-        self.assertEqual("table_bound", r["stage"])
-        self.assertEqual(0, r["residual"])
 
     def test_size_mismatch(self):
         write_png(self.d / "sw.png", 1, 2, self.rgb[:2])
@@ -140,84 +124,193 @@ class CompareTests(_Base):
         r = rp.compare(self.d / "gpu.png", self.d / "sw.png", self.d / "missing.idx")
         self.assertEqual("unavailable", r["status"])
 
+    def test_the_hud_label_is_excluded_only_inside_its_rectangle(self):
+        w, h = 700, 12
+        gpu = [(9, 9, 9)] * (w * h)
+        sw = list(gpu)
+        sw[0 * w + 600] = (255, 255, 255)                 # inside the label box
+        write_png(self.d / "gpu.png", w, h, gpu)
+        write_png(self.d / "sw.png", w, h, sw)
+        write_dump(self.d / "sw.idx", w, h, [9] * (w * h), [0] * (w * h))
+        r = self.cmp(hud_label=True)
+        self.assertEqual("pass", r["status"], r)
+        self.assertEqual({"hud-renderer-label": 1}, r["excluded"])
+        sw[11 * w + 600] = (255, 255, 255)                # below it
+        write_png(self.d / "sw.png", w, h, sw)
+        self.assertEqual(1, self.cmp(hud_label=True)["residual"])
 
-class AttributionTests(_Base):
-    """shipped render != all-switches render: each changed pixel goes to the
-    rule whose chain step changed it first."""
+
+class ColourTableTests(_Base):
+    """Tag-1 pixels: one blend over an opaque pixel is checked in the index
+    domain (nearest entry, ties allowed); stacked blends within depth x R."""
 
     def setUp(self):
         super().setUp()
-        # the GPU frame is the all-switches frame; the shipped one differs at 0 and 3
+        self.pal = grey_palette()
+
+    def frame(self, sw_rgb, idx, tags, depth):
+        write_png(self.d / "sw.png", 2, 2, sw_rgb)
+        write_dump(self.d / "sw.idx", 2, 2, idx, tags, cover=[1, 1, 1, 1], depth=depth)
+
+    def test_a_single_blend_must_be_the_nearest_entry(self):
+        gpu = [(10, 10, 10), (40, 40, 40), (70, 70, 70), (103, 103, 103)]
+        write_png(self.d / "gpu.png", 2, 2, gpu)
+        # pixel 3: GPU 103, software index 100 -> 3 off: not the nearest entry
+        # to any colour within the GPU's 8-bit rounding (102..104)
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
+                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 1])
+        r = self.cmp(palette=self.pal)
+        self.assertEqual("mismatch", r["status"])
+        self.assertEqual(1, r["table"]["single_failed"])
+        self.assertEqual(1, r["residual"])
+        # 1 off is the GPU's own rounding of the same blend: accepted
+        write_png(self.d / "gpu.png", 2, 2, gpu[:3] + [(101, 101, 101)])
+        self.assertEqual("pass", self.cmp(palette=self.pal)["status"])
+        # index 101 is the nearest: exact in the index domain
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (101, 101, 101)],
+                   [10, 40, 70, 101], [0, 0, 0, 1], [0, 0, 0, 1])
+        write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
+                                             (101, 101, 102)])
+        r = self.cmp(palette=self.pal)
+        self.assertEqual("pass", r["status"], r)
+        self.assertEqual({"colour-table-blend": 1}, r["excluded"])
+
+    def test_ties_are_allowed(self):
+        pal = self.pal.copy()
+        pal[100] = (99, 99, 99)                 # 99 twice: 98 and 100 are both 1 away
+        pal[101] = (101, 101, 101)
+        write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
+                                             (100, 100, 100)])
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (101, 101, 101)],
+                   [10, 40, 70, 101], [0, 0, 0, 1], [0, 0, 0, 1])
+        self.assertEqual("pass", self.cmp(palette=pal)["status"])
+
+    def test_stacked_blends_are_bounded_by_depth_times_the_radius(self):
+        R = rp.quantisation_radius(self.pal)
+        self.assertEqual(1, R)                  # a grey ramp: every grey is an entry, +-0.5
+        write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
+                                             (103, 103, 103)])
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
+                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 3])   # 3 off, depth 3
+        r = self.cmp(palette=self.pal)
+        self.assertEqual("pass", r["status"], r)
+        self.assertEqual(1, r["table"]["stacked"])
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
+                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 2])   # 3 off, depth 2
+        r = self.cmp(palette=self.pal)
+        self.assertEqual("mismatch", r["status"])
+        self.assertEqual(1, r["table"]["stacked_failed"])
+
+    def test_without_a_palette_a_differing_table_pixel_is_unavailable(self):
+        write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
+                                             (101, 101, 101)])
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
+                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 1])
+        self.assertEqual("unavailable", self.cmp()["status"])
+
+    def test_the_line_tag_is_excluded(self):
+        self.frame([(10, 10, 10), (0, 0, 0), (70, 70, 70), (1, 1, 1)],
+                   [10, 0, 70, 1], [0, 2, 0, 0], [0, 0, 0, 0])
+        r = self.cmp(palette=self.pal)
+        self.assertEqual("pass", r["status"])
+        self.assertEqual({"editor-line-raster": 1}, r["excluded"])
+
+
+class AttributionTests(_Base):
+    """shipped render != all-switches render: each changed pixel goes to the
+    rule whose chain step changed it first, and must satisfy its predicate."""
+
+    def setUp(self):
+        super().setUp()
         write_png(self.d / "compat.png", 2, 2, self.rgb)
-        write_dump(self.d / "compat.idx", 2, 2, [1, 2, 3, 4], [0, 0, 0, 0])
-        shipped = list(self.rgb)
-        shipped[0] = (0, 0, 0)
-        shipped[3] = (5, 5, 5)
-        write_png(self.d / "sw.png", 2, 2, shipped)
-        write_dump(self.d / "sw.idx", 2, 2, [9, 2, 3, 8], [0, 0, 0, 0])
-        write_dump(self.d / "s0.idx", 2, 2, [9, 2, 3, 4])        # rule A changes pixel 0
-        write_dump(self.d / "s1.idx", 2, 2, [9, 2, 3, 8])        # rule B changes pixel 3
+        self.shipped = list(self.rgb)
+        self.shipped[0] = (0, 0, 0)
+        self.shipped[3] = (5, 5, 5)
+        write_png(self.d / "sw.png", 2, 2, self.shipped)
+
+    def dumps(self, cover=(2, 2, 2, 2), tags=(0, 0, 0, 0), cover_game=None, idx_game=(9, 2, 3, 8)):
+        cg = cover_game or cover
+        write_dump(self.d / "compat.idx", 2, 2, [1, 2, 3, 4], list(tags), cover=list(cover))
+        write_dump(self.d / "s0.idx", 2, 2, [idx_game[0], 2, 3, 4], list(tags), cover=list(cg))
+        write_dump(self.d / "sw.idx", 2, 2, list(idx_game), list(tags), cover=list(cg))
+
+    def run_chain(self, rules=("wall-bin-row-up", "unit-bin-order"), zoom="1:1"):
+        return self.cmp(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx",
+                        chain=[(rules[0], self.d / "s0.idx"), (rules[1], self.d / "sw.idx")],
+                        zoom=zoom)
 
     def test_each_changed_pixel_is_counted_against_one_rule(self):
-        r = self.cmp(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx",
-                     chain=[("wall-bin-row-up", self.d / "s0.idx"),
-                            ("unit-bin-order", self.d / "s1.idx")])
+        self.dumps()
+        r = self.run_chain()
         self.assertEqual("pass", r["status"], r)
-        self.assertEqual(2, r["differing"])
         self.assertEqual({"wall-bin-row-up": 1, "unit-bin-order": 1}, r["excluded"])
-        self.assertEqual(0, r["residual"])
+
+    def test_an_order_rule_may_not_change_a_pixel_with_one_layer(self):
+        self.dumps(cover=(1, 2, 2, 2))
+        r = self.run_chain()
+        self.assertEqual("mismatch", r["status"])
+        self.assertEqual({"wall-bin-row-up": 1}, r["predicate_violations"])
+        self.assertEqual(1, r["residual"])
+
+    def test_an_order_rule_may_not_change_the_coverage(self):
+        self.dumps(cover=(2, 2, 2, 2), cover_game=(3, 2, 2, 3))
+        r = self.run_chain()
+        # pixel 0 changes coverage at step 0; pixel 3's two steps both have 3
+        self.assertEqual({"wall-bin-row-up": 1}, r["predicate_violations"])
+
+    def test_a_table_rule_may_only_change_blended_pixels(self):
+        self.dumps(tags=(1, 0, 0, 0))
+        r = self.run_chain(rules=("blend-mode-tables", "shadow-tile-table"))
+        self.assertEqual({"shadow-tile-table": 1}, r["predicate_violations"])
+        self.assertEqual({"blend-mode-tables": 1}, r["excluded"])
+
+    def test_the_shade_rule_needs_a_blend_on_one_side(self):
+        self.dumps(tags=(0, 0, 0, 0))
+        r = self.run_chain(rules=("cof-shadow-shear", "unit-bin-order"))
+        self.assertEqual({"cof-shadow-shear": 1}, r["predicate_violations"])
+
+    def test_the_index0_rule_needs_index_0_on_the_game_side(self):
+        self.dumps(idx_game=(0, 2, 3, 8))
+        r = self.run_chain(rules=("iso-floor-index0-transparent", "cof-mode-7-brighten"))
+        self.assertEqual({"iso-floor-index0-transparent": 1}, r["excluded"])
+        self.assertEqual({"cof-mode-7-brighten": 1}, r["predicate_violations"])
+
+    def test_zoom_decimation_only_at_zoom_out(self):
+        self.dumps()
+        r = self.run_chain(rules=("zoom-decimation", "unit-bin-order"))
+        self.assertEqual({"zoom-decimation": 1}, r["predicate_violations"])
+        r = self.run_chain(rules=("zoom-decimation", "unit-bin-order"), zoom="1:4")
+        self.assertEqual({}, r["predicate_violations"])
 
     def test_without_a_chain_the_changes_are_unattributed(self):
+        self.dumps()
         r = self.cmp(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx")
         self.assertEqual("mismatch", r["status"])
         self.assertEqual(2, r["excluded"]["unattributed"])
         self.assertEqual(2, r["residual"])
 
     def test_a_chain_that_does_not_end_at_the_shipped_render_fails(self):
+        self.dumps()
         r = self.cmp(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx",
                      chain=[("wall-bin-row-up", self.d / "s0.idx")])
         self.assertEqual("mismatch", r["status"])
         self.assertEqual("chain", r["stage"])
 
     def test_the_all_switches_frame_must_match_the_gpu_frame(self):
+        self.dumps()
         bad = list(self.rgb)
-        bad[1] = (99, 99, 99)       # an exact pixel the switches did not reproduce
+        bad[1] = (99, 99, 99)
         write_png(self.d / "compat.png", 2, 2, bad)
         shipped = list(bad)
         shipped[0] = (0, 0, 0)
         shipped[3] = (5, 5, 5)
         write_png(self.d / "sw.png", 2, 2, shipped)
-        r = self.cmp(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx",
-                     chain=[("wall-bin-row-up", self.d / "s0.idx"),
-                            ("unit-bin-order", self.d / "s1.idx")])
+        r = self.run_chain()
         self.assertEqual("mismatch", r["status"])
-        self.assertEqual(1, r["residual"])
         self.assertEqual([1, 0], r["first_diff"])
 
-    def test_the_pure_python_path_agrees(self):
-        kw = dict(compat_png=self.d / "compat.png", compat_dump=self.d / "compat.idx",
-                  chain=[("wall-bin-row-up", self.d / "s0.idx"),
-                         ("unit-bin-order", self.d / "s1.idx")])
-        fast = self.cmp(**kw)
-        saved = rp._np
-        rp._np = None
-        try:
-            slow = self.cmp(**kw)
-            write_dump(self.d / "t.idx", 2, 2, [1, 2, 3, 4], [0, 1, 2, 0])
-            rgb = list(self.rgb)
-            rgb[1] = (36, 46, 56)
-            rgb[2] = (0, 0, 0)
-            write_png(self.d / "t.png", 2, 2, rgb)
-            slow_t = rp.compare(self.d / "gpu.png", self.d / "t.png", self.d / "t.idx")
-        finally:
-            rp._np = saved
-        fast_t = rp.compare(self.d / "gpu.png", self.d / "t.png", self.d / "t.idx")
-        for a, b in ((fast, slow), (fast_t, slow_t)):
-            for k in ("status", "differing", "residual", "excluded", "compared"):
-                self.assertEqual(a[k], b[k], k)
-            self.assertEqual(a["table"]["max"], b["table"]["max"])
 
-
+@NEEDS_NUMPY
 class ReadRgbTests(unittest.TestCase):
     def test_24_bit_bottom_up_and_32_bit_top_down_bmps(self):
         rgb = [(1, 2, 3), (4, 5, 6), (7, 8, 9), (10, 11, 12), (13, 14, 15), (16, 17, 18)]
@@ -227,15 +320,15 @@ class ReadRgbTests(unittest.TestCase):
                 write_bmp(p, 3, 2, rgb, bpp=bpp, top_down=top)
                 w, h, px = rp.read_rgb(p)
                 self.assertEqual((3, 2), (w, h))
-                flat = bytes(px.tobytes() if hasattr(px, "tobytes") else px)
-                self.assertEqual(bytes(v for t in rgb for v in t), flat, f"{bpp}-bit")
+                self.assertEqual(bytes(v for t in rgb for v in t), px.tobytes(), f"{bpp}-bit")
 
 
 class RecordTests(unittest.TestCase):
     def test_every_rule_is_described(self):
         for rule in rp.TAG_RULES.values():
             self.assertIn(rule, rp.CONTRACT_RULES)
-        for rule in ("zoom-decimation", "light-mode-per-cell", "palshift-zero"):
+        for rule in ("zoom-decimation", "light-mode-per-cell", "palshift-zero",
+                     "hud-renderer-label"):
             self.assertIn(rule, rp.CONTRACT_RULES)
         for name, r in rp.CONTRACT_RULES.items():
             for k in ("class", "excludes", "why", "source"):
@@ -250,6 +343,7 @@ class RecordTests(unittest.TestCase):
         self.assertEqual(len(set(rp.CHAIN)), len(rp.CHAIN))
         for rule in rp.CHAIN:
             self.assertEqual("switch", rp.CONTRACT_RULES[rule]["class"], rule)
+            self.assertIn(rule, rp.RULE_PREDICATES)
 
     def test_exit_code(self):
         p = {"status": "pass"}
@@ -268,10 +362,15 @@ class RecordTests(unittest.TestCase):
         self.assertEqual("1:1", c["zoom"])
         self.assertIn("digest", c)
 
+    def test_the_gate_includes_a_map_with_out_of_bounds_objects(self):
+        self.assertIn("act1_cave_oob", rp.GATE_MAPS)
+        for m in rp.CORE_MAPS:
+            self.assertIn(m, rp.GATE_MAPS)
+
     def test_markdown_table_lists_every_rule_column(self):
         cases = [dict(map="m", mode="headless", zoom="1:1", status="pass", stage=None,
                       compared=10, differing=2, residual=0,
-                      excluded={"unit-bin-order": 2}, table={"max": 0, "mean": 0})]
+                      excluded={"unit-bin-order": 2}, table={})]
         t = rp.markdown_table(cases)
         self.assertIn("unit-bin-order", t.splitlines()[0])
         self.assertIn("| m | headless | 1:1 | 12 | 2 | 2 |", t)
@@ -288,9 +387,12 @@ class FakeLane:
     """Renders 2x2 frames: the GPU frame equals the all-switches frame; the
     shipped render differs at pixel 0 through the first chain rule."""
 
-    def __init__(self, out):
+    def __init__(self, out, size=(2, 2)):
         self.out = out
         self.calls = []
+        self.size = size
+        self.disturbed = 0
+        self.fail_gpu = 0
 
     def acquire(self):
         return {}
@@ -298,29 +400,38 @@ class FakeLane:
     def release(self, rts):
         pass
 
-    def render(self, rts, renderer, map_name, zoom, mode, image, indices=None, compat=None,
-               zoom_low=None):
-        self.calls.append((renderer, compat) if zoom_low is None else (renderer, compat, zoom_low))
-        base = [(10, 20, 30), (40, 50, 60), (70, 80, 90), (1, 2, 3)]
-        idx = [1, 2, 3, 4]
-        hw_zoom = mode == "windowed" and zoom not in ("1:1", "2:1")
-        if hw_zoom and (renderer == "gpu" or zoom_low == "x"):
-            base[1] = (41, 51, 61)      # the GPU took the low texel on x here
+    def render(self, rts, renderer, map_name, zoom, mode, image, indices=None, env_extra=None):
+        env = env_extra or {}
+        compat = env.get(rp.COMPAT_ENV)
+        self.calls.append((renderer, compat))
+        w, h = self.size
+        n = w * h
+        base = [(10, 20, 30)] * n
+        idx = [1] * n
+        if renderer == "gpu" and self.fail_gpu:
+            self.fail_gpu -= 1
+            return False, SimpleNamespace(returncode=3, stdout="", stderr="crash")
         game_rule_on = compat is None or rp.CHAIN[0] not in compat.split(",")
         if renderer == "software" and compat != "all" and game_rule_on:
             base[0] = (0, 0, 0)
             idx[0] = 9
+        if compat == "all" and self.disturbed:
+            self.disturbed -= 1
+            base[-1] = (255, 255, 255)          # a white status-line glyph
         write = write_png if str(image).endswith(".png") else \
-            (lambda p, w, h, rgb: write_bmp(p, w, h, rgb))
-        write(image, 2, 2, base)
+            (lambda p, ww, hh, rgb: write_bmp(p, ww, hh, rgb))
+        write(image, w, h, base)
         if indices is not None:
-            write_dump(indices, 2, 2, idx, [0, 0, 0, 0])
+            write_dump(indices, w, h, idx, [0] * n, cover=[2] * n)
+        if "DS1EDIT_SW_PALETTE_OUT" in env:
+            Path(env["DS1EDIT_SW_PALETTE_OUT"]).write_bytes(bytes(range(256)) * 3)
         stdout = f'renderer: {renderer} (renderer = {renderer}, device "fake")\n'
         if compat:
             stdout += "map_sw: gpu-compat ...\n"
         return True, SimpleNamespace(returncode=0, stdout=stdout, stderr="")
 
 
+@NEEDS_NUMPY
 class RunCaseTests(unittest.TestCase):
     def test_a_case_renders_gpu_shipped_twice_compat_and_the_chain(self):
         with tempfile.TemporaryDirectory() as d:
@@ -329,166 +440,123 @@ class RunCaseTests(unittest.TestCase):
             self.assertEqual("pass", c["status"], c)
             self.assertEqual({rp.CHAIN[0]: 1}, c["excluded"])
             self.assertTrue(c["deterministic"])
-            self.assertEqual(1, c["chain_steps"])     # step 0 already equals the shipped render
+            self.assertEqual(2, c["chain_steps"])     # step 0, then the shipped render
             self.assertEqual([("gpu", None), ("software", None), ("software", None),
                               ("software", "all"), ("software", ",".join(rp.CHAIN[1:]))],
                              lane.calls)
+            self.assertEqual(1, len(c["attempts"]))
             self.assertFalse(list(Path(d).rglob("step*.idx")))   # steps are not kept
 
-    def test_windowed_zoom_out_checks_the_texel_boundary_variants(self):
+    def test_a_disturbed_window_is_rerun_and_every_attempt_is_kept(self):
         with tempfile.TemporaryDirectory() as d:
-            lane = FakeLane(Path(d))
-            c = rp.run_case(lane, "act1_cave", "1:4", "windowed")
-            self.assertEqual("pass", c["status"], c)
-            self.assertNotIn("deterministic", c)
-            self.assertEqual([("software", "all", v) for v in rp.ZOOM_VARIANTS],
-                             lane.calls[-3:])
-            self.assertEqual(1, c["zoom_check"]["boundary_texel"])
-            self.assertEqual(0, c["zoom_check"]["unverified"])
-            self.assertEqual(1, c["excluded"]["zoom-decimation"])
-
-
-class ZoomVariantTests(_Base):
-    def setUp(self):
-        super().setUp()
-        write_png(self.d / "sw.png", 2, 2, self.rgb)
-        write_dump(self.d / "sw.idx", 2, 2, [1, 2, 3, 4], [0, 0, 0, 0])
-        write_png(self.d / "v.png", 2, 2, self.rgb)
-
-    def test_pixels_no_variant_explains_are_bounded(self):
-        gpu = list(self.rgb)
-        gpu[0] = (99, 99, 99)       # 1 of 4 pixels unverified: 25 % > the bound
-        write_png(self.d / "gpu.png", 2, 2, gpu)
-        r = self.cmp(variants=[self.d / "v.png"])
-        self.assertEqual("mismatch", r["status"])
-        self.assertEqual("zoom_bound", r["stage"])
-        self.assertEqual(1, r["zoom_check"]["unverified"])
-        self.assertEqual(0, r["residual"])
-
-    def test_a_far_table_pixel_counts_as_unverified_zoom(self):
-        write_dump(self.d / "sw.idx", 2, 2, [1, 2, 3, 4], [1, 0, 0, 0])
-        gpu = list(self.rgb)
-        gpu[0] = (200, 200, 200)    # 190 off a table pixel: the hardware took another texel
-        write_png(self.d / "gpu.png", 2, 2, gpu)
-        r = self.cmp(variants=[self.d / "v.png"])
-        self.assertEqual(0, r["residual"])
-        self.assertEqual(1, r["zoom_check"]["unverified"])
-
-    def test_without_numpy_variants_are_unavailable(self):
-        saved = rp._np
-        rp._np = None
-        try:
-            r = self.cmp(variants=[self.d / "v.png"])
-        finally:
-            rp._np = saved
-        self.assertEqual("unavailable", r["status"])
-
-
-class StatusLineLane(FakeLane):
-    """A 2 x 120 window whose first all-switches render saw a stray key: its
-    status line (the bottom rows) differs."""
-
-    def __init__(self, out):
-        super().__init__(out)
-        self.disturbed = 1
-
-    def render(self, rts, renderer, map_name, zoom, mode, image, indices=None, compat=None,
-               zoom_low=None):
-        self.calls.append((renderer, compat))
-        rgb = [(10, 20, 30)] * 240
-        if compat == "all" and self.disturbed:
-            self.disturbed -= 1
-            rgb[-1] = (255, 255, 255)   # a white status-line glyph
-        write_png(image, 2, 120, rgb)
-        if indices is not None:
-            write_dump(indices, 2, 120, [1] * 240, [0] * 240)
-        stdout = f'renderer: {renderer} (renderer = {renderer}, device "fake")\n'
-        if compat:
-            stdout += "map_sw: gpu-compat ...\n"
-        return True, SimpleNamespace(returncode=0, stdout=stdout, stderr="")
-
-
-class RetryTests(unittest.TestCase):
-    def test_a_disturbed_window_is_rerun(self):
-        with tempfile.TemporaryDirectory() as d:
-            lane = StatusLineLane(Path(d))
+            lane = FakeLane(Path(d), size=(2, 120))
+            lane.disturbed = 1
             c = rp.run_case(lane, "act1_cave", "1:1", "windowed")
             self.assertEqual("pass", c["status"], c)
-            self.assertEqual(2, c["attempts"])
+            self.assertEqual(["status_line", None], [a["stage"] for a in c["attempts"]])
 
     def test_a_window_disturbed_every_time_fails(self):
         with tempfile.TemporaryDirectory() as d:
-            lane = StatusLineLane(Path(d))
+            lane = FakeLane(Path(d), size=(2, 120))
             lane.disturbed = 99
             c = rp.run_case(lane, "act1_cave", "1:1", "windowed")
             self.assertEqual("mismatch", c["status"])
             self.assertEqual("status_line", c["stage"])
-            self.assertEqual(rp.WINDOWED_ATTEMPTS, c["attempts"])
+            self.assertEqual(rp.WINDOWED_ATTEMPTS, len(c["attempts"]))
+
+    def test_a_process_failure_is_never_retried(self):
+        with tempfile.TemporaryDirectory() as d:
+            lane = FakeLane(Path(d), size=(2, 120))
+            lane.fail_gpu = 1
+            c = rp.run_case(lane, "act1_cave", "1:1", "windowed")
+            self.assertEqual("process", c["stage"])
+            self.assertEqual(1, len(c["attempts"]))
+
+    def test_the_oob_map_reports_its_out_of_bounds_pixels(self):
+        with tempfile.TemporaryDirectory() as d:
+            lane = FakeLane(Path(d))
+            c = rp.run_case(lane, "act1_cave_oob", "1:1", "headless")
+            self.assertIn("oob_pixels", c)
+            self.assertIn(("software", None), lane.calls)
 
 
-@unittest.skipIf(rp._np is None, "the game-truth check needs numpy")
+@NEEDS_NUMPY
 class GameTruthTests(unittest.TestCase):
     def setUp(self):
         np = rp._np
         self.np = np
         rng = np.random.default_rng(7)
         self.lum = np.arange(256, dtype=float)                   # grey ramp
-        self.dark = [np.array([(i * L) // 32 for i in range(256)], np.uint8)
-                     for L in range(1, 33)]
-        self.member = np.zeros((256, 256), bool)
-        self.member[np.arange(256), np.arange(256)] = True
-        for r in self.dark:
-            self.member[np.arange(256), r] = True
+        self.dark = [np.array([(i * (L + 1)) // 32 for i in range(256)], np.uint8)
+                     for L in range(32)]                         # row 31 = identity
+        self.levels = np.zeros((256, 256), np.uint32)
+        for L, r in enumerate(self.dark):
+            self.levels[np.arange(256), r] |= np.uint32(1 << L)
+        self.member = self.levels != 0
         self.world = rng.integers(40, 256, size=(300, 400), dtype=np.uint8)
 
     def test_register_finds_a_darkened_view(self):
         np = self.np
         crop = self.world[50:150, 70:230]
-        L = np.clip((np.arange(160) // 6) + 8, 1, 32)          # a smooth light ramp
-        game = np.stack([self.dark[L[x] - 1][crop[:, x]] for x in range(160)], axis=1)
+        L = np.clip((np.arange(160) // 6) + 8, 0, 31)           # a smooth light ramp
+        game = np.stack([self.dark[L[x]][crop[:, x]] for x in range(160)], axis=1)
         r = rp.register(self.world, game, self.lum, self.member)
         self.assertEqual((70, 50), (r["x"], r["y"]))
         self.assertEqual(1.0, r["member"])
+
+    def test_light_must_be_smooth_per_block(self):
+        np = self.np
+        e = self.world[:32, :32].copy()
+        game = self.dark[20][e]                                 # one level everywhere
+        game[5, 5] = self.dark[3][e[5, 5]]                       # one pixel far off it
+        level = rp.block_light_levels(e, game, self.levels)
+        self.assertEqual(20, int(level[0, 0]))
+        ok = rp.lit_consistent(e, game, self.levels, level)
+        self.assertFalse(bool(ok[5, 5]))
+        self.assertTrue(bool(ok[6, 6]))
 
     def test_classify_puts_every_pixel_in_one_rule(self):
         np = self.np
         h, w = 40, 60
         world = self.world.copy()
-        for y0, y1, x0, x1 in ((10, 14, 10, 14), (20, 24, 40, 44), (33, 34, 50, 51)):
-            world[y0:y1, x0:x1] = 200        # no darkness row of 200 is 1, 3 or 7
+        for y0, y1, x0, x1 in ((10, 14, 10, 14), (20, 24, 40, 44), (33, 34, 50, 51),
+                               (2, 6, 2, 6)):
+            world[y0:y1, x0:x1] = 200        # no darkness row of 200 is 1, 3, 5 or 7
         noobj = world.copy()
         noobj[10:14, 10:14] = 41                                # an editor object here
+        variant = world.copy()
+        variant[2:6, 2:6] = 151                                 # another block here
         game = world[0:h, 0:w].copy()
-        game[0:5, 30:40] = self.dark[9][game[0:5, 30:40]]       # lit by the game
+        game[:, 30:] = self.dark[29][game[:, 30:]]               # a smooth light field:
+        game[:, :30] = self.dark[30][game[:, :30]]               # levels 29 and 30
         game[10:14, 10:14] = 7                                  # object differs in game
         game[20:24, 40:44] = 3                                  # a unit the game animates
+        game[2:6, 2:6] = 151                                    # the game's own variant
         changed = np.zeros((h, w), bool)
         changed[21, 41] = True
         changed[30, :] = True                                   # a raced row
         game[30, :] = 0
         game[33, 50] = 1                                        # nobody explains this one
         rects = {"ui": (0, 36, 8, 38)}
-        res = rp.classify_game_frame(game, world, noobj, self.member, (0, 0), (0, 0),
-                                     rects=rects, panel_row=38, changed=changed)
+        res = rp.classify_game_frame(game, world, noobj, self.levels, (0, 0), (0, 0),
+                                     rects=rects, panel_row=38, changed=changed,
+                                     floor_variants=[variant])
         c = res["counts"]
         self.assertEqual(sum(c.values()), h * w)
         self.assertEqual(2 * w, c["ui-panel"])
         self.assertEqual(8 * 2, c["ui-elements"])
         self.assertEqual(w, c["capture-race-rows"])
         self.assertEqual(16, c["units-and-animated-objects"])
+        self.assertEqual(16, c["random-block-variant"])
         self.assertEqual(16, c["game-units-and-animation"])
         self.assertEqual(1, c["residual"])
         self.assertTrue(c["game-lighting"] > 0)
-        self.assertEqual(c["random-block-variant"], 0)
 
     def test_capture_digests_are_checked(self):
         with tempfile.TemporaryDirectory() as d:
             for key, (name, size, _sha) in rp.GAME_CAPTURE.items():
                 (Path(d) / name).write_bytes(bytes(size))
             with self.assertRaisesRegex(ValueError, "hash"):
-                rp.load_game_capture(d)
-            (Path(d) / "dark49.bin").write_bytes(b"short")
-            with self.assertRaises(ValueError):
                 rp.load_game_capture(d)
 
     def test_game_truth_without_the_capture_is_unavailable(self):

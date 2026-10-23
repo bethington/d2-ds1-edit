@@ -42,8 +42,8 @@ typedef struct MAP_SW_COMPAT_TABLES
    uint8_t blend[7][65536];      /* [mode][dst*256 + src]; 5 unused           */
    uint8_t shade[2][256];        /* GPU unit shadow dst*L/32, L = 10, 28      */
    uint8_t tint50[65536];        /* wpreview_draw_trans_bitmap(0.5) as drawn:
-                                    0.25 src + 0.5 dst (tint (a,a,a,a) under
-                                    the non-premultiplied blender)           */
+                                    0.5 src + 0.5 dst, rounded (a5_alpha_tint
+                                    under ALPHA / INVERSE_ALPHA)             */
 } MAP_SW_COMPAT_TABLES;
 
 typedef struct MAP_SW_CONTEXT
@@ -62,12 +62,17 @@ typedef struct MAP_SW_CONTEXT
                                         level 8, shadow tiles through alpha75;
                                         0: solid index 0 / plain shadow tiles   */
    unsigned         gpu_compat;      /* MAP_SW_COMPAT_* bits; 0 in normal use   */
-   int              zoom_low;        /* with the zoom-decimation switch: the
-                                        SC_ZOOM_LOW_X / _Y texel variants, from
-                                        DS1EDIT_SW_ZOOM_LOW=x|y|xy (test hook)  */
-   int              hide_objects;    /* 1: draw no object at all (test hook
-                                        DS1EDIT_SW_HIDE_OBJECTS=1, the game-
-                                        truth check's object mask)            */
+   int              hide_objects;    /* 1: draw no object at all; 2: none
+                                        outside the map. Test hook
+                                        DS1EDIT_SW_HIDE_OBJECTS=1|oob (object
+                                        masks for the gates): it CHANGES the
+                                        shipped output, never set it in use   */
+   int              block_variant;   /* test hook DS1EDIT_SW_BLOCK_VARIANT=k:
+                                        draw the k-th block the game may pick
+                                        for each floor / wall (game truth);
+                                        0 = the editor's block, as shipped    */
+   int              variant_walls;   /* 1: the variant hook applies to walls
+                                        (DS1EDIT_SW_BLOCK_VARIANT=wk), not floors */
    const MAP_SW_COMPAT_TABLES *compat; /* GPU-formula tables, or NULL        */
 } MAP_SW_CONTEXT;
 
@@ -78,9 +83,13 @@ typedef struct MAP_SW_CONTEXT
    changes; with every bit set the canvas must match the GPU path except where
    a table blend snaps a continuous blend to the palette. Never set in normal
    use: the environment variable DS1EDIT_SW_GPU_COMPAT=<rule>[,<rule>...] (or
-   "all") sets them for a run, read by map_sw_prepare_context, as
-   DS1EDIT_SW_BAND_PIXELS is a test hook for banding. The names are the rule
-   names of map_sw.c's header. */
+   "all") sets them for a run, as DS1EDIT_SW_BAND_PIXELS is a test hook for
+   banding. The names are the rule names of map_sw.c's header. Every
+   DS1EDIT_SW_* variable is read once, at the first map_sw_prepare_context
+   (map_sw_read_env); DS1EDIT_SW_COVERAGE=1 adds the coverage planes to the
+   software canvases and their dumps (map_sw_dump_planes);
+   DS1EDIT_SW_PALETTE_OUT=<path> writes the presented palette (256 x RGB) at
+   the first prepare_context. */
 #define MAP_SW_COMPAT_PASS1_INTERLEAVE   (1u << 0)  /* editor-pass1-interleave            */
 #define MAP_SW_COMPAT_LAYER_ORDER_PROP1  (1u << 1)  /* editor-layer-order-prop1           */
 #define MAP_SW_COMPAT_ROOF_TILE_MAJOR    (1u << 2)  /* roof-layer-major                   */
@@ -110,6 +119,11 @@ unsigned    map_sw_compat_parse(const char *list, char *bad, size_t bad_cap);
    value when set (>= 0), else DS1EDIT_SW_GPU_COMPAT. -1 clears the hook. */
 void        map_sw_set_gpu_compat(int mask);
 unsigned    map_sw_gpu_compat(void);
+/* Reads the DS1EDIT_SW_* test hooks (idempotent; the first call wins). */
+void        map_sw_read_env(void);
+/* The canvas plane flags for a software canvas that wants tags: with_tags
+   unchanged, plus CANVAS_PLANE_COVERAGE when DS1EDIT_SW_COVERAGE=1. */
+int         map_sw_dump_planes(int with_tags);
 
 int  map_sw_prepare_context(MAP_SW_CONTEXT *ctx, int pal_idx,
                             int32_t light_x, int32_t light_y);
@@ -155,10 +169,15 @@ int64_t map_sw_band_budget(void);
 /* The budget a w x h picture with this margin is planned and rendered with:
    the default band budget, grown when the margin alone (a map with very tall
    sprites, at 2:1 in particular) leaves it fewer than MAP_SW_BAND_MIN_ROWS
-   rows, up to MAP_SW_BAND_PIXELS_CEILING pixel-planes. A budget set through
-   the test hook is never grown. */
+   rows, up to MAP_SW_BAND_PIXELS_CEILING pixel-planes; the grown budget is
+   logged on stdout. Measured need, act1_town at 2:1 (15680 wide, margin
+   1536): 100 Mi pixel-planes for indices + tags, 199 Mi with the gate's
+   coverage planes (4 planes); the ceiling (256 Mi) leaves headroom over
+   that and is still one block a 32-bit process gets. A budget
+   set through the test hook is never grown. with_tags: canvas plane flags
+   (CANVAS_PLANE_*), as for map_sw_plan_bands and map_sw_render_banded. */
 #define MAP_SW_BAND_MIN_ROWS       256
-#define MAP_SW_BAND_PIXELS_CEILING ((int64_t) 1024 * 1024 * 1024)
+#define MAP_SW_BAND_PIXELS_CEILING ((int64_t) 256 * 1024 * 1024)
 int64_t map_sw_band_budget_for(int64_t w, int64_t h, int64_t margin, int with_tags);
 /* Pixels (all planes) of the band canvas the last render_banded allocated. */
 int64_t map_sw_last_band_canvas_pixels(void);

@@ -26,6 +26,9 @@ int         render_select_active(void);
 /* 1 when preview.c's Allegro passes draw the map (tiles and objects, OOB
    sprites included); 0 when the software compositor already did. */
 int         render_select_gpu_draws_map(void);
+/* The HUD's renderer indicator: "render=sw" / "render=gpu" for an explicit
+   setting, "auto->sw" / "auto->gpu" when `renderer = auto` chose. */
+const char *render_select_hud_label(int setting, int active);
 
 #ifdef __cplusplus
 }

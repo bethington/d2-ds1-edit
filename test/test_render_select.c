@@ -80,12 +80,25 @@ void test_gpu_draws_the_map_only_on_the_gpu_path(void)
    render_select_set_active(DS1EDIT_RENDERER_GPU);
 }
 
+void test_hud_label_names_the_renderer_and_auto(void)
+{
+   TEST_ASSERT_EQUAL_STRING("render=sw", render_select_hud_label(DS1EDIT_RENDERER_SOFTWARE,
+                                                                 DS1EDIT_RENDERER_SOFTWARE));
+   TEST_ASSERT_EQUAL_STRING("render=gpu", render_select_hud_label(DS1EDIT_RENDERER_GPU,
+                                                                  DS1EDIT_RENDERER_GPU));
+   TEST_ASSERT_EQUAL_STRING("auto->sw", render_select_hud_label(DS1EDIT_RENDERER_AUTO,
+                                                                DS1EDIT_RENDERER_SOFTWARE));
+   TEST_ASSERT_EQUAL_STRING("auto->gpu", render_select_hud_label(DS1EDIT_RENDERER_AUTO,
+                                                                 DS1EDIT_RENDERER_GPU));
+}
+
 int main(void)
 {
    UNITY_BEGIN();
    RUN_TEST(test_parse_accepts_the_three_values_in_any_case_with_spaces);
    RUN_TEST(test_parse_rejects_everything_else);
    RUN_TEST(test_names);
+   RUN_TEST(test_hud_label_names_the_renderer_and_auto);
    RUN_TEST(test_software_devices_are_recognised);
    RUN_TEST(test_resolve);
    RUN_TEST(test_active_defaults_to_gpu_and_can_be_set);

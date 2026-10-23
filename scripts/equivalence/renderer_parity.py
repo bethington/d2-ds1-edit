@@ -5,30 +5,40 @@ only in `renderer =` (sw_runtime.build), render:
 
 * the GPU path;
 * the software path as it ships (the game's behaviour), twice at 1:1 to show
-  it is deterministic, dumping its palette indices and tag plane;
+  it is deterministic, dumping its palette indices, tag plane and coverage
+  planes (DS1EDIT_SW_COVERAGE=1: layers written per pixel, blends stacked
+  since the last opaque write);
 * the software path with every GPU-compatibility switch on
-  (DS1EDIT_SW_GPU_COMPAT=all, map_sw.h): each named fidelity rule put back
-  to the GPU path's behaviour;
+  (DS1EDIT_SW_GPU_COMPAT=all, map_sw.h), which also writes the presented
+  palette (DS1EDIT_SW_PALETTE_OUT);
 * when the two software renders differ, a chain of renders that gives the
-  game's behaviour back one rule at a time (CHAIN order), so every pixel the
-  rules change is counted against exactly one named rule.
+  game's behaviour back one rule at a time (CHAIN order).
 
 Headless is ``--headless`` (the whole map); windowed (never fullscreen) is
-``--selftest=60 --deterministic`` with a ``--selftest-shot`` and, for the
-software path, ``--selftest-indices``. Zooms 2:1 .. 1:16.
+``--selftest=60 --deterministic`` (keyboard and mouse ignored) with a
+``--selftest-shot`` and, for the software path, ``--selftest-indices``.
+Zooms 2:1 .. 1:16, exact at every zoom: the GPU path samples minified
+bitmaps at texel centres (a5_src_bias) and the all-switches render does the
+same (SC_ZOOM_CENTRE).
 
 Verdict per case. Every pixel where the GPU frame and the shipped software
 frame differ must be explained by a named rule (CONTRACT_RULES), counted per
 rule; anything else is the residual and fails the case:
 
 * a pixel the rules change (shipped != all-switches render) is counted
-  against the rule whose step of the chain changed it;
-* the all-switches render must equal the GPU frame exactly, except
-  - pixels the canvas wrote through a colour table (tag 1), which must stay
-    within TABLE_PIXEL_BOUND per pixel and TABLE_MEAN_BOUND on average
-    (colour-table-blend: the GPU blends continuously, a table snaps to the
-    palette), and
-  - pixels drawn by canvas_line (tag 2: editor-line-raster).
+  against the first rule of the chain whose step changes it, and that
+  change must satisfy the rule's predicate (RULE_PREDICATES): an order-only
+  rule may only change a pixel covered by two or more layers with the same
+  coverage in both renders, a table rule only a pixel blended through a
+  table in both; a violation is residual;
+* the all-switches frame must equal the GPU frame exactly, except
+  - a pixel blended through a colour table (tag 1): with one blend over an
+    opaque pixel its index must be a nearest palette entry to the GPU's RGB
+    (ties allowed); with a stack of n blends its max-channel |RGB| error
+    must stay within n x R, R the palette's quantisation radius over the GPU
+    blend formulas (computed from the palette, not fitted);
+  - a pixel drawn by canvas_line (tag 2: editor-line-raster);
+  - the HUD's renderer label (hud-renderer-label).
 
 Local lane: needs the vanilla 1.13c install (sw_runtime.DEFAULT_GAME_DIR).
 
@@ -43,10 +53,9 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
-import os
 import re
-import shutil
 import struct
 import sys
 import threading
@@ -61,32 +70,28 @@ if str(REPO_ROOT) not in sys.path:
 from scripts.equivalence import contracts as C  # noqa: E402
 from scripts.equivalence import sw_runtime as SW  # noqa: E402
 
-try:  # numpy makes the full-map compares fast; the fallback keeps CI light
+try:
     import numpy as _np
-except ImportError:  # pragma: no cover - exercised by a test that hides numpy
+except ImportError:  # pragma: no cover - the comparison needs numpy
     _np = None
 
-SCHEMA = "ds1edit.renderer-parity/2"
+SCHEMA = "ds1edit.renderer-parity/3"
 CORE_MAPS = ("act1_town", "act1_cave", "act2_desert", "act3_jungle", "act4_fortress",
              "act5_town")
+#: Maps the gate adds to the core six: a vanilla DS1 with objects outside the
+#: map (3 of them: x or y beyond width*5 / height*5), so out-of-bounds sprites
+#: are compared too. (lvltype, lvlprest def, DS1) as in assets/*.ini.
+EXTRA_MAPS = {"act1_cave_oob": ("3", "92", "assets/tiles/ACT1/CAVES/caveEdown2.ds1")}
+GATE_MAPS = CORE_MAPS + tuple(EXTRA_MAPS)
 ZOOMS = ("2:1", "1:1", "1:2", "1:4", "1:8", "1:16")
 MODES = ("headless", "windowed")
 SELFTEST_FRAMES = 60
 COMPAT_ENV = "DS1EDIT_SW_GPU_COMPAT"
+STATUSES = C.STATUSES
 
-#: colour-table-blend bound, max-channel |RGB| between the GPU frame and the
-#: all-switches software frame on a pixel written through a colour table.
-TABLE_PIXEL_BOUND = 64
-TABLE_MEAN_BOUND = 8.0
-#: Windowed zoom-outs are drawn by the display's GPU, whose rasteriser rounds a
-#: texel coordinate that lands exactly on a texel boundary (every destination
-#: pixel at 1:N with N even) either way. Those pixels are checked against the
-#: four boundary variants of the all-switches render (DS1EDIT_SW_ZOOM_LOW);
-#: what still differs is counted under zoom-decimation as unverified and may
-#: not exceed this fraction of the frame.
-ZOOM_UNVERIFIED_BOUND = 0.025
-ZOOM_LOW_ENV = "DS1EDIT_SW_ZOOM_LOW"
-ZOOM_VARIANTS = ("x", "y", "xy")
+#: The HUD label the editor draws on the top status line ("render=gpu" /
+#: "render=sw"): it differs by design between the two paths.
+HUD_LABEL_RECT = (582, 0, 670, 10)          # x0, y0, x1, y1, end-exclusive
 
 #: The fidelity rules with a GPU-compatibility switch (map_sw.h), in the order
 #: the attribution chain gives their game behaviour back.
@@ -110,6 +115,25 @@ CHAIN = (
     "selection-tint-cm-trans",
 )
 
+#: What each rule may change, checked per pixel between its two chain steps.
+ORDER = "order"     # covered by >= 2 layers, same coverage in both renders
+TABLE = "table"     # blended through a table (tag 1) in both renders
+SHADE = "shade"     # blended (tag 1) in at least one of them: a shadow's shape
+INDEX0 = "index0"   # index 0 in the game-side render (an opaque floor index 0)
+ZOOM = "zoom"       # only at 1:2 .. 1:16
+RULE_PREDICATES = {
+    "editor-pass1-interleave": ORDER, "editor-layer-order-prop1": ORDER,
+    "floor-layer-major": ORDER, "roof-layer-major": ORDER, "wall-bin-row-up": ORDER,
+    "unit-bin-order": ORDER, "shadow-tile-bin-order": ORDER,
+    "floor-level-objects-in-shadow-pass": ORDER,
+    "shadow-tile-table": TABLE, "cof-shadow-level": TABLE, "blend-mode-tables": TABLE,
+    "selection-tint-cm-trans": TABLE,
+    "cof-shadow-shear": SHADE, "floor-level-objects-no-shadow": SHADE,
+    "cof-mode-7-brighten": SHADE,
+    "iso-floor-index0-transparent": INDEX0,
+    "zoom-decimation": ZOOM,
+}
+
 
 def _rule(cls: str, excludes: str, why: str, source: str) -> dict:
     return {"class": cls, "excludes": excludes, "why": why, "source": source}
@@ -120,90 +144,107 @@ CONTRACT_RULES = {
     # --- fidelity rules: the software path follows the game, the GPU path does not
     "editor-pass1-interleave": _rule(
         _SWITCH, "pixels where a later cell's lower wall or a cell's shadow tile is drawn "
-        "over another cell's floor (or under it) in a different order",
+        "over another cell's floor (or under it) in a different order (order predicate)",
         "the game draws every lower wall, then every floor, then the shadow pass; the GPU "
         "path draws lower wall, floors and shadow tiles cell by cell",
         "D2Client 0x6fb3b110; map_sw.c header"),
     "editor-layer-order-prop1": _rule(
         _SWITCH, "pixels where two layers of one cell overlap and prop1 orders them "
-        "differently from the layer index",
+        "differently from the layer index (order predicate)",
         "the game draws a cell's floor and wall layers by layer index; the editor's GPU "
         "path sorts them by prop1", "D2Client 0x6fb2a340; map_sw.c header"),
     "roof-layer-major": _rule(
-        _SWITCH, "pixels where roofs of different layers and cells overlap",
-        "the game draws roof layer 1 across the view, then 2, 3, 4; the GPU path draws "
-        "roofs cell by cell", "D2Client 0x6fac3a00"),
+        _SWITCH, "pixels where roofs of different layers and cells overlap (order "
+        "predicate)", "the game draws roof layer 1 across the view, then 2, 3, 4; the GPU "
+        "path draws roofs cell by cell", "D2Client 0x6fac3a00"),
     "floor-layer-major": _rule(
         _SWITCH, "pixels where a cell's second floor layer and a later cell's first "
-        "overlap", "the game draws floors layer by layer across the room (the DS1 taken "
-        "as one room); the GPU path cell by cell", "D2Client 0x6fac4050"),
+        "overlap (order predicate)", "the game draws floors layer by layer across the room "
+        "(the DS1 taken as one room); the GPU path cell by cell", "D2Client 0x6fac4050"),
     "iso-floor-index0-transparent": _rule(
-        _SWITCH, "index-0 pixels inside an isometric floor block (and what shows "
-        "through them on the GPU path)", "the game writes every pixel of an isometric "
-        "floor block, index 0 included; the GPU path treats index 0 as transparent",
-        "D2Gfx 0x6fa893e0"),
+        _SWITCH, "index-0 pixels inside an isometric floor block (index-0 predicate)",
+        "the game writes every pixel of an isometric floor block, index 0 included; the "
+        "GPU path treats index 0 as transparent", "D2Gfx 0x6fa893e0"),
     "wall-bin-row-up": _rule(
         _SWITCH, "pixels where an object (or unit shadow) of cell (c, r) and a wall (or "
-        "shadow tile) of cell (c, r + 1) overlap", "the game bins walls and shadow tiles "
-        "one row up (D2Common 10512), so bin (c, r) draws the walls of cell (c, r + 1) "
-        "before the objects of cell (c, r); the GPU path draws a tile's walls, then "
-        "that tile's objects. Named by this gate (Task 13)", "map_sw_tile_bin; Task 9"),
+        "shadow tile) of cell (c, r + 1) overlap (order predicate)", "the game bins walls "
+        "and shadow tiles one row up (D2Common 10512), so bin (c, r) draws the walls of "
+        "cell (c, r + 1) before the objects of cell (c, r); the GPU path draws a tile's "
+        "walls, then that tile's objects. Named by this gate (Task 13)",
+        "map_sw_tile_bin; Task 9"),
     "shadow-tile-bin-order": _rule(
-        _SWITCH, "pixels where a shadow tile and a unit shadow of a different bin overlap",
-        "the game's shadow pass is per bin, its shadow tiles before its units; the GPU "
-        "path draws every shadow tile (pass 1) before any object shadow (pass 2)",
-        "D2Client 0x6fb2a5d0 / 0x6fb4f270 (traced)"),
+        _SWITCH, "pixels where a shadow tile and a unit shadow of a different bin overlap "
+        "(order predicate)", "the game's shadow pass is per bin, its shadow tiles before "
+        "its units; the GPU path draws every shadow tile (pass 1) before any object shadow "
+        "(pass 2)", "D2Client 0x6fb2a5d0 / 0x6fb4f270 (traced)"),
     "unit-bin-order": _rule(
-        _SWITCH, "pixels where two objects of one tile overlap",
+        _SWITCH, "pixels where two objects of one tile overlap (order predicate)",
         "the game keeps a bin's units in insertion order (the DS1's object order); the "
         "GPU path sorts them by sub-tile (drawing_order)", "D2Client 0x6fb2a500"),
     "floor-level-objects-in-shadow-pass": _rule(
         _SWITCH, "pixels where a floor-level (orderflag 1) object and a shadow of a later "
-        "bin overlap", "the game draws floor-level units in the shadow pass, per bin; the "
-        "GPU path draws every shadow, then every orderflag 1 object",
+        "bin overlap (order predicate)", "the game draws floor-level units in the shadow "
+        "pass, per bin; the GPU path draws every shadow, then every orderflag 1 object",
         "D2Client 0x6fb2a5d0"),
     "floor-level-objects-no-shadow": _rule(
-        _SWITCH, "the shadow pixels of floor-level objects",
+        _SWITCH, "the shadow pixels of floor-level objects (shade predicate)",
         "the game queues no shadow for a floor-level unit; the GPU path draws one",
         "D2Client 0x6fb2a5d0"),
     "cof-shadow-shear": _rule(
         _SWITCH, "unit-shadow pixels: the sprite's own shape on the GPU path, the game's "
-        "half-height sheared shadow here", "the game's unit shadow geometry",
-        "D2CMP 0x6fe1fec0"),
+        "half-height sheared shadow here (shade predicate)", "the game's unit shadow "
+        "geometry", "D2CMP 0x6fe1fec0"),
     "cof-shadow-level": _rule(
-        _SWITCH, "unit-shadow pixels darkened by a different amount",
+        _SWITCH, "unit-shadow pixels darkened by a different amount (table predicate)",
         "the game darkens through darkness level 8; the GPU path tints black at "
         "1 - L/32, L = trans_a ? 28 : 10", "PL2 0x3500 column 0; renderer-113c.json"),
     "shadow-tile-table": _rule(
-        _SWITCH, "shadow-tile pixels in the default display mode 3",
+        _SWITCH, "shadow-tile pixels in the default display mode 3 (table predicate)",
         "the game draws shadow tiles through alpha75; the GPU path at 50 % alpha",
         "DrawShadowTile, PL2 0x3500"),
     "blend-mode-tables": _rule(
-        _SWITCH, "pixels of translucent COF layers (trans_b 0-4, 6)",
+        _SWITCH, "pixels of translucent COF layers, trans_b 0-4 and 6 (table predicate)",
         "the game blends through the D2CMP tables; the GPU path through Allegro blenders "
         "that approximate each mode", "D2CMP tables 0x23500, 0x13500, 0x3500, add, mul, "
         "0x5B500"),
     "cof-mode-7-brighten": _rule(
-        _SWITCH, "pixels of trans_b 7 layers", "the game's hovered-unit brighten; the GPU "
-        "path draws trans_b 7 opaque", "renderer-113c.json draw_modes"),
+        _SWITCH, "pixels of trans_b 7 layers (shade predicate)", "the game's hovered-unit "
+        "brighten; the GPU path draws trans_b 7 opaque", "renderer-113c.json draw_modes"),
     "zoom-decimation": _rule(
-        _SWITCH, "at 1:2 .. 1:16, pixels whose source texel differs",
-        "the GPU path draws 1:1 bitmaps scaled down and point-samples each destination "
-        "pixel's centre (source pixel N*k + N/2, measured: not bilinear); the software "
-        "copies keep source pixel N*k (index_buf_scale_down). The switch samples the "
-        "centre (SC_ZOOM_CENTRE), so the count is exact", "spritecache.h"),
+        _SWITCH, "at 1:2 .. 1:16, pixels whose source texel differs (zoom predicate)",
+        "the GPU path draws 1:1 bitmaps scaled down and samples each destination pixel's "
+        "centre texel N*k + N/2 (measured: not bilinear; the windowed GPU now gets a half-"
+        "texel source offset so no coordinate lands on a texel boundary, a5_src_bias); "
+        "the software copies keep source pixel N*k (index_buf_scale_down). The switch "
+        "samples the centre (SC_ZOOM_CENTRE)", "spritecache.h, ui/compat.h"),
+    "selection-tint-cm-trans": _rule(
+        _SWITCH, "pixels of the selected / flagged cells (windowed: the tile under the "
+        "pinned mouse) (table predicate)", "the software path tints through CM_TRANS, "
+        "floor((src + dst) / 2) snapped; the GPU path draws a5_alpha_tint(0.5), "
+        "0.5 src + 0.5 dst rounded", "Task 9 ruling; ui/compat.h"),
     # --- comparison rules
     "colour-table-blend": _rule(
-        "bounded", "pixels the canvas wrote through a colour table (tag 1) where the "
+        "checked", "pixels the canvas wrote through a colour table (tag 1) where the "
         "all-switches frame differs from the GPU frame",
-        "the GPU blends RGB continuously; a table snaps each blend to the palette, as "
-        "the game does. Bounded: max-channel |RGB| <= TABLE_PIXEL_BOUND per pixel and "
-        "<= TABLE_MEAN_BOUND on average, else a mismatch",
+        "the GPU blends RGB continuously; a table snaps each blend to the palette. One "
+        "blend over an opaque pixel (depth plane 1): the index must be a nearest palette "
+        "entry (ties allowed) to the GPU's RGB or to a colour within 1 per channel of it "
+        "(the GPU rounds its float result to 8 bits, the table rounded the exact "
+        "formula: the two roundings are at most 1 apart); the tint alphas are the 8-bit "
+        "values the blender sees (0.5 -> 128/255). A stack of n blends: max-channel "
+        "|RGB| <= n * R, R = the palette's quantisation radius over the GPU blend "
+        "formulas (max over all source/destination pairs of the distance from the "
+        "formula's colour to its nearest entry), computed from the palette",
         "test_render_blit, test_render_sw_tables, test_render_map_sw*"),
     "editor-line-raster": _rule(
         "exclusion", "pixels written by canvas_line (tag 2): unknown-tile markers, grid",
         "Bresenham versus the GPU line rasterizer; editor overlays only",
         "test_render_canvas"),
+    "hud-renderer-label": _rule(
+        "exclusion", "windowed: pixels of the top status line's renderer label "
+        "(HUD_LABEL_RECT, 88 x 10), which reads render=gpu on one path and render=sw on "
+        "the other", "maintainer request: the HUD names the active renderer",
+        "render_select_hud_label"),
     "palshift-zero": _rule(
         "reported", "nothing: a COF pixel palette-shifted onto index 0 is transparent on "
         "the software path and shows up as a residual pixel",
@@ -212,12 +253,6 @@ CONTRACT_RULES = {
         "not-exercised", "nothing: parity runs in tile mode (MOD_T), never MOD_L",
         "night mode lights per cell here, per corner on the GPU path",
         "test_render_map_sw light tests"),
-    "selection-tint-cm-trans": _rule(
-        _SWITCH, "pixels of the selected / flagged cells (windowed: the tile under the "
-        "pinned mouse)", "the software path tints through CM_TRANS, (src + dst) / 2, the "
-        "50 % look the maintainer chose; the GPU path draws the tint (a,a,a,a) under the "
-        "editor's non-premultiplied blender, 0.25 src + 0.5 dst", "Task 9 ruling; "
-        "a5_clear / misc_draw_screen blender"),
 }
 TAG_RULES = {1: "colour-table-blend", 2: "editor-line-raster"}
 
@@ -225,16 +260,35 @@ TAG_RULES = {1: "colour-table-blend", 2: "editor-line-raster"}
 # ---- reading ---------------------------------------------------------------
 
 def read_dump(path) -> tuple:
+    """(w, h, indices, tags or None): the DS1IDX1 dump, coverage planes skipped."""
     data = Path(path).read_bytes()
     if len(data) < 17 or data[:8] != b"DS1IDX1\0":
         raise ValueError(f"{path} is not a DS1IDX1 dump")
     w, h = struct.unpack("<II", data[8:16])
-    has_tags = data[16] == 1
+    flag = data[16]
+    planes = {0: 1, 1: 2, 3: 4}.get(flag)
     n = w * h
-    need = 17 + n * (2 if has_tags else 1)
-    if len(data) != need:
-        raise ValueError(f"{path} is {len(data)} bytes, expected {need}")
-    return w, h, data[17:17 + n], (data[17 + n:] if has_tags else None)
+    if planes is None or len(data) != 17 + n * planes:
+        raise ValueError(f"{path} is {len(data)} bytes, flag {flag}: not a complete dump")
+    return w, h, data[17:17 + n], (data[17 + n:17 + 2 * n] if planes > 1 else None)
+
+
+def load_dump(path) -> dict:
+    """The dump's planes as read-only numpy arrays (memory-mapped)."""
+    path = Path(path)
+    with open(path, "rb") as f:
+        head = f.read(17)
+    if len(head) < 17 or head[:8] != b"DS1IDX1\0":
+        raise ValueError(f"{path} is not a DS1IDX1 dump")
+    w, h = struct.unpack("<II", head[8:16])
+    flag = head[16]
+    planes = {0: 1, 1: 2, 3: 4}.get(flag)
+    n = w * h
+    if planes is None or path.stat().st_size != 17 + n * planes:
+        raise ValueError(f"{path}: flag {flag}, size {path.stat().st_size}: not a complete dump")
+    mm = _np.memmap(path, dtype=_np.uint8, mode="r", offset=17, shape=(planes, n))
+    return {"w": w, "h": h, "idx": mm[0], "tags": mm[1] if planes > 1 else None,
+            "cover": mm[2] if planes > 3 else None, "depth": mm[3] if planes > 3 else None}
 
 
 def _read_bmp_numpy(path):
@@ -252,17 +306,16 @@ def _read_bmp_numpy(path):
     bpp_b = bpp // 8
     stride = (w * bpp_b + 3) & ~3
     mm = _np.memmap(path, dtype=_np.uint8, mode="r", offset=off, shape=(h, stride))
-    px = mm[:, :w * bpp_b].reshape(h, w, bpp_b)
-    rgb = _np.ascontiguousarray(px[:, :, 2::-1] if bpp_b == 3 else px[:, :, 2::-1][:, :, :3])
+    px = mm[:, :w * bpp_b].reshape(h, w, bpp_b)[:, :, 2::-1][:, :, :3]
     if not top_down:
-        rgb = rgb[::-1]
-    return w, h, _np.ascontiguousarray(rgb)
+        px = px[::-1]
+    return w, h, _np.ascontiguousarray(px)
 
 
 def read_rgb(path):
-    """(w, h, pixels): pixels an H x W x 3 uint8 array with numpy, RGB bytes without."""
+    """(w, h, H x W x 3 uint8 array)."""
     path = Path(path)
-    if _np is not None and path.suffix.lower() == ".bmp":
+    if path.suffix.lower() == ".bmp":
         r = _read_bmp_numpy(path)
         if r is not None:
             return r
@@ -272,224 +325,261 @@ def read_rgb(path):
         img = img.convert("RGB")
         w, h = img.size
         raw = img.tobytes()
-    if _np is not None:
-        return w, h, _np.frombuffer(raw, dtype=_np.uint8).reshape(h, w, 3)
-    return w, h, raw
+    return w, h, _np.frombuffer(raw, dtype=_np.uint8).reshape(h, w, 3)
+
+
+def read_palette(path):
+    """256 x 3 int array (DS1EDIT_SW_PALETTE_OUT)."""
+    data = Path(path).read_bytes()
+    if len(data) != 768:
+        raise ValueError(f"{path} is {len(data)} bytes, not a 256 x RGB palette")
+    return _np.frombuffer(data, dtype=_np.uint8).reshape(256, 3).astype(_np.int32)
+
+
+# ---- the colour-table check --------------------------------------------------
+
+def _nearest_dist2(pal, rgb, chunk=20000):
+    """Squared distance from each RGB row to its nearest entry among 1..255
+    (palette_find_closest never picks index 0)."""
+    p = pal[1:].astype(_np.int32)
+    out = _np.empty(len(rgb), _np.int64)
+    for i in range(0, len(rgb), chunk):
+        q = rgb[i:i + chunk].astype(_np.int32)
+        d = ((q[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
+        out[i:i + chunk] = d.min(axis=1)
+    return out
+
+
+def _gpu_blend_outputs(pal):
+    """Every colour the GPU blend formulas can produce from two palette entries
+    (preview.c: a5_alpha_tint 0.25 / 0.5 / 0.75, add, multiply, screen, and
+    the black unit-shadow tints L = 10, 28), rounded as the GPU writes them."""
+    s = pal[1:].astype(_np.float64)[:, None, :]
+    d = pal.astype(_np.float64)[None, :, :]
+    outs = []
+    for a in (64 / 255, 128 / 255, 191 / 255):          # the tint alpha in 8 bits
+        outs.append(s * a + d * (1 - a))
+    outs.append(_np.minimum(s + d, 255.0))
+    outs.append(s * d / 255.0)
+    outs.append(s + d * (1 - s / 255.0))
+    for level in (10, 28):
+        keep = 1 - round((1 - level / 32) * 255) / 255
+        outs.append(pal.astype(_np.float64)[None, :, :] * keep)
+    flat = [_np.clip(_np.floor(o + 0.5), 0, 255).reshape(-1, 3) for o in outs]
+    return _np.unique(_np.concatenate(flat).astype(_np.int32), axis=0)
+
+
+_RADIUS_CACHE: dict = {}
+
+
+def quantisation_radius(pal) -> int:
+    """R: the largest max-channel distance from a GPU blend colour to the palette
+    entry the nearest-colour rule (Euclidean, entries 1..255) picks for it."""
+    key = hashlib.sha256(_np.ascontiguousarray(pal, dtype=_np.int32).tobytes()).hexdigest()
+    if key in _RADIUS_CACHE:
+        return _RADIUS_CACHE[key]
+    cols = _gpu_blend_outputs(pal)
+    p = pal[1:].astype(_np.int32)
+    worst = 0
+    for i in range(0, len(cols), 20000):
+        q = cols[i:i + 20000]
+        d = ((q[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
+        near = p[d.argmin(axis=1)]
+        worst = max(worst, int(_np.abs(q - near).max()))
+    _RADIUS_CACHE[key] = worst
+    return worst
 
 
 # ---- comparing -------------------------------------------------------------
 
 def _empty_result() -> dict:
     return {"status": "pass", "stage": None, "compared": 0, "differing": 0, "residual": 0,
-            "excluded": {}, "first_diff": None,
-            "table": {"pixels": 0, "max": 0, "mean": 0.0,
-                      "pixel_bound": TABLE_PIXEL_BOUND, "mean_bound": TABLE_MEAN_BOUND}}
+            "excluded": {}, "predicate_violations": {}, "first_diff": None,
+            "table": {"single": 0, "single_failed": 0, "stacked": 0, "stacked_failed": 0,
+                      "stacked_max": 0, "radius": None}}
 
 
-def _analyse_numpy(w, h, g, s, idx, tags, c, cidx, ctags, chain, out, variants=None):
+def _predicate_ok(kind, prev, cur, zoom_out):
+    if kind == ORDER:
+        if prev["cover"] is None or cur["cover"] is None:
+            return None
+        return (prev["cover"] >= 2) & (cur["cover"] >= 2) & (prev["cover"] == cur["cover"])
+    if kind == TABLE:
+        return (prev["tags"] == 1) & (cur["tags"] == 1)
+    if kind == SHADE:
+        return (prev["tags"] == 1) | (cur["tags"] == 1)
+    if kind == INDEX0:
+        return cur["idx"] == 0
+    if kind == ZOOM:
+        return _np.full(len(cur["idx"]), bool(zoom_out))
+    return None
+
+
+def compare(gpu_png, sw_png, dump, *, compat_png=None, compat_dump=None, chain=None,
+            palette=None, zoom="1:1", hud_label=False) -> dict:
+    """Compare the GPU frame with the shipped software frame (sw_png + dump).
+
+    compat_png/compat_dump: the all-switches render (default: the shipped one,
+    so only tags can explain a difference). chain: [(rule, step dump), ...],
+    step k with the game behaviour of CHAIN[0..k] given back, the last step
+    being the shipped render. palette: the presented palette (path or 256x3),
+    needed for the colour-table check. hud_label: exclude HUD_LABEL_RECT."""
+    out = _empty_result()
+    if _np is None:
+        out.update(status="unavailable", stage="inputs", reason="the comparison needs numpy")
+        return out
+    try:
+        gw, gh, g = read_rgb(gpu_png)
+        sw_w, sw_h, s = read_rgb(sw_png)
+        sd = load_dump(dump)
+        if compat_png is not None:
+            cw, ch, c = read_rgb(compat_png)
+            cd = load_dump(compat_dump)
+        else:
+            cw, ch, c, cd = sw_w, sw_h, s, sd
+        pal = palette if palette is None or not isinstance(palette, (str, Path)) \
+            else read_palette(palette)
+        for _, p in (chain or ()):
+            if not Path(p).is_file():
+                raise ValueError(f"missing chain step {p}")
+    except (OSError, ValueError) as exc:
+        out.update(status="unavailable", stage="inputs", reason=str(exc))
+        return out
+    w, h = sd["w"], sd["h"]
+    if len({(gw, gh), (sw_w, sw_h), (w, h), (cw, ch), (cd["w"], cd["h"])}) != 1:
+        out.update(status="mismatch", stage="size",
+                   reason=f"gpu {gw}x{gh}, software {sw_w}x{sw_h}, dump {w}x{h}, "
+                          f"compat {cw}x{ch}")
+        return out
     n = w * h
+    zoom_out = zoom not in ("1:1", "2:1")
     g = g.reshape(n, 3)
     s = s.reshape(n, 3)
     c = c.reshape(n, 3)
-    idx = _np.frombuffer(idx, dtype=_np.uint8)
-    cidx = _np.frombuffer(cidx, dtype=_np.uint8)
-    ct = (_np.frombuffer(ctags, dtype=_np.uint8) if ctags is not None
-          else _np.zeros(n, _np.uint8))
+    ct = cd["tags"] if cd["tags"] is not None else _np.zeros(n, _np.uint8)
     differing = _np.any(g != s, axis=1)
     out["differing"] = int(differing.sum())
     explained = _np.zeros(n, bool)
+    bad = _np.zeros(n, bool)
 
-    # rules: shipped != all-switches, attributed along the chain
-    by_rules = idx != cidx
+    # rules: shipped != all-switches, attributed along the chain with predicates
+    by_rules = sd["idx"] != cd["idx"]
     if by_rules.any():
         assigned = _np.zeros(n, bool)
-        prev = cidx
+        prev = cd
+        last = None
         for rule, step in chain or ():
-            cur = _np.frombuffer(step, dtype=_np.uint8)
-            ch = (prev != cur) & by_rules & ~assigned
-            k = int((ch & differing).sum())
-            if k:
-                out["excluded"][rule] = out["excluded"].get(rule, 0) + k
-            assigned |= ch
+            cur = load_dump(step) if Path(step) != Path(dump) else sd
+            if (cur["w"], cur["h"]) != (w, h):
+                out.update(status="mismatch", stage="size", reason=f"chain step {step}")
+                return out
+            ch_ = (prev["idx"] != cur["idx"]) & by_rules & ~assigned
+            if ch_.any():
+                ok = _predicate_ok(RULE_PREDICATES.get(rule), prev, cur, zoom_out)
+                if ok is None:
+                    out.update(status="unavailable", stage="inputs",
+                               reason=f"{rule}: the renders carry no coverage planes")
+                    return out
+                viol = ch_ & ~ok
+                if viol.any():
+                    out["predicate_violations"][rule] = int(viol.sum())
+                    bad |= viol & differing
+                good = ch_ & ok
+                k = int((good & differing).sum())
+                if k:
+                    out["excluded"][rule] = out["excluded"].get(rule, 0) + k
+                explained |= good
+            assigned |= ch_
             prev = cur
-        if chain and not _np.array_equal(prev, idx):
+            last = cur
+        if chain and (last is None or not _np.array_equal(last["idx"], sd["idx"])):
             out.update(status="mismatch", stage="chain",
                        reason="the last step of the attribution chain is not the shipped render")
         lost = by_rules & ~assigned & differing
         if lost.any():
             out["excluded"]["unattributed"] = int(lost.sum())
-        explained |= by_rules & assigned
+            bad |= lost
 
     # the all-switches frame against the GPU frame
     dc = _np.any(g != c, axis=1)
-    if variants:
-        # hardware zoom-out: the GPU took the texel on the other side of a
-        # boundary, i.e. it equals one of the boundary variants here
-        vs = [v.reshape(n, 3) for v in variants]
-        vmatch = _np.zeros(n, bool)
-        for v in vs:
-            vmatch |= _np.all(g == v, axis=1)
-        zd = dc & vmatch
-        out["zoom_check"]["boundary_texel"] = int(zd.sum())
-        k = int((zd & differing & ~explained).sum())
+    if hud_label:
+        x0, y0, x1, y1 = HUD_LABEL_RECT
+        lab = _np.zeros((h, w), bool)
+        lab[y0:min(y1, h), x0:min(x1, w)] = True
+        lab = lab.reshape(n) & dc
+        k = int((lab & differing & ~explained).sum())
         if k:
-            out["excluded"]["zoom-decimation"] = out["excluded"].get("zoom-decimation", 0) + k
-        explained |= zd
-        dc &= ~vmatch
-    bad = dc & (ct != 1) & (ct != 2)
+            out["excluded"]["hud-renderer-label"] = k
+        explained |= lab
+        dc &= ~lab
     t1 = dc & (ct == 1)
-    over = _np.zeros(n, bool)
     if t1.any():
-        err = _np.abs(g[t1].astype(_np.int16) - c[t1].astype(_np.int16)).max(axis=1)
-        for v in (vs if variants else ()):
-            err = _np.minimum(err, _np.abs(g[t1].astype(_np.int16) -
-                                           v[t1].astype(_np.int16)).max(axis=1))
-        out["table"].update(pixels=int(t1.sum()), max=int(err.max()),
-                            mean=round(float(err.mean()), 3))
-        over[_np.flatnonzero(t1)[err > TABLE_PIXEL_BOUND]] = True
-        bad |= over
-        ok1 = t1 & ~over
-        k = int((ok1 & differing & ~explained).sum())
+        if pal is None:
+            out.update(status="unavailable", stage="inputs",
+                       reason="colour-table pixels differ and no palette was given")
+            return out
+        depth = cd["depth"] if cd["depth"] is not None else _np.ones(n, _np.uint8)
+        idx1 = _np.flatnonzero(t1)
+        dep = depth[idx1].astype(_np.int64)
+        gg = g[idx1].astype(_np.int32)
+        cc = c[idx1].astype(_np.int32)
+        single = dep <= 1
+        ok1 = _np.zeros(len(idx1), bool)
+        if single.any():
+            si = _np.flatnonzero(single)
+            dmin = _nearest_dist2(pal, gg[si])
+            sel = pal[cd["idx"][idx1[si]]]
+            dsel = ((gg[si] - sel) ** 2).sum(axis=1)
+            ok1[si] = (dsel == dmin) & (cd["idx"][idx1[si]] != 0)
+            # the GPU writes the blend rounded to 8 bits from its own float
+            # value; the table rounded the same blend from the exact formula, so
+            # the two 8-bit colours are at most 1 apart per channel: accept the
+            # entry when it is the nearest one to a colour within that rounding
+            todo = si[~ok1[si]]
+            if len(todo):
+                offs = _np.array([[a, b, c_] for a in (-1, 0, 1) for b in (-1, 0, 1)
+                                  for c_ in (-1, 0, 1)], dtype=_np.int32)
+                for i in todo:
+                    if cd["idx"][idx1[i]] == 0:
+                        continue
+                    q = _np.clip(gg[i] + offs, 0, 255)
+                    dm = _nearest_dist2(pal, q)
+                    ds = ((q - pal[cd["idx"][idx1[i]]]) ** 2).sum(axis=1)
+                    ok1[i] = bool((ds == dm).any())
+        R = quantisation_radius(pal)
+        out["table"]["radius"] = R
+        if (~single).any():
+            st = _np.flatnonzero(~single)
+            err = _np.abs(gg[st] - cc[st]).max(axis=1)
+            ok1[st] = err <= dep[st] * R
+            out["table"]["stacked_max"] = int(err.max())
+        out["table"].update(single=int(single.sum()), single_failed=int((single & ~ok1).sum()),
+                            stacked=int((~single).sum()),
+                            stacked_failed=int((~single & ~ok1).sum()))
+        good = _np.zeros(n, bool)
+        good[idx1[ok1]] = True
+        k = int((good & differing & ~explained).sum())
         if k:
             out["excluded"]["colour-table-blend"] = k
-        explained |= ok1
+        explained |= good
+        bad[idx1[~ok1]] = True
     t2 = dc & (ct == 2)
     k = int((t2 & differing & ~explained).sum())
     if k:
         out["excluded"]["editor-line-raster"] = k
     explained |= t2
-    if "unattributed" in out["excluded"]:
-        bad |= by_rules & differing & ~explained
-    if variants:
-        # left after the variants: an exact pixel, or a table pixel whose layer the
-        # GPU sampled on the other side of a boundary than its neighbours
-        unver = dc & ((ct == 0) | over)
-        out["zoom_check"]["unverified"] = int(unver.sum())
-        k = int((unver & differing & ~explained).sum())
-        if k:
-            out["excluded"]["zoom-decimation"] = out["excluded"].get("zoom-decimation", 0) + k
-        explained |= unver
-        bad &= ~unver
+    bad |= dc & (ct != 1) & (ct != 2)
     residual = bad | (differing & ~explained)
     out["residual"] = int(residual.sum())
     if out["residual"]:
         i = int(_np.argmax(residual))
         out["first_diff"] = [i % w, i // w]
         out["first_rgb"] = {"gpu": [int(v) for v in g[i]], "software": [int(v) for v in s[i]],
-                            "index": int(idx[i]), "tag": int(ct[i])}
+                            "compat": [int(v) for v in c[i]], "index": int(sd["idx"][i]),
+                            "tag": int(ct[i])}
     out["compared"] = n - sum(v for k2, v in out["excluded"].items() if k2 != "unattributed")
-
-
-def _analyse_python(w, h, g, s, idx, tags, c, cidx, ctags, chain, out):
-    n = w * h
-    steps = [(rule, step) for rule, step in (chain or ())]
-    errs = []
-    excl = out["excluded"]
-    for i in range(n):
-        gi, si, ci = g[3 * i:3 * i + 3], s[3 * i:3 * i + 3], c[3 * i:3 * i + 3]
-        diff = gi != si
-        out["differing"] += diff
-        explained = False
-        if idx[i] != cidx[i]:
-            prev, who = cidx[i], None
-            for rule, step in steps:
-                if step[i] != prev and who is None:
-                    who = rule
-                prev = step[i]
-            if who is not None:
-                explained = True
-                if diff:
-                    excl[who] = excl.get(who, 0) + 1
-            elif diff:
-                excl["unattributed"] = excl.get("unattributed", 0) + 1
-        t = ctags[i] if ctags is not None else 0
-        bad = False
-        if gi != ci:
-            if t == 1:
-                e = max(abs(gi[k] - ci[k]) for k in range(3))
-                errs.append(e)
-                if e > TABLE_PIXEL_BOUND:
-                    bad = True
-                else:
-                    if diff and not explained:
-                        excl["colour-table-blend"] = excl.get("colour-table-blend", 0) + 1
-                    explained = True
-            elif t == 2:
-                if diff and not explained:
-                    excl["editor-line-raster"] = excl.get("editor-line-raster", 0) + 1
-                explained = True
-            else:
-                bad = True
-        if bad or (diff and not explained):
-            out["residual"] += 1
-            if out["first_diff"] is None:
-                out["first_diff"] = [i % w, i // w]
-    if steps and bytes(steps[-1][1]) != bytes(idx):
-        out.update(status="mismatch", stage="chain",
-                   reason="the last step of the attribution chain is not the shipped render")
-    if errs:
-        out["table"].update(pixels=len(errs), max=max(errs),
-                            mean=round(sum(errs) / len(errs), 3))
-    out["compared"] = n - sum(v for k2, v in excl.items() if k2 != "unattributed")
-
-
-def compare(gpu_png, sw_png, dump, *, compat_png=None, compat_dump=None,
-            chain=None, variants=None) -> dict:
-    """Compare the GPU frame with the shipped software frame (sw_png + dump).
-
-    compat_png/compat_dump: the all-switches render (default: the shipped one,
-    so only tags can explain a difference). chain: [(rule, step dump), ...],
-    step k with the game behaviour of CHAIN[0..k] given back, the last step
-    being the shipped render. variants: the all-switches render's texel-
-    boundary variants (windowed zoom-outs drawn by a hardware GPU)."""
-    out = _empty_result()
-    if variants:
-        out["zoom_check"] = {"boundary_texel": 0, "unverified": 0,
-                       "unverified_bound": ZOOM_UNVERIFIED_BOUND}
-        if _np is None:
-            out.update(status="unavailable", stage="inputs",
-                       reason="texel-boundary variants need numpy")
-            return out
-    try:
-        gw, gh, g = read_rgb(gpu_png)
-        sw_w, sw_h, s = read_rgb(sw_png)
-        w, h, idx, tags = read_dump(dump)
-        if compat_png is not None:
-            cw, ch, c = read_rgb(compat_png)
-            cdw, cdh, cidx, ctags = read_dump(compat_dump)
-        else:
-            cw, ch, c, cdw, cdh, cidx, ctags = sw_w, sw_h, s, w, h, idx, tags
-        steps = [(rule, read_dump(p)) for rule, p in (chain or ())]
-        vimgs = [read_rgb(p) for p in (variants or ())]
-    except (OSError, ValueError) as exc:
-        out.update(status="unavailable", stage="inputs", reason=str(exc))
-        return out
-    sizes = {(gw, gh), (sw_w, sw_h), (w, h), (cw, ch), (cdw, cdh)}
-    sizes |= {(st[0], st[1]) for _, st in steps}
-    sizes |= {(v[0], v[1]) for v in vimgs}
-    if len(sizes) != 1:
-        out.update(status="mismatch", stage="size",
-                   reason=f"gpu {gw}x{gh}, software {sw_w}x{sw_h}, dump {w}x{h}, "
-                          f"compat {cw}x{ch}")
-        return out
-    stepdata = [(rule, st[2]) for rule, st in steps]
-    if _np is not None:
-        _analyse_numpy(w, h, g, s, idx, tags, c, cidx, ctags, stepdata, out,
-                       [v[2] for v in vimgs])
-    else:
-        _analyse_python(w, h, bytes(g), bytes(s), idx, tags, bytes(c), cidx, ctags,
-                        stepdata, out)
-    if out["status"] == "pass":
-        if out["residual"]:
-            out.update(status="mismatch", stage="final_rgb")
-        elif variants and out["zoom_check"]["unverified"] > ZOOM_UNVERIFIED_BOUND * w * h:
-            out.update(status="mismatch", stage="zoom_bound",
-                       reason=f"{out['zoom_check']['unverified']} unverified zoom pixels > "
-                              f"{ZOOM_UNVERIFIED_BOUND:.1%} of the frame")
-        elif out["table"]["mean"] > TABLE_MEAN_BOUND:
-            out.update(status="mismatch", stage="table_bound",
-                       reason=f"colour-table-blend mean error {out['table']['mean']} > "
-                              f"{TABLE_MEAN_BOUND}")
+    if out["status"] == "pass" and out["residual"]:
+        out.update(status="mismatch", stage="final_rgb")
     return out
 
 
@@ -504,10 +594,10 @@ def parity_case(map_name: str, mode: str, gpu_png, sw_png, dump,
         case.update(_empty_result())
         case.update(extra)
     else:
-        case.update(compare(gpu_png, sw_png, dump, **compare_kw))
+        case.update(compare(gpu_png, sw_png, dump, zoom=zoom, **compare_kw))
         if extra:
             case.update(extra)
-    if case["status"] not in C.STATUSES:
+    if case["status"] not in STATUSES:
         raise ValueError(f"bad status {case['status']!r}")
     return C.seal(case)
 
@@ -535,6 +625,9 @@ class Lane:
             for renderer in ("gpu", "software"):
                 rt = out / f"runtime-{renderer}-{j}"
                 rexe, env = SW.build(rt, exe, SW.ini_text(archives=archives, renderer=renderer))
+                for name, (a, b, ds1) in EXTRA_MAPS.items():
+                    (rt / "assets" / f"{name}.ini").write_text(f"{a} {b} {ds1}\n",
+                                                                 encoding="ascii")
                 rts[renderer] = (rexe, rt, env)
             self.free.append(rts)
 
@@ -550,21 +643,23 @@ class Lane:
             self.free.append(rts)
 
     @staticmethod
-    def render(rts, renderer, map_name, zoom, mode, image, indices=None, compat=None,
-               zoom_low=None):
+    def render(rts, renderer, map_name, zoom, mode, image, indices=None, env_extra=None):
         exe, rt, env = rts[renderer]
-        env = dict(env)
-        env.pop(COMPAT_ENV, None)
-        env.pop(ZOOM_LOW_ENV, None)
-        if compat:
-            env[COMPAT_ENV] = compat
-        if zoom_low:
-            env[ZOOM_LOW_ENV] = zoom_low
+        env = {k: v for k, v in env.items() if not k.startswith("DS1EDIT_SW_")}
+        if renderer == "software":
+            env["DS1EDIT_SW_COVERAGE"] = "1"
+        env.update(env_extra or {})
         for f in (image, indices):
             if f is not None:
                 Path(f).unlink(missing_ok=True)
         if mode == "headless":
-            args = SW.headless_args(map_name, zoom, image, indices=indices)
+            if map_name in EXTRA_MAPS:
+                a, b, ds1 = EXTRA_MAPS[map_name]
+                args = [ds1, a, b, f"--zoom={zoom}", "--headless", str(image)]
+                if indices:
+                    args.append(f"--headless-indices={indices}")
+            else:
+                args = SW.headless_args(map_name, zoom, image, indices=indices)
         else:
             args = SW.selftest_args(map_name, SELFTEST_FRAMES, image, indices=indices,
                                     deterministic=True, zoom=zoom)
@@ -582,41 +677,54 @@ def _tail(p):
     return ((p.stdout or "") + (p.stderr or ""))[-1500:]
 
 
-#: A windowed run is a real window: a stray key or click (the editor reads the
-#: keyboard even under --deterministic) can switch its mode mid-run, which shows
-#: in the status line's white words. Such a case is re-run, at most this many times in all.
+#: --deterministic ignores the keyboard and the mouse, so a window can no
+#: longer be disturbed; the status-line check stays as a guard. A case whose
+#: status line changed between its renders is rerun (status_line only: a
+#: process failure is never retried), at most this many times in all, and
+#: every attempt's stage and reason is kept in the record.
 WINDOWED_ATTEMPTS = 3
 STATUS_ROWS = 10          # the bottom status line ("Cell (x, y) ... Mode : Tiles")
 
 
 def run_case(lane: Lane, map_name: str, zoom: str, mode: str, keep_steps=False) -> dict:
     attempts = WINDOWED_ATTEMPTS if mode == "windowed" else 1
+    history = []
     for attempt in range(1, attempts + 1):
         rts = lane.acquire()
         try:
             case = _run_case(lane, rts, map_name, zoom, mode, keep_steps)
         finally:
             lane.release(rts)
-        if case.get("stage") not in ("process", "status_line") or attempt == attempts:
+        history.append({"attempt": attempt, "status": case["status"],
+                        "stage": case.get("stage"), "reason": case.get("reason")})
+        if case.get("stage") != "status_line":
             break
-    if attempts > 1:
-        case = dict(case)
-        case["attempts"] = attempt
-        case = C.seal({k: v for k, v in case.items() if k != "digest"})
-    return case
+    case = dict(case)
+    case["attempts"] = history
+    return C.seal({k: v for k, v in case.items() if k != "digest"})
 
 
-def _status_rows(path):
+def _glyphs(path, top, ignore=None):
+    """White glyph mask of the bottom status line, or of the top one with the
+    renderer label blanked (top=True); None for a frame without a HUD. The
+    lines are drawn over the map: `ignore` (H x W) masks the pixels where a
+    canvas under them is itself white, which would read as a glyph."""
     w, h, px = read_rgb(path)
     if h < 10 * STATUS_ROWS:
-        return None                   # not a window with a status line
-    # the white glyphs only: the line is drawn over the map, whose pixels may
-    # differ legitimately; a mode switch changes the words ("Sub-Cell", "Night")
-    if _np is not None:
-        rows = _np.asarray(px)[h - STATUS_ROWS:]
-        return _np.all(rows == 255, axis=2).tobytes()
-    raw = bytes(px)[3 * w * (h - STATUS_ROWS):]
-    return bytes(raw[i:i + 3] == bytes((255, 255, 255)) for i in range(0, len(raw), 3))
+        return None
+    rows = slice(0, STATUS_ROWS) if top else slice(h - STATUS_ROWS, h)
+    m = _np.all(_np.asarray(px)[rows] == 255, axis=2).copy()
+    if ignore is not None:
+        m &= ~ignore[rows]
+    if top:
+        m[:, HUD_LABEL_RECT[0]:HUD_LABEL_RECT[2]] = False
+    return m.tobytes()
+
+
+def _white_canvas(dump, pal):
+    """H x W: the canvas pixels whose palette colour is pure white."""
+    dd = load_dump(dump)
+    return _np.all(pal[_np.asarray(dd["idx"])] == 255, axis=1).reshape(dd["h"], dd["w"])
 
 
 def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
@@ -624,7 +732,7 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
     d.mkdir(parents=True, exist_ok=True)
     e = _ext(mode)
     gpu, sw, swi = d / f"gpu{e}", d / f"sw{e}", d / "sw.idx"
-    cmp_img, cmp_idx = d / f"compat{e}", d / "compat.idx"
+    cmp_img, cmp_idx, pal = d / f"compat{e}", d / "compat.idx", d / "palette.bin"
     t0 = time.time()
 
     def fail(stage, reason, p=None):
@@ -654,21 +762,27 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
         if not same:
             return fail("determinism", "two software renders of the same view differ")
         extra["deterministic"] = True
-    ok, pc = lane.render(rts, "software", map_name, zoom, mode, cmp_img, cmp_idx, compat="all")
+    pal.unlink(missing_ok=True)
+    ok, pc = lane.render(rts, "software", map_name, zoom, mode, cmp_img, cmp_idx,
+                         env_extra={COMPAT_ENV: "all", "DS1EDIT_SW_PALETTE_OUT": str(pal)})
     if not ok:
         return fail("process", f"all-switches render exit {pc.returncode}", pc)
-    if "map_sw: gpu-compat" not in pc.stdout:
+    if "map_sw: gpu-compat" not in pc.stdout or not pal.is_file():
         return fail("compat", "the all-switches render did not report its switches", pc)
 
-    status = _status_rows(sw) if mode == "windowed" else None
+    palette = read_palette(pal)
+    sw_white = _white_canvas(swi, palette) if mode == "windowed" else None
 
-    def same_status(path):
-        return status is None or _status_rows(path) == status
+    def same_status(path, dump=None, same_renderer=True):
+        if sw_white is None:
+            return True
+        ign = sw_white | _white_canvas(dump, palette) if dump is not None else sw_white
+        if _glyphs(path, False, ign) != _glyphs(sw, False, ign):
+            return False
+        return (not same_renderer) or _glyphs(path, True, ign) == _glyphs(sw, True, ign)
 
-    for p in (gpu, cmp_img):
-        if not same_status(p):
-            return fail("status_line", f"{p.name}: the status line differs (input reached "
-                                       "the window?)")
+    if not same_status(gpu, same_renderer=False) or not same_status(cmp_img, cmp_idx):
+        return fail("status_line", "the status line differs between renders")
     chain = []
     if read_dump(swi)[2] != read_dump(cmp_idx)[2]:
         game = read_dump(swi)[2]
@@ -679,33 +793,33 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
                 break
             st_img, st_idx = d / f"step{k:02d}{e}", d / f"step{k:02d}.idx"
             ok, pk = lane.render(rts, "software", map_name, zoom, mode, st_img, st_idx,
-                                 compat=",".join(rest))
+                                 env_extra={COMPAT_ENV: ",".join(rest)})
             if not ok:
                 return fail("process", f"chain step {rule} exit {pk.returncode}", pk)
-            if not same_status(st_img):
+            if not same_status(st_img, st_idx):
                 return fail("status_line", f"chain step {rule}: the status line differs")
             st_img.unlink(missing_ok=True)
             chain.append((rule, st_idx))
             if read_dump(st_idx)[2] == game:
+                chain.append(("<shipped>", swi))
                 break                         # the remaining rules change nothing here
         extra["chain_steps"] = len(chain)
-    variants = []
-    if mode == "windowed" and zoom not in ("1:1", "2:1"):
-        for low in ZOOM_VARIANTS:
-            v_img = d / f"compat-low{low}{e}"
-            ok, pv = lane.render(rts, "software", map_name, zoom, mode, v_img, None,
-                                 compat="all", zoom_low=low)
-            if not ok:
-                return fail("process", f"texel variant {low} exit {pv.returncode}", pv)
-            if not same_status(v_img):
-                return fail("status_line", f"texel variant {low}: the status line differs")
-            variants.append(v_img)
+    if map_name in EXTRA_MAPS:
+        oimg, oidx = d / f"no-oob{e}", d / "no-oob.idx"
+        ok, po = lane.render(rts, "software", map_name, zoom, mode, oimg, oidx,
+                             env_extra={"DS1EDIT_SW_HIDE_OBJECTS": "oob"})
+        if not ok:
+            return fail("process", f"no-oob render exit {po.returncode}", po)
+        oob = _np.asarray(load_dump(oidx)["idx"]) != _np.asarray(load_dump(swi)["idx"])
+        extra["oob_pixels"] = int(oob.sum())
+        oimg.unlink(missing_ok=True)
+        oidx.unlink(missing_ok=True)
     case = parity_case(map_name, mode, gpu, sw, swi, extra=extra, zoom=zoom,
-                       compat_png=cmp_img, compat_dump=cmp_idx, chain=chain,
-                       variants=variants or None)
+                       compat_png=cmp_img, compat_dump=cmp_idx, chain=chain, palette=pal,
+                       hud_label=(mode == "windowed"))
     if not keep_steps:
         for _, p in chain:
-            if p != swi:
+            if Path(p) != swi:
                 Path(p).unlink(missing_ok=True)
     case = dict(case)
     case["seconds"] = round(time.time() - t0, 1)
@@ -717,16 +831,20 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
 def case_line(c: dict) -> str:
     excl = ", ".join(f"{k}={v}" for k, v in sorted(c.get("excluded", {}).items()))
     t = c.get("table") or {}
+    pv = c.get("predicate_violations") or {}
     return (f"{c['status']:12} {c['map']:14} {c['mode']:9} {c.get('zoom', ''):5} "
             f"differing={c.get('differing')} residual={c.get('residual')} "
-            f"table[max={t.get('max')} mean={t.get('mean')}] first={c.get('first_diff')} "
+            f"table[1:{t.get('single')}/{t.get('single_failed')} "
+            f"n:{t.get('stacked')}/{t.get('stacked_failed')} R={t.get('radius')}] "
+            f"pred{pv if pv else '{}'} first={c.get('first_diff')} "
             f"excluded[{excl}]{' ' + c['reason'] if c.get('reason') else ''}")
 
 
 def markdown_table(cases: list) -> str:
     rules = sorted({k for c in cases for k in c.get("excluded", {})})
     head = ["map", "mode", "zoom", "pixels", "differing"] + rules + \
-           ["table max/mean", "residual", "verdict"]
+           ["table 1-blend chk/fail", "table stacked chk/fail (R)", "predicate viol.",
+            "residual", "verdict"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for c in cases:
         pixels = c.get("compared", 0) + sum(v for k, v in c.get("excluded", {}).items()
@@ -734,7 +852,10 @@ def markdown_table(cases: list) -> str:
         t = c.get("table") or {}
         row = [c["map"], c["mode"], c.get("zoom", ""), str(pixels), str(c.get("differing"))]
         row += [str(c.get("excluded", {}).get(r, 0)) for r in rules]
-        row += [f"{t.get('max', 0)}/{t.get('mean', 0)}", str(c.get("residual")),
+        row += [f"{t.get('single', 0)}/{t.get('single_failed', 0)}",
+                f"{t.get('stacked', 0)}/{t.get('stacked_failed', 0)} ({t.get('radius')})",
+                str(sum((c.get("predicate_violations") or {}).values())),
+                str(c.get("residual")),
                 c["status"] + (f" ({c['stage']})" if c.get("stage") else "")]
         lines.append("| " + " | ".join(row) + " |")
     return "\n".join(lines) + "\n"
@@ -749,15 +870,14 @@ def markdown_table(cases: list) -> str:
 # normalised cross-correlation, then refined on the darkness-membership score)
 # because the contract does not record the level's origin, so the character's
 # world position alone cannot place the camera. Every pixel of the frame is
-# then put in one class, in this order:
+# then put in one class, in GAME_RULES order.
 
 GAME_CAPTURE_DIR = REPO_ROOT / "tmp" / "reference-capture" / "game"
 GAME_CAPTURE = {"backbuffer": ("backbuffer_town.bin", 480000,
                                "9a18ef7d24b1f9a4382cfd3edabb8015bc9389bacbfa7bb7c7c9cb24d6404d81"),
                 "palette": ("gdi_rgbquad_town.bin", 1024,
                             "d76edc3b81393fe8606a48dffd189556561d632fc8f0d6c432e2dd59d1fe4426"),
-                "dark": ("gfx_dark_copy.bin", 8192, None),
-                "dark49": ("dark49.bin", 12544, None)}
+                "dark": ("gfx_dark_copy.bin", 8192, None)}
 GAME_W, GAME_H, GAME_PANEL_ROW = 800, 600, 552
 TOWN_PRESETS = ("townN1", "townE1", "townS1", "townW1")
 #: UI drawn over the world above the panel rows, measured on the capture
@@ -765,42 +885,56 @@ TOWN_PRESETS = ("townN1", "townE1", "townS1", "townW1")
 GAME_UI_RECTS = {"left globe": (0, 505, 118, 552), "right globe": (682, 505, 800, 552),
                  "Help (H) hint": (712, 390, 773, 442), "mouse cursor": (166, 123, 201, 155),
                  "mini panel": (322, 527, 476, 552)}
-VARIANT_CELL_CONSISTENCY = 0.9      # measured: matching cells 0.94-1.00, others <= 0.89
-RACE_ROW_FRACTION = 0.5
+#: A read that races the game's drawing leaves runs of rows that differ from
+#: the frame presented straight after it: a run is every row with at least
+#: RACE_ROW_EDGE of its pixels changed, around a core row with RACE_ROW_CORE.
+RACE_ROW_CORE = 0.9
+RACE_ROW_EDGE = 0.25
+#: The game lights a tile through Gouraud-interpolated darkness rows, so the
+#: light level is smooth: a pixel counts as lit by the game only when one of
+#: its rows (dark[L][software] == game) lies within LIGHT_TOLERANCE levels of
+#: its LIGHT_BLOCK x LIGHT_BLOCK block's level (the block's most common row).
+LIGHT_BLOCK = 16
+LIGHT_TOLERANCE = 2
+#: Alternative blocks are rendered per scope (DS1EDIT_SW_BLOCK_VARIANT=k / wk)
+#: for k = 1 .. n - 1, n the largest candidate count the editor reports, so
+#: every block the game may pick for every key is drawn once.
 
 GAME_RULES = {
     "ui-panel": "rows 552-599: the control panel; the editor draws no game UI",
-    "ui-elements": "the globes' tops, the mini panel, the Help (H) hint and the mouse cursor above "
-                   "row 552 "
-                   "(GAME_UI_RECTS, measured on the capture)",
-    "capture-race-rows": "rows where the backbuffer and the frame presented straight after "
-                         "it differ on half the row or more: the read raced the game's own "
-                         "drawing (renderer-113c.json frame_check_in_game)",
+    "ui-elements": "the globes' tops, the mini panel, the Help (H) hint and the mouse cursor "
+                   "above row 552 (GAME_UI_RECTS, measured on the capture)",
+    "capture-race-rows": "runs of rows where the backbuffer and the frame presented "
+                         "straight after it differ (each row >= 25 % changed, around a row "
+                         ">= 90 % changed): the read raced the game's own drawing "
+                         "(renderer-113c.json frame_check_in_game)",
     "exact": "the game's index equals the software path's (compared, not excluded)",
-    "game-lighting": "the game's index is a darkness row of the software path's index "
-                     "(D2's light map: ambient, the player's light radius, torches); the "
-                     "editor has no game light map outside MOD_L. Verified per pixel: "
-                     "game == dark[L][software] for some row L of the live table",
+    "game-lighting": "the game's index is dark[L][software index] for a row L within "
+                     "LIGHT_TOLERANCE of the 16 x 16 block's own level: one smooth light "
+                     "field (D2's Gouraud tile lighting: ambient, the player's light radius, "
+                     "torches); the editor has no game light map outside MOD_L",
     "units-and-animated-objects": "pixels where the software path draws a DS1 object "
                                   "(render with and without objects differ) and the game "
                                   "differs: NPCs and the player move, animations run on "
                                   "the game's clock",
+    "random-block-variant": "floor and wall pixels that match exactly (or through the "
+                            "smooth light field) a render where the block is another one "
+                            "the game may pick for the same key (DS1EDIT_SW_BLOCK_VARIANT=k "
+                            "/ wk, k = 1 .. n - 1, n the largest candidate count, 12 here; "
+                            "used_by_game by rarity); the editor always shows the first "
+                            "highest-rarity block (misc.c). One variant per floor cell and "
+                            "per connected wall region, kept only when it makes more of "
+                            "the group consistent than the shipped block",
     "game-units-and-animation": "connected regions the rules above leave that contain "
                                 "pixels the game itself changed between the backbuffer and "
                                 "the frame presented straight after it: the player, NPCs, "
                                 "flames, the quest marker (the editor draws none of them "
                                 "there)",
-    "random-block-variant": "pixels of floor cells less than 90 % consistent with the "
-                            "software path: the game picks one of a key's blocks "
-                            "at random by rarity, the editor always shows the first block "
-                            "with the highest rarity (misc.c); the variant is not verified "
-                            "per block",
     "residual": "everything else; listed as connected regions",
 }
 
 
 def _sha256(path) -> str:
-    import hashlib
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
@@ -818,12 +952,13 @@ def load_game_capture(d=GAME_CAPTURE_DIR) -> dict:
         out[key] = _np.fromfile(p, dtype=_np.uint8)
     out["backbuffer"] = out["backbuffer"].reshape(GAME_H, GAME_W)
     out["palette"] = out["palette"].reshape(256, 4)[:, [2, 1, 0]]    # RGBQUAD -> RGB
-    rows = [r for r in out["dark"].reshape(32, 256)] + list(out["dark49"].reshape(49, 256)[:32])
-    member = _np.zeros((256, 256), bool)
-    member[_np.arange(256), _np.arange(256)] = True
-    for r in rows:
-        member[_np.arange(256), r] = True
-    out["member"] = member              # member[software index, game index]
+    rows = out["dark"].reshape(32, 256)                             # row 31 = identity
+    levels = _np.zeros((256, 256), _np.uint32)        # levels[software, game] bitmask
+    for r in range(32):
+        levels[_np.arange(256), rows[r]] |= _np.uint32(1 << r)
+    levels[_np.arange(256), _np.arange(256)] |= _np.uint32(1 << 31)
+    out["levels"] = levels
+    out["member"] = levels != 0
     shown = Path(d) / "frame_town.png"      # the frame presented straight after
     if shown.is_file():
         from PIL import Image
@@ -893,18 +1028,164 @@ def register(world_idx, game_idx, lum, member, top=3):
     return best
 
 
-def classify_game_frame(game, world, world_noobj, member, origin, view, rects=GAME_UI_RECTS,
-                        panel_row=GAME_PANEL_ROW, changed=None):
+def block_light_levels(e, game, levels, block=LIGHT_BLOCK):
+    """The light level of each block: the darkness row most of its pixels allow
+    (a pixel adds one vote to every row that maps its software index to the
+    game's). Returns an H x W array of levels (0..31), -1 where no pixel votes."""
+    h, w = game.shape
+    lv = levels[e, game]
+    out = _np.full((h, w), -1, _np.int32)
+    for y0 in range(0, h, block):
+        for x0 in range(0, w, block):
+            m = lv[y0:y0 + block, x0:x0 + block].ravel()
+            m = m[m != 0]
+            if not len(m):
+                continue
+            votes = ((m[:, None] >> _np.arange(32, dtype=_np.uint32)[None, :]) & 1).sum(axis=0)
+            out[y0:y0 + block, x0:x0 + block] = int(votes.argmax())
+    return out
+
+
+def lit_consistent(e, game, levels, block_level, tol=LIGHT_TOLERANCE):
+    """1 where the game index is dark[L][e] for L within tol of the block level."""
+    lv = levels[e, game]
+    lo = _np.clip(block_level - tol, 0, 31)
+    hi = _np.clip(block_level + tol, 0, 31)
+    width = (hi - lo + 1).astype(_np.uint64)
+    window = (((_np.uint64(1) << width) - _np.uint64(1)) << lo.astype(_np.uint64))
+    return ((lv.astype(_np.uint64) & window) != 0) & (block_level >= 0)
+
+
+def _cells(h, w, origin, view):
+    """The DS1 cell (diamond) under each pixel of the view, as one key."""
+    vx, vy = view
+    mx = _np.arange(w)[None, :] + vx + origin[0] - 80
+    my = _np.arange(h)[:, None] + vy + origin[1] - 40
+    cx = _np.floor((mx / 80.0 + my / 40.0) / 2.0 + 0.5).astype(_np.int64)
+    cy = _np.floor((my / 40.0 - mx / 80.0) / 2.0 + 0.5).astype(_np.int64)
+    cx, cy = _np.broadcast_to(cx, (h, w)), _np.broadcast_to(cy, (h, w))
+    return (cx - cx.min()) * (int(cy.max() - cy.min()) + 1) + (cy - cy.min())
+
+
+def race_rows(changed):
+    """Rows the read raced: runs of rows >= RACE_ROW_EDGE changed around a
+    row >= RACE_ROW_CORE changed."""
+    frac = changed.mean(axis=1)
+    edge = frac >= RACE_ROW_EDGE
+    out = _np.zeros(len(frac), bool)
+    y = 0
+    while y < len(frac):
+        if not edge[y]:
+            y += 1
+            continue
+        y1 = y
+        while y1 < len(frac) and edge[y1]:
+            y1 += 1
+        if (frac[y:y1] >= RACE_ROW_CORE).any():
+            out[y:y1] = True
+        y = y1
+    return out
+
+
+def smooth_levels(level):
+    """The block levels as a smooth field: each block takes the median of its
+    3 x 3 block neighbourhood (blocks without a level ignored), so a lone
+    block that voted for a wrong level follows its neighbours."""
+    h, w = level.shape
+    b = LIGHT_BLOCK
+    bl = level[::b, ::b].astype(_np.float64)
+    bl[bl < 0] = _np.nan
+    out = bl.copy()
+    for y in range(bl.shape[0]):
+        for x in range(bl.shape[1]):
+            win = bl[max(0, y - 1):y + 2, max(0, x - 1):x + 2]
+            if _np.isfinite(win).any():
+                out[y, x] = _np.nanmedian(win)
+    out = _np.where(_np.isfinite(out), _np.round(out), -1).astype(_np.int32)
+    return _np.repeat(_np.repeat(out, b, axis=0), b, axis=1)[:h, :w]
+
+
+def _choose_variants(base, game, member, usable, group, variants):
+    """Per group (a floor cell, or a region of wall pixels), the block variant
+    that makes the most of the group's pixels consistent with the game, when
+    it beats the current render on the pixels it changes; the chosen variant
+    replaces the render on those pixels (all of them, so the light field and
+    the verdict see the whole block)."""
+    out = base.copy()
+    if not variants:
+        return out
+    ngroups = int(group.max()) + 1
+    g = group[usable]
+    cur_ok = member[base, game]
+    gain = []
+    for v in variants:
+        dep = (v != base) & usable
+        ok_v = member[v, game] & dep
+        ok_b = cur_ok & dep
+        gain.append(_np.bincount(group[dep], weights=ok_v[dep].astype(_np.float64) -
+                                 ok_b[dep].astype(_np.float64), minlength=ngroups))
+    gain = _np.stack(gain)
+    choice = gain.argmax(axis=0)
+    win = gain.max(axis=0) > 0
+    for k, v in enumerate(variants):
+        sel = usable & (v != base) & (win & (choice == k))[group]
+        out[sel] = v[sel]
+    del g
+    return out
+
+
+def _pick_render(cand, group, ok_by_k):
+    """Per group (cell or region), the variant k that explains most candidate
+    pixels; returns k at each candidate pixel it explains, -1 elsewhere."""
+    out = _np.full(cand.shape, -1, _np.int32)
+    if not ok_by_k or not cand.any():
+        return out
+    g = group[cand]
+    ngroups = int(group.max()) + 1
+    counts = _np.stack([_np.bincount(g, weights=ok[cand].astype(_np.float64),
+                                     minlength=ngroups) for ok in ok_by_k])
+    choice = counts.argmax(axis=0)
+    has = counts.max(axis=0) > 0
+    for k, ok in enumerate(ok_by_k):
+        sel = cand & ok & (has & (choice == k))[group]
+        out[sel] = k
+    return out
+
+
+def _pick_variants(free, group, ok_by_k):
+    """Per group (cell or region), the variant that explains most free pixels;
+    returns the mask of free pixels it explains exactly."""
+    best = _np.zeros(free.shape, bool)
+    if not ok_by_k:
+        return best
+    g = group[free]
+    ngroups = int(group.max()) + 1
+    counts = _np.stack([_np.bincount(g, weights=ok[free].astype(_np.float64),
+                                     minlength=ngroups) for ok in ok_by_k])
+    choice = counts.argmax(axis=0)
+    has = counts.max(axis=0) > 0
+    for k, ok in enumerate(ok_by_k):
+        sel = has & (choice == k)
+        best |= free & ok & sel[group]
+    return best
+
+
+def classify_game_frame(game, world, world_noobj, levels, origin, view, rects=GAME_UI_RECTS,
+                        panel_row=GAME_PANEL_ROW, changed=None, floor_variants=(),
+                        wall_variants=()):
     """Per-rule pixel counts of the game frame against the software view.
 
     game: H x W game indices; world, world_noobj: the software renders (whole
-    map, with and without objects); origin: the map pixel of world[0, 0];
-    view: (x, y) of the game frame in world."""
+    map, with and without objects); floor_variants / wall_variants: the same
+    render with the k-th alternative block per cell; levels[software, game]:
+    the bitmask of darkness rows mapping one to the other; origin: the map
+    pixel of world[0, 0]; view: (x, y) of the game frame in world."""
     from collections import OrderedDict
     h, w = game.shape
     vx, vy = view
-    e = world[vy:vy + h, vx:vx + w]
-    e0 = world_noobj[vy:vy + h, vx:vx + w]
+    crop = (slice(vy, vy + h), slice(vx, vx + w))
+    e = world[crop]
+    e0 = world_noobj[crop]
     cls = _np.full((h, w), "", dtype=object)
     counts = OrderedDict((k, 0) for k in GAME_RULES)
     free = _np.ones((h, w), bool)
@@ -923,43 +1204,48 @@ def classify_game_frame(game, world, world_noobj, member, origin, view, rects=GA
     take(ui, "ui-elements")
     if changed is None:
         changed = _np.zeros((h, w), bool)
-    race = changed.mean(axis=1) >= RACE_ROW_FRACTION
+    race = race_rows(changed)
     take(_np.broadcast_to(race[:, None], (h, w)), "capture-race-rows")
     changed = changed & ~race[:, None]
+    # which render explains each pixel best: the shipped one, or a block
+    # variant (picked per floor cell / per wall region on any darkness row);
+    # the light field is then estimated on that choice, so a variant cell does
+    # not drag its blocks' light level, and every pixel is judged on it
+    member = levels != 0
+    vf = [v[crop] for v in floor_variants]
+    vw = [v[crop] for v in wall_variants]
+    world_px = free & (e == e0)
+    cells = _cells(h, w, origin, view)
+    best = _choose_variants(e, game, member, world_px, cells, vf)
+    dep = _np.zeros((h, w), bool)
+    for v in vw:
+        dep |= v != e
+    best = _choose_variants(best, game, member, world_px, _label(dep), vw)
+    pick_f = _np.where(best != e, 0, -1)
+    pick_w = pick_f
+    level = smooth_levels(block_light_levels(best, game, levels))
     take(game == e, "exact")
-    consistent = member[e, game]
-    take(consistent, "game-lighting")
+    take(lit_consistent(e, game, levels, level), "game-lighting")
     take(e != e0, "units-and-animated-objects")
-    # floor cells: map pixel -> cell, consistency over the cell's free pixels
-    mx = _np.arange(w)[None, :] + vx + origin[0] - 80
-    my = _np.arange(h)[:, None] + vy + origin[1] - 40
-    cx = _np.floor((mx / 80.0 + my / 40.0) / 2.0 + 0.5).astype(_np.int64)
-    cy = _np.floor((my / 40.0 - mx / 80.0) / 2.0 + 0.5).astype(_np.int64)
-    cx, cy = _np.broadcast_to(cx, (h, w)), _np.broadcast_to(cy, (h, w))
-    world_px = (rows < panel_row) & ~ui & (e == e0)
-    key = (cx - cx.min()) * (int(cy.max() - cy.min()) + 1) + (cy - cy.min())
-    tot = _np.bincount(key[world_px], minlength=int(key.max()) + 1)
-    ok = _np.bincount(key[world_px & consistent], minlength=int(key.max()) + 1)
-    frac = _np.where(tot > 0, ok / _np.maximum(tot, 1), 1.0)
-    variant = frac[key] < VARIANT_CELL_CONSISTENCY
-    # regions of what is left (variant cells aside) that the game animates
-    left = free & ~variant
+    var = best != e
+    take(var & ((best == game) | lit_consistent(best, game, levels, level)),
+         "random-block-variant")
+    left = free.copy()
     if left.any() and changed.any():
         lab = _label(left)
         hit = _np.unique(lab[changed & left])
         take(_np.isin(lab, hit[hit > 0]), "game-units-and-animation")
-    take(variant & (e == e0), "random-block-variant")   # not over an editor object
     counts["residual"] = int(free.sum())
     regions = []
     if free.any():
         lab = _label(free)
         for k in range(1, int(lab.max()) + 1):
             ys, xs = _np.nonzero(lab == k)
-            if len(ys) >= 50:
-                regions.append({"pixels": int(len(ys)), "box": [int(xs.min()), int(ys.min()),
-                                                               int(xs.max()) + 1, int(ys.max()) + 1]})
+            regions.append({"pixels": int(len(ys)), "box": [int(xs.min()), int(ys.min()),
+                                                           int(xs.max()) + 1, int(ys.max()) + 1]})
         regions.sort(key=lambda r: -r["pixels"])
-    return {"counts": dict(counts), "regions": regions[:20], "classes": cls}
+    return {"counts": dict(counts), "regions": regions[:40], "region_count": len(regions),
+            "classes": cls, "light_level": level, "best": best}
 
 
 def _label(mask):
@@ -986,6 +1272,24 @@ def _label(mask):
         return lab
 
 
+def _town_render(rexe, rt, env, out, preset, name, extra_env=None, stdout=None):
+    env2 = dict(env)
+    env2.update(extra_env or {})
+    img, idx = out / f"{name}.bmp", out / f"{name}.idx"
+    p = SW.run(rexe, rt, [f"assets/tiles/ACT1/TOWN/{preset}.ds1", "1", "1", "--zoom=1:1",
+                          "--headless", str(img), f"--headless-indices={idx}"], env2)
+    m = re.search(r"software map origin (-?\d+) (-?\d+)", p.stdout or "")
+    img.unlink(missing_ok=True)
+    if stdout is not None:
+        stdout.append(p.stdout or "")
+    if p.returncode != 0 or m is None or not idx.is_file():
+        return None, None
+    w, h, ix, _ = read_dump(idx)
+    world = _np.frombuffer(ix, _np.uint8).reshape(h, w).copy()
+    idx.unlink(missing_ok=True)
+    return world, (int(m.group(1)), int(m.group(2)))
+
+
 def game_truth(exe, archives, out: Path, capture_dir=GAME_CAPTURE_DIR) -> dict:
     """The game-truth record (sealed): registration, per-rule counts, residual."""
     rec = {"schema": SCHEMA, "check": "game-truth", "rules": GAME_RULES,
@@ -1003,24 +1307,18 @@ def game_truth(exe, archives, out: Path, capture_dir=GAME_CAPTURE_DIR) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     rt = out / "runtime-game-truth"
     rexe, env = SW.build(rt, exe, SW.ini_text(archives=archives, renderer="software"))
+    env = {k: v for k, v in env.items() if not k.startswith("DS1EDIT_SW_")}
     lum = cap["palette"].astype(float) @ _np.array([0.299, 0.587, 0.114])
     game = cap["backbuffer"]
     tmpl = game[:GAME_PANEL_ROW]
     renders, regs = {}, {}
     for preset in TOWN_PRESETS:
-        env2 = dict(env)
-        img, idx = out / f"{preset}.bmp", out / f"{preset}.idx"
-        p = SW.run(rexe, rt, [f"assets/tiles/ACT1/TOWN/{preset}.ds1", "1", "1", "--zoom=1:1",
-                              "--headless", str(img), f"--headless-indices={idx}"], env2)
-        m = re.search(r"software map origin (-?\d+) (-?\d+)", p.stdout or "")
-        if p.returncode != 0 or m is None or not idx.is_file():
-            rec.update(status="unavailable", reason=f"{preset}: render failed ({p.returncode})")
+        world, origin = _town_render(rexe, rt, env, out, preset, preset)
+        if world is None:
+            rec.update(status="unavailable", reason=f"{preset}: render failed")
             return C.seal(rec)
-        w, h, ix, _ = read_dump(idx)
-        world = _np.frombuffer(ix, _np.uint8).reshape(h, w)
-        renders[preset] = (world, (int(m.group(1)), int(m.group(2))))
+        renders[preset] = (world, origin)
         regs[preset] = register(world, tmpl, lum, cap["member"])
-        img.unlink(missing_ok=True)
     ranked = sorted((p for p in regs if regs[p]), key=lambda p: -regs[p]["member"])
     rec["registration"] = regs
     if not ranked:
@@ -1029,7 +1327,6 @@ def game_truth(exe, archives, out: Path, capture_dir=GAME_CAPTURE_DIR) -> dict:
     best = ranked[0]
     reg = regs[best]
     world, origin = renders[best]
-    # baseline: the membership score of the frame at unrelated places in the same map
     th, tw = tmpl.shape
     base = []
     for dx, dy in ((400, 0), (-400, 0), (0, 300), (0, -300), (800, 400)):
@@ -1046,28 +1343,46 @@ def game_truth(exe, archives, out: Path, capture_dir=GAME_CAPTURE_DIR) -> dict:
         rec.update(status="unavailable",
                    reason="the registration is not unambiguous (see registration)")
         return C.seal(rec)
-    env3 = dict(env)
-    env3["DS1EDIT_SW_HIDE_OBJECTS"] = "1"
-    img, idx = out / f"{best}-noobj.bmp", out / f"{best}-noobj.idx"
-    p = SW.run(rexe, rt, [f"assets/tiles/ACT1/TOWN/{best}.ds1", "1", "1", "--zoom=1:1",
-                          "--headless", str(img), f"--headless-indices={idx}"], env3)
-    if p.returncode != 0 or not idx.is_file():
-        rec.update(status="unavailable", reason="object-free render failed")
-        return C.seal(rec)
-    w, h, ix, _ = read_dump(idx)
-    world_noobj = _np.frombuffer(ix, _np.uint8).reshape(h, w)
-    img.unlink(missing_ok=True)
-    # the full 800 x 600 frame: rows past the map (if any) count as residual
     if reg["y"] + GAME_H > world.shape[0] or reg["x"] + GAME_W > world.shape[1]:
         rec.update(status="unavailable", reason="the view runs off the software render")
         return C.seal(rec)
-    res = classify_game_frame(game, world, world_noobj, cap["member"], origin,
-                              (reg["x"], reg["y"]), changed=cap.get("changed"))
+    world_noobj, _ = _town_render(rexe, rt, env, out, best, f"{best}-noobj",
+                                  {"DS1EDIT_SW_HIDE_OBJECTS": "1"})
+    log = []
+    first, _ = _town_render(rexe, rt, env, out, best, f"{best}-f1",
+                            {"DS1EDIT_SW_BLOCK_VARIANT": "1"}, stdout=log)
+    m = re.search(r"block-variant candidates up to (\d+)", "".join(log))
+    if world_noobj is None or first is None or m is None:
+        rec.update(status="unavailable", reason="an object-free or variant render failed")
+        return C.seal(rec)
+    nvar = int(m.group(1))
+    floors, walls = [first], []
+    for k in range(1, nvar):
+        if k > 1:
+            floors.append(_town_render(rexe, rt, env, out, best, f"{best}-f{k}",
+                                       {"DS1EDIT_SW_BLOCK_VARIANT": str(k)})[0])
+        walls.append(_town_render(rexe, rt, env, out, best, f"{best}-w{k}",
+                                  {"DS1EDIT_SW_BLOCK_VARIANT": f"w{k}"})[0])
+    if any(v is None for v in floors + walls):
+        rec.update(status="unavailable", reason="a variant render failed")
+        return C.seal(rec)
+    rec["block_variants"] = {"candidates": nvar, "floor_renders": len(floors),
+                             "wall_renders": len(walls)}
+    res = classify_game_frame(game, world, world_noobj, cap["levels"], origin,
+                              (reg["x"], reg["y"]), changed=cap.get("changed"),
+                              floor_variants=floors, wall_variants=walls)
     _save_game_truth_images(out, cap["palette"], game, world[reg["y"]:reg["y"] + GAME_H,
                                                              reg["x"]:reg["x"] + GAME_W],
                             res["classes"])
+    _np.savez_compressed(out / "game-truth-planes.npz", game=game, software=world[
+        reg["y"]:reg["y"] + GAME_H, reg["x"]:reg["x"] + GAME_W], best=res["best"],
+        light_level=res["light_level"], classes=_np.array(
+            [list(GAME_RULES).index(k) if k else -1 for k in res["classes"].ravel()],
+            dtype=_np.int8).reshape(GAME_H, GAME_W))
     rec["counts"] = res["counts"]
     rec["residual_regions"] = res["regions"]
+    rec["residual_region_count"] = res["region_count"]
+    rec["light"] = {"block": LIGHT_BLOCK, "tolerance": LIGHT_TOLERANCE}
     rec["status"] = "pass" if res["counts"]["residual"] == 0 else "mismatch"
     return C.seal(rec)
 
@@ -1095,7 +1410,7 @@ def main(argv=None) -> int:
     r.add_argument("--exe", type=Path, required=True)
     r.add_argument("--game-dir", type=Path, default=SW.DEFAULT_GAME_DIR)
     r.add_argument("--out-dir", type=Path, required=True)
-    r.add_argument("--maps", nargs="+", default=list(CORE_MAPS))
+    r.add_argument("--maps", nargs="+", default=list(GATE_MAPS))
     r.add_argument("--zooms", nargs="+", default=list(ZOOMS), choices=ZOOMS)
     r.add_argument("--modes", nargs="+", default=list(MODES), choices=MODES)
     r.add_argument("--jobs", type=int, default=1)
@@ -1144,7 +1459,7 @@ def main(argv=None) -> int:
                 cases.append(c)
 
     record = {"schema": SCHEMA, "rules": CONTRACT_RULES, "chain": list(CHAIN),
-              "table_bound": {"pixel": TABLE_PIXEL_BOUND, "mean": TABLE_MEAN_BOUND},
+              "predicates": RULE_PREDICATES, "hud_label_rect": list(HUD_LABEL_RECT),
               "cases": cases}
     (out / "parity.json").write_text(json.dumps(record, indent=1, sort_keys=True) + "\n",
                                      encoding="utf-8")

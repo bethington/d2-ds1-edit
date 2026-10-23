@@ -896,6 +896,31 @@ void test_compat_selection_tint_is_the_gpu_tint(void)
    TEST_ASSERT_TRUE(s_ctx.trans == s_ctx.compat->tint50);
 }
 
+/* DS1EDIT_SW_BLOCK_VARIANT (game truth): the k-th of the blocks the game may
+   pick for the cell's key (used_by_game), mod their count; 0 = as shipped. */
+void test_block_variant_hook_picks_the_games_other_blocks(void)
+{
+   int i;
+
+   for (i = 0; i < NBLK; i++)
+      s_bt[i].used_by_game = 0;
+   s_bt[B_FLOOR].used_by_game = 1;               /* every authored block shares */
+   s_bt[B_FLOOR2].used_by_game = 1;              /* key 0 / 0 / 0              */
+   F(0, 0, 0)->bt_idx = B_FLOOR;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(0, 0));
+   s_ctx.block_variant = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(13, mp(0, 0));         /* B_FLOOR2 */
+   s_ctx.block_variant = 2;                      /* wraps to the first */
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(0, 0));
+   s_bt[B_FLOOR2].used_by_game = 0;              /* one candidate: unchanged */
+   s_ctx.block_variant = 1;
+   draw();
+   TEST_ASSERT_EQUAL_HEX8(10, mp(0, 0));
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -938,5 +963,6 @@ int main(void)
    RUN_TEST(test_compat_floor_index0_keeps_index_zero_transparent);
    RUN_TEST(test_compat_shadow_tile_table_is_the_gpu_tint);
    RUN_TEST(test_compat_selection_tint_is_the_gpu_tint);
+   RUN_TEST(test_block_variant_hook_picks_the_games_other_blocks);
    return UNITY_END();
 }

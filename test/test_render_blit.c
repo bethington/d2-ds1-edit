@@ -468,6 +468,50 @@ void test_gouraud_walk_matches_the_reference_formula(void)
    assert_borders_intact();
 }
 
+/* The coverage planes (parity gate): each write counts a layer; a table
+   write deepens the blend stack, any other write resets it; a fill clears
+   both; the planes follow the clip like the pixels. */
+void test_coverage_counts_layers_and_blend_depth(void)
+{
+   static uint8_t cov[(H + 2 * PAD) * STRIDE], dep[(H + 2 * PAD) * STRIDE];
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+   uint8_t *c = cov + PAD * STRIDE + PAD, *d = dep + PAD * STRIDE + PAD;
+   int i;
+
+   memset(cov, POISON, sizeof(cov));
+   memset(dep, POISON, sizeof(dep));
+   canvas_attach_coverage(&s_cv, c, d);
+   canvas_fill(&s_cv, BG);
+   TEST_ASSERT_EQUAL_HEX8(0, c[0]);
+   TEST_ASSERT_EQUAL_HEX8(0, d[0]);
+   for (i = 0; i < 256 * 256; i++)
+      s_cmap[i] = (uint8_t) (i & 0xFF);
+   canvas_blit_rle(&s_cv, &r, 2, 1, 0);              /* opaque: (2,1) (4,1) (3,2) */
+   canvas_blit_rle_cmap(&s_cv, &r, 2, 1, 0, s_cmap);  /* two blends on top */
+   canvas_blit_rle_cmap(&s_cv, &r, 2, 1, 0, s_cmap);
+   TEST_ASSERT_EQUAL_HEX8(3, c[1 * STRIDE + 2]);
+   TEST_ASSERT_EQUAL_HEX8(2, d[1 * STRIDE + 2]);
+   TEST_ASSERT_EQUAL_HEX8(0, c[1 * STRIDE + 3]);     /* transparent: untouched */
+   canvas_blit_rle(&s_cv, &r, 2, 1, 0);              /* opaque again: depth resets */
+   TEST_ASSERT_EQUAL_HEX8(4, c[1 * STRIDE + 2]);
+   TEST_ASSERT_EQUAL_HEX8(0, d[1 * STRIDE + 2]);
+   canvas_blit_rle_cmap(&s_cv, &r, -2, 1, 0, s_cmap);  /* clipped on the left */
+   TEST_ASSERT_EQUAL_HEX8(1, c[1 * STRIDE + 0]);
+   TEST_ASSERT_EQUAL_HEX8(1, d[1 * STRIDE + 0]);
+   for (i = 0; i < (int) sizeof(cov); i++)
+   {
+      int y = i / STRIDE, x = i % STRIDE;
+      if ((y >= PAD) && (y < PAD + H) && (x >= PAD) && (x < PAD + W))
+         continue;
+      TEST_ASSERT_EQUAL_HEX8(POISON, cov[i]);
+      TEST_ASSERT_EQUAL_HEX8(POISON, dep[i]);
+   }
+   canvas_fill(&s_cv, BG);
+   TEST_ASSERT_EQUAL_HEX8(0, c[1 * STRIDE + 2]);
+   canvas_attach_coverage(&s_cv, NULL, NULL);
+   rle_free(&r);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -488,5 +532,6 @@ int main(void)
    RUN_TEST(test_gouraud_clips_and_clamps_rows);
    RUN_TEST(test_gouraud_walk_matches_the_reference_formula);
    RUN_TEST(test_masked_opaque_sprite_writes_exactly_the_mask);
+   RUN_TEST(test_coverage_counts_layers_and_blend_depth);
    return UNITY_END();
 }

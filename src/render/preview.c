@@ -230,7 +230,7 @@ static void wpreview_draw_bitmap(ALLEGRO_BITMAP *bmp, int x, int y)
       {
          float sw = (float)al_get_bitmap_width(bmp);
          float sh = (float)al_get_bitmap_height(bmp);
-         al_draw_scaled_bitmap(bmp, 0, 0, sw, sh,
+         al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh,
                                (float)x, (float)y,
                                sw * (float)mul / (float)div,
                                sh * (float)mul / (float)div, 0);
@@ -270,7 +270,7 @@ static void wpreview_draw_bitmap(ALLEGRO_BITMAP *bmp, int x, int y)
       float sh = (float)al_get_bitmap_height(bmp);
       float dw = sw * (float)mul / (float)div;
       float dh = sh * (float)mul / (float)div;
-      al_draw_scaled_bitmap(bmp, 0, 0, sw, sh,
+      al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh,
                             (float)x, (float)y, dw, dh, 0);
    }
 }
@@ -310,7 +310,7 @@ static void wpreview_draw_trans_bitmap(ALLEGRO_BITMAP *bmp, int x, int y, float 
       float dw = sw * (float)mul / (float)div;
       float dh = sh * (float)mul / (float)div;
       al_draw_tinted_scaled_bitmap(bmp, a5_alpha_tint(alpha),
-                                   0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                   a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
    }
 }
 
@@ -360,7 +360,7 @@ static void wpreview_draw_scaled_blended_bitmap(ALLEGRO_BITMAP *bmp, int x, int 
 
    if (trans_b < 0)
    {
-      al_draw_scaled_bitmap(bmp, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+      al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       return;
    }
 
@@ -369,37 +369,37 @@ static void wpreview_draw_scaled_blended_bitmap(ALLEGRO_BITMAP *bmp, int x, int 
    case 0:
       al_draw_tinted_scaled_bitmap(
           bmp, a5_alpha_tint(0.25f),
-          0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+          a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       break;
    case 1:
       al_draw_tinted_scaled_bitmap(
           bmp, a5_alpha_tint(0.50f),
-          0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+          a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       break;
    case 2:
       al_draw_tinted_scaled_bitmap(
           bmp, a5_alpha_tint(0.75f),
-          0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+          a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       break;
    case 3:
       al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_ONE);
-      al_draw_scaled_bitmap(bmp, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+      al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
       break;
    case 4:
       al_set_blender(ALLEGRO_ADD, ALLEGRO_DEST_COLOR, ALLEGRO_ZERO);
-      al_draw_scaled_bitmap(bmp, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+      al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
       break;
    case 6:
       al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_INVERSE_SRC_COLOR);
-      al_draw_scaled_bitmap(bmp, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+      al_draw_scaled_bitmap(bmp, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
       break;
    default:
       al_draw_tinted_scaled_bitmap(
           bmp, a5_alpha_tint(0.50f),
-          0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+          a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
       break;
    }
 }
@@ -2137,7 +2137,7 @@ void wpreview_draw_an_object_shad(int ds1_idx, int o)
                float dw = sw * (float)s_mul / (float)s_div;
                float dh = sh * (float)s_mul / (float)s_div;
                al_draw_tinted_scaled_bitmap(bmp, al_map_rgba_f(0, 0, 0, alpha),
-                                            0, 0, sw, sh, (float)dx, (float)dy, dw, dh, 0);
+                                            a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)dx, (float)dy, dw, dh, 0);
             }
          }
          else
@@ -3152,8 +3152,12 @@ overlays:
    wpreview_textprintf(490, 0, 255, "gamma=%s",
                        glb_gamma_str[glb_ds1edit.cur_gamma].str);
 
+   // the map renderer in use (renderer = in the INI; auto shows its choice)
+   wpreview_textprintf(582, 0, 255, "%s",
+                       render_select_hud_label(glb_config.renderer, render_select_active()));
+
    // ds1 file name
-   wpreview_textprintf(606, 0, 109, "%s",
+   wpreview_textprintf(674, 0, 109, "%s",
                        glb_ds1[ds1_idx].filename);
 
    // cell coordinates
@@ -4013,7 +4017,7 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
    MAP_SW_CONTEXT ctx;
    const char *problem;
    int prev_flags = al_get_new_bitmap_flags(), prev_format = al_get_new_bitmap_format();
-   int pal, banded, rc = -1;
+   int pal, banded, planes, rc = -1;
 
    wpreview_sw_error[0] = 0;
    /* Outputs: every file is written in full as <name>.ds1part, and only when
@@ -4039,14 +4043,15 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
    printf("headless mode : software map origin %ld %ld, %d x %d\n",
           (long) minx, (long) miny, w, h);
 
-   banded = map_sw_plan_bands(w, h, map_sw_band_margin(ds1_idx), out_indices != NULL, &band_h);
+   planes = (out_indices != NULL) ? map_sw_dump_planes(CANVAS_PLANE_TAGS) : 0;
+   banded = map_sw_plan_bands(w, h, map_sw_band_margin(ds1_idx), planes, &band_h);
    if (banded < 0)
       return wpreview_sw_fail("%d x %d pixels: even one %d-row band (the largest sprite's reach "
                               "above and below it) needs more than the band budget of %lld "
                               "pixel-planes at this width",
                               w, h, (int) (2 * map_sw_band_margin(ds1_idx) + 1),
                               (long long) map_sw_band_budget_for(w, h, map_sw_band_margin(ds1_idx),
-                                                                 out_indices != NULL));
+                                                                 planes));
    if (banded && !wpreview_sw_has_bmp_extension(out_image))
       return wpreview_sw_fail("%d x %d pixels is over the single-image budget (%lld pixels) and "
                               "is written in bands, which needs a .bmp output name",
@@ -4076,7 +4081,7 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
          return wpreview_sw_fail("could not allocate a %d x %d band bitmap", w, band_h);
       if (!bmp_stream_begin(&sb.bmpw, out_image, w, h))
          wpreview_sw_fail("could not open %s for writing", out_image);
-      else if (sb.want_idx && !canvas_dump_begin(&sb.idx, out_indices, w, h, 1))
+      else if (sb.want_idx && !canvas_dump_begin(&sb.idx, out_indices, w, h, planes))
       {
          bmp_stream_abort(&sb.bmpw);              /* drop the image part; nothing published */
          wpreview_sw_fail("could not open %s for writing", out_indices);
@@ -4084,7 +4089,7 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
       else
       {
          int ok = map_sw_render_banded(ds1_idx, &ctx, minx, miny, w, h, band_h,
-                                       sb.want_idx, wpreview_sw_band_out, &sb);
+                                       planes, wpreview_sw_band_out, &sb);
          int ok_bmp = bmp_stream_finish(&sb.bmpw);
          int ok_idx = !sb.want_idx || canvas_dump_finish(&sb.idx);
 
@@ -4125,7 +4130,7 @@ static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_
       int saved_w = glb_config.screen.width, saved_h = glb_config.screen.height;
       int i;
 
-      if (!canvas_create(&cv, w, h, 1))
+      if (!canvas_create(&cv, w, h, planes ? planes : CANVAS_PLANE_TAGS))
          return wpreview_sw_fail("could not allocate the %d x %d canvas", w, h);
 
       glb_ds1edit.win_preview.x0 = minx;

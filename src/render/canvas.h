@@ -35,6 +35,10 @@ typedef struct DS1_CANVAS
 {
    uint8_t *pixels;                 /* stride * h palette indices          */
    uint8_t *tags;                   /* optional, same layout; NULL = off   */
+   uint8_t *cover, *depth;          /* optional coverage planes (parity
+                                       gate): layers written on the pixel,
+                                       table writes since the last opaque
+                                       one; NULL = off                    */
    int32_t  w, h, stride;
    DS1_RECT clip;
    uint8_t *owned;                  /* allocation made by canvas_create    */
@@ -55,7 +59,15 @@ typedef struct DS1_RLE
 
 void canvas_init_view(DS1_CANVAS *cv, uint8_t *pixels, uint8_t *tags,
                       int32_t w, int32_t h, int32_t stride);
+/* with_tags: CANVAS_PLANE_TAGS for the tag plane (1 keeps its old meaning),
+   plus CANVAS_PLANE_COVERAGE for the coverage and depth planes. */
+#define CANVAS_PLANE_TAGS     1
+#define CANVAS_PLANE_COVERAGE 2
 int  canvas_create(DS1_CANVAS *cv, int32_t w, int32_t h, int with_tags);
+/* Planes a canvas of these flags holds, the index plane included (1, 2 or 4). */
+int  canvas_plane_count(int with_tags);
+/* Turn the coverage planes on for a view (same layout as pixels), NULL = off. */
+void canvas_attach_coverage(DS1_CANVAS *cv, uint8_t *cover, uint8_t *depth);
 void canvas_destroy(DS1_CANVAS *cv);
 
 void canvas_set_clip(DS1_CANVAS *cv, int32_t x0, int32_t y0, int32_t x1, int32_t y1);
@@ -107,7 +119,9 @@ void canvas_blit_rle_gouraud(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t x, int3
                              const uint8_t (*dark)[256], int tl, int tr, int br, int bl);
 
 /* Write the indices (and tags) in the DS1IDX1 format read by
-   scripts/equivalence/renderer_parity.py. 1 on success.
+   scripts/equivalence/renderer_parity.py. 1 on success. The flag byte after
+   the size is 0 (indices only), 1 (then the tag plane) or 3 (then the tag,
+   coverage and depth planes).
    canvas_write_dump() writes <path>.ds1part and moves it over <path> in one
    step (core/file_replace.h), so <path> holds its old bytes or the complete
    new file, never a truncated one: a failed write removes only the part, and
@@ -124,10 +138,11 @@ int  canvas_write_dump_file(const DS1_CANVAS *cv, const char *path);
    plane is used when with_tags is set and the band has one. */
 typedef struct DS1_CANVAS_DUMP
 {
-   FILE   *f, *ft;
+   FILE   *f, *ft, *fc, *fd;
    char    path[1040];
    char    part[1052];             /* written here (<path>.ds1part), then moved over path */
    char    tmp[1052];
+   char    tmp_cover[1052], tmp_depth[1052];
    int32_t w, h, rows;
    int     with_tags, ok;
    int     finished;               /* the part is complete and not yet published */

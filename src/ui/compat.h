@@ -121,6 +121,24 @@ static inline void a5_draw_sprite(ALLEGRO_BITMAP *dst, ALLEGRO_BITMAP *src, int 
  * and is what the shadow helpers use.) Special COF modes (additive, multiply,
  * screen) switch the blender for one draw and put ALPHA/INVERSE_ALPHA back;
  * never wrap them in al_hold_bitmap_drawing. test_blend_convention locks it. */
+/* Source offset for a bitmap drawn smaller than it is (zoom 1:N). Drawn from
+ * (0, 0), destination pixel k samples source coordinate (k + 0.5) * N, which
+ * for even N lies exactly on a texel boundary, so a GPU rounds it either way
+ * (driver- and position-dependent; found by the Task 13 parity gate). From
+ * (0.5, 0.5) it samples (k + 0.5) * N + 0.5, the centre of texel
+ * N*k + N/2: the same texel Allegro's memory-bitmap drawer (which gets no
+ * offset) and the software renderer (SC_ZOOM_CENTRE) take, on every device.
+ * 0 when not minifying or when drawing into a memory bitmap. */
+static inline float a5_src_bias(float src_size, float dst_size)
+{
+    ALLEGRO_BITMAP *target = al_get_target_bitmap();
+
+    /* Allegro's memory-bitmap drawer (headless) already takes N*k + N/2 */
+    if ((target != NULL) && (al_get_bitmap_flags(target) & ALLEGRO_MEMORY_BITMAP))
+        return 0.0f;
+    return (dst_size < src_size) ? 0.5f : 0.0f;
+}
+
 static inline ALLEGRO_COLOR a5_alpha_tint(float a)
 {
     return al_map_rgba_f(1.0f, 1.0f, 1.0f, a);
@@ -153,40 +171,40 @@ static inline void a5_draw_scaled_blended_sprite(ALLEGRO_BITMAP *dst, ALLEGRO_BI
 
     if (trans_b < 0) {
         /* Normal opaque drawing */
-        al_draw_scaled_bitmap(src, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+        al_draw_scaled_bitmap(src, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
     } else {
         switch (trans_b)
         {
             case 0:
                 al_draw_tinted_scaled_bitmap(src, a5_alpha_tint(0.25f),
-                                              0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                              a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 break;
             case 1:
                 al_draw_tinted_scaled_bitmap(src, a5_alpha_tint(0.50f),
-                                              0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                              a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 break;
             case 2:
                 al_draw_tinted_scaled_bitmap(src, a5_alpha_tint(0.75f),
-                                              0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                              a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 break;
             case 3: /* Additive */
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_ONE);
-                al_draw_scaled_bitmap(src, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                al_draw_scaled_bitmap(src, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
                 break;
             case 4: /* Multiply */
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_DEST_COLOR, ALLEGRO_ZERO);
-                al_draw_scaled_bitmap(src, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                al_draw_scaled_bitmap(src, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
                 break;
             case 6: /* Screen */
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_ONE, ALLEGRO_INVERSE_SRC_COLOR);
-                al_draw_scaled_bitmap(src, 0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                al_draw_scaled_bitmap(src, a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 al_set_blender(ALLEGRO_ADD, ALLEGRO_ALPHA, ALLEGRO_INVERSE_ALPHA);
                 break;
             default:
                 al_draw_tinted_scaled_bitmap(src, a5_alpha_tint(0.50f),
-                                              0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                              a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
                 break;
         }
     }
@@ -219,7 +237,7 @@ static inline void a5_draw_scaled_shadow_sprite(ALLEGRO_BITMAP *dst, ALLEGRO_BIT
     float dh = sh / (float)div;
     ALLEGRO_BITMAP *old_target = a5_begin_target_bitmap(dst);
     al_draw_tinted_scaled_bitmap(src, al_map_rgba_f(0, 0, 0, alpha),
-                                  0, 0, sw, sh, (float)x, (float)y, dw, dh, 0);
+                                  a5_src_bias(sw, dw), a5_src_bias(sh, dh), sw, sh, (float)x, (float)y, dw, dh, 0);
     a5_end_target_bitmap(old_target, dst);
 }
 
