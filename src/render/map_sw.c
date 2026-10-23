@@ -1382,10 +1382,22 @@ int64_t map_sw_single_pass_budget(void)
    return (s_single_budget > 0) ? s_single_budget : MAP_SW_SINGLE_PASS_PIXELS;
 }
 
-int map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h)
+static int64_t s_last_band_pixels;
+
+int64_t map_sw_last_band_canvas_pixels(void)
 {
-   int64_t band_px = (s_band_budget > 0) ? s_band_budget : MAP_SW_BAND_PIXELS;
-   int64_t rows;
+   return s_last_band_pixels;
+}
+
+int64_t map_sw_band_budget(void)
+{
+   return (s_band_budget > 0) ? s_band_budget : MAP_SW_BAND_PIXELS;
+}
+
+int map_sw_plan_bands(int64_t w, int64_t h, int64_t margin, int with_tags, int32_t *band_h)
+{
+   int64_t band_px = map_sw_band_budget();
+   int64_t rows, planes = with_tags ? 2 : 1;
 
    if ((w <= 0) || (h <= 0))
    {
@@ -1401,9 +1413,20 @@ int map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h)
          *band_h = (int32_t) ((h > 0x7FFFFFFF) ? 0x7FFFFFFF : h);
       return 0;
    }
-   rows = band_px / w;
+   if (margin < 0)
+      margin = 0;
+   if (margin > h)
+      margin = h;
+   if ((w > INT64_MAX / planes) || (w * planes > band_px))
+      rows = 0;
+   else
+      rows = band_px / (w * planes) - 2 * margin;
    if (rows < 1)
-      rows = 1;
+   {
+      if (band_h != NULL)
+         *band_h = 0;
+      return -1;
+   }
    if (rows > h)
       rows = h;
    if (rows > 0x7FFFFFFF)
@@ -1482,7 +1505,7 @@ int64_t map_sw_max_extent(int ds1_idx)
    return best;
 }
 
-static int64_t sw_band_margin(int ds1_idx)
+int64_t map_sw_band_margin(int ds1_idx)
 {
    int64_t floor_px = (int64_t) MAP_SW_BAND_MARGIN_TILES / 2 * glb_ds1[ds1_idx].tile_h;
    int64_t m;
@@ -1508,12 +1531,17 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
       return 0;
    if (band_h > h)
       band_h = h;
-   margin = sw_band_margin(ds1_idx);
+   margin = map_sw_band_margin(ds1_idx);
    if ((margin < 0) || (margin > h))
       margin = (margin < 0) ? 0 : h;
+   /* never allocate over the band budget: (band + both margins) rows, every plane */
+   s_last_band_pixels = 0;
    if (((int64_t) band_h + 2 * margin > 0x7FFFFFFF) ||
-       !canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
+       ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1) > map_sw_band_budget())
       return 0;
+   if (!canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
+      return 0;
+   s_last_band_pixels = ((int64_t) band_h + 2 * margin) * w * (with_tags ? 2 : 1);
    for (y = 0; ok && (y < h); y += rows)
    {
       rows = (h - y < band_h) ? h - y : band_h;

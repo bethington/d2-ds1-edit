@@ -287,6 +287,7 @@ void test_streamed_dump_equals_the_one_shot_dump(void)
       TEST_ASSERT_EQUAL_size_t(n1, n2);
       TEST_ASSERT_EQUAL_MEMORY(whole, streamed, n1);
    }
+   remove("test_render_canvas_streamed.bin");
    /* too few rows: not a complete dump */
    TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
    canvas_init_view(&band, cv.pixels, cv.tags, CW, 2, cv.stride);
@@ -309,6 +310,23 @@ void test_streamed_dump_equals_the_one_shot_dump(void)
    canvas_dump_abort(&d);
    TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin", whole, 1));
    TEST_ASSERT_EQUAL_size_t(0, slurp("test_render_canvas_streamed.bin.tags.tmp", whole, 1));
+
+   /* a file already at the path survives a failed dump */
+   {
+      FILE *k = fopen("test_render_canvas_streamed.bin", "wb");
+
+      TEST_ASSERT_NOT_NULL(k);
+      fwrite("keep", 1, 4, k);
+      fclose(k);
+      TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+      TEST_ASSERT_EQUAL_INT(0, canvas_dump_end(&d));               /* no rows */
+      TEST_ASSERT_EQUAL_size_t(4, slurp("test_render_canvas_streamed.bin", whole, sizeof(whole)));
+      TEST_ASSERT_EQUAL_MEMORY("keep", whole, 4);
+      TEST_ASSERT_EQUAL_INT(1, canvas_dump_begin(&d, "test_render_canvas_streamed.bin", CW, CH, 1));
+      canvas_dump_abort(&d);
+      TEST_ASSERT_EQUAL_size_t(4, slurp("test_render_canvas_streamed.bin", whole, sizeof(whole)));
+      remove("test_render_canvas_streamed.bin");
+   }
 
    /* a path that cannot be created */
    TEST_ASSERT_EQUAL_INT(0, canvas_dump_begin(&d, "no_such_dir_ds1edit/x.idx", CW, CH, 1));

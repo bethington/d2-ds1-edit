@@ -3793,7 +3793,7 @@ int wpreview_draw_tiles_big_screenshot(int ds1_idx)
 // bitmap and al_save_bitmap (any image format). A larger one is composed in
 // horizontal bands (map_sw_render_banded): each band is expanded into a small
 // memory bitmap and appended to a streamed .bmp and .idx, so the full image
-// never exists in memory. DS1EDIT_SW_BAND_PIXELS=<n> forces banding with n
+// never exists in memory. DS1EDIT_SW_BAND_PIXELS=<n>[,<band>] forces banding with n
 // pixels per band, for testing the banded path on a small map.
 // Returns 0 on success, -1 on failure with wpreview_sw_shot_error() saying why.
 static char wpreview_sw_error[200];
@@ -3858,18 +3858,44 @@ static int wpreview_sw_band_out(const DS1_CANVAS *band, int32_t y_off, void *use
    return ok;
 }
 
+static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_indices);
+
+/* DS1EDIT_SW_BAND_PIXELS=<single>[,<band>] (test hook) lowers the single-pass
+   budget to <single> pixels, so a small map is banded, and optionally the band
+   budget to <band>. The budgets are put back afterwards. */
 int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
                                           const char *out_indices)
+{
+   const char *env = getenv("DS1EDIT_SW_BAND_PIXELS");
+   int rc;
+
+   if ((env != NULL) && (atoll(env) > 0))
+   {
+      const char *comma = strchr(env, ',');
+      long long single = atoll(env);
+      long long band = (comma != NULL) ? atoll(comma + 1) : single;
+
+      map_sw_set_band_budget(single, (band > 0) ? band : single);
+   }
+   rc = wpreview_sw_shot(ds1_idx, out_image, out_indices);
+   map_sw_set_band_budget(0, 0);
+   return rc;
+}
+
+static int wpreview_sw_shot(int ds1_idx, const char *out_image, const char *out_indices)
 {
    int32_t minx, miny, maxx, maxy, w, h, band_h = 0;
    int64_t w64, h64;
    MAP_SW_CONTEXT ctx;
    const char *problem;
-   const char *env;
+   int image_existed, indices_existed;
    int prev_flags = al_get_new_bitmap_flags(), prev_format = al_get_new_bitmap_format();
    int pal, banded, rc = -1;
 
    wpreview_sw_error[0] = 0;
+   /* what already exists is not ours to delete if this render fails */
+   image_existed = bmp_stream_path_exists(out_image);
+   indices_existed = bmp_stream_path_exists(out_indices);
    if (!map_sw_full_bounds(ds1_idx, &minx, &miny, &maxx, &maxy))
       return wpreview_sw_fail("the map has no drawable bounds (empty map?)");
    w64 = (int64_t) maxx - (int64_t) minx;
@@ -3882,11 +3908,13 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
    w = (int32_t) w64;
    h = (int32_t) h64;
 
-   env = getenv("DS1EDIT_SW_BAND_PIXELS");
-   if ((env != NULL) && (atoll(env) > 0))
-      map_sw_set_band_budget(atoll(env), atoll(env));   /* test hook: force banding */
-   banded = map_sw_plan_bands(w, h, &band_h);
-   map_sw_set_band_budget(0, 0);
+   banded = map_sw_plan_bands(w, h, map_sw_band_margin(ds1_idx), out_indices != NULL, &band_h);
+   if (banded < 0)
+      return wpreview_sw_fail("%d x %d pixels: even one %d-row band (the largest sprite's reach "
+                              "above and below it) needs more than the band budget of %lld "
+                              "pixel-planes at this width",
+                              w, h, (int) (2 * map_sw_band_margin(ds1_idx) + 1),
+                              (long long) map_sw_band_budget());
    if (banded && !wpreview_sw_has_bmp_extension(out_image))
       return wpreview_sw_fail("%d x %d pixels is over the single-image budget (%lld pixels) and "
                               "is written in bands, which needs a .bmp output name",
@@ -3923,8 +3951,8 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
       }
       else
       {
-         int ok = map_sw_render_banded(ds1_idx, &ctx, minx, miny, w, h, band_h, 1,
-                                       wpreview_sw_band_out, &sb);
+         int ok = map_sw_render_banded(ds1_idx, &ctx, minx, miny, w, h, band_h,
+                                       sb.want_idx, wpreview_sw_band_out, &sb);
          int ok_bmp = bmp_stream_end(&sb.bmpw);
          int ok_idx = !sb.want_idx || canvas_dump_end(&sb.idx);
 
@@ -3932,11 +3960,11 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
             rc = 0;
          else
          {
-            /* a failed stream removes its own file; one that finished fine
-               while the other failed is removed here */
-            remove(out_image);
-            if (sb.want_idx)
-               remove(out_indices);
+            /* the streams wrote beside their targets and were not renamed:
+               nothing partial exists and nothing pre-existing was touched,
+               except that a finished image must not stand without its dump */
+            if (ok_bmp && !ok_idx && !image_existed)
+               remove(out_image);
             wpreview_sw_fail("writing the %d x %d render in %d-row bands failed (%d of %d rows "
                              "done; disk full or an allocation failed?)",
                              w, h, band_h, sb.rows_written, h);
@@ -3986,13 +4014,15 @@ int wpreview_draw_tiles_big_screenshot_sw(int ds1_idx, const char *out_image,
          }
          if (!al_save_bitmap(out_image, bmp))
          {
-            remove(out_image);
+            /* it may have failed before opening anything (an unsupported
+               extension): only a file this render made is removed */
+            bmp_stream_remove_if_new(out_image, image_existed);
             wpreview_sw_fail("could not save %s", out_image);
          }
          else if ((out_indices != NULL) && !canvas_write_dump(&cv, out_indices))
          {
-            remove(out_image);                    /* both outputs or neither */
-            remove(out_indices);
+            bmp_stream_remove_if_new(out_image, image_existed);     /* both or neither */
+            bmp_stream_remove_if_new(out_indices, indices_existed);
             wpreview_sw_fail("could not write %s", out_indices);
          }
          else

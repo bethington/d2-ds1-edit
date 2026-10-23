@@ -811,18 +811,75 @@ void test_band_plan_follows_the_budget_hook(void)
    int32_t bh = 0;
 
    map_sw_set_band_budget(0, 0);                       /* defaults */
-   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(1000, 1000, &bh));
+   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(1000, 1000, 0, 0, &bh));
    TEST_ASSERT_EQUAL_INT(1000, bh);
-   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(16000, 8000, &bh));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(16000, 8000, 0, 0, &bh));
    TEST_ASSERT_TRUE(bh >= 1);
    TEST_ASSERT_TRUE((int64_t) bh * 16000 <= MAP_SW_BAND_PIXELS);
-   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(2147483647, 2147483647, &bh));   /* no overflow */
-   TEST_ASSERT_EQUAL_INT(1, bh);                       /* one row is the least */
+   /* not even one row fits, and nothing overflows: refused, not over-allocated */
+   TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(2147483647, 2147483647, 0, 0, &bh));
 
    map_sw_set_band_budget(1000, 500);                  /* the test hook */
-   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(10, 10, &bh));
-   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(100, 100, &bh));
+   TEST_ASSERT_EQUAL_INT(0, map_sw_plan_bands(10, 10, 0, 0, &bh));
+   TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(100, 100, 0, 0, &bh));
    TEST_ASSERT_EQUAL_INT(5, bh);
+   map_sw_set_band_budget(0, 0);
+}
+
+/* The band canvas holds the band plus a margin above and below, and a tag
+   plane: (band_h + 2 * margin) * w * planes must stay within the band budget
+   for a map with tall sprites, and when even one row does not fit the plan
+   says so. */
+void test_band_plan_counts_the_margin_and_the_tag_plane(void)
+{
+   const int64_t w = 200, h = 100000, m = 264;
+   int planes, b;
+   int32_t bh = 0;
+   const int64_t min_cost1 = (1 + 2 * m) * w;          /* one row, one plane */
+
+   for (planes = 1; planes <= 2; planes++)
+      for (b = 0; b < 4; b++)
+      {
+         int64_t budget = min_cost1 * planes * (b == 0 ? 1 : 3 * b);
+         int64_t cost;
+
+         map_sw_set_band_budget(1000, budget);
+         TEST_ASSERT_EQUAL_INT(1, map_sw_plan_bands(w, h, m, planes - 1, &bh));
+         cost = ((int64_t) bh + 2 * m) * w * planes;
+         TEST_ASSERT_TRUE(bh >= 1);
+         TEST_ASSERT_TRUE_MESSAGE(cost <= budget, "band canvas within the budget");
+         TEST_ASSERT_TRUE_MESSAGE(cost + w * planes > budget, "and as tall as the budget allows");
+         if (b == 0)
+         {
+            TEST_ASSERT_EQUAL_INT(1, bh);
+            map_sw_set_band_budget(1000, budget - 1);   /* one row no longer fits */
+            TEST_ASSERT_EQUAL_INT(-1, map_sw_plan_bands(w, h, m, planes - 1, &bh));
+         }
+      }
+   map_sw_set_band_budget(0, 0);
+}
+
+/* render_banded never allocates over the budget: a band height whose canvas
+   (margin included) does not fit is refused before any drawing. */
+void test_render_banded_refuses_a_canvas_over_the_budget(void)
+{
+   static uint8_t img[CW * CH];
+   BAND_SINK sink;
+   /* margin is clamped to the 120-row picture: 120 + band_h + 120 rows of 200 */
+   const int64_t one_row = (1 + 2 * 120) * (int64_t) CW;
+
+   map_sw_set_band_margin(264);
+   map_sw_set_band_budget(1000, one_row);
+   memset(&sink, 0, sizeof(sink));
+   TEST_ASSERT_EQUAL_INT(0, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, 2, 0,
+                                                 collect_band, &sink));
+   TEST_ASSERT_EQUAL_INT(0, sink.bands);                    /* nothing drawn */
+   sink.img = img;
+   TEST_ASSERT_EQUAL_INT(1, map_sw_render_banded(0, &s_ctx, -10, -10, CW, CH, 1, 0,
+                                                 collect_band, &sink));
+   TEST_ASSERT_EQUAL_INT(CH, sink.bands);
+   TEST_ASSERT_TRUE(map_sw_last_band_canvas_pixels() <= one_row);
+   map_sw_set_band_margin(-1);
    map_sw_set_band_budget(0, 0);
 }
 
@@ -949,6 +1006,8 @@ int main(void)
    RUN_TEST(test_band_margin_covers_a_tall_sprite_anchored_outside_the_band);
    RUN_TEST(test_max_extent_follows_blocks_zoom_and_floor);
    RUN_TEST(test_band_plan_follows_the_budget_hook);
+   RUN_TEST(test_band_plan_counts_the_margin_and_the_tag_plane);
+   RUN_TEST(test_render_banded_refuses_a_canvas_over_the_budget);
    RUN_TEST(test_render_banded_refuses_bad_arguments);
    RUN_TEST(test_speed_label_is_queued_in_speed_mode);
    RUN_TEST(test_cof_direction_out_of_range_draws_nothing);

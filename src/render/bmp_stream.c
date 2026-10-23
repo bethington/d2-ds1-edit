@@ -40,6 +40,7 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
        (bmp_stream_size_problem(w, h) != NULL))
       return 0;
    strcpy(b->path, path);
+   sprintf(b->part, "%s.ds1part", path);
    b->w = w;
    b->h = h;
    memset(hdr, 0, sizeof(hdr));
@@ -53,7 +54,7 @@ int bmp_stream_begin(BMP_STREAM *b, const char *path, int32_t w, int32_t h)
    put16(hdr + 26, 1);
    put16(hdr + 28, 32);
    put32(hdr + 34, (uint32_t) ((int64_t) w * h * 4));
-   b->f = fopen(path, "wb");
+   b->f = fopen(b->part, "wb");
    if (b->f == NULL)
       return 0;
    if (fwrite(hdr, 1, sizeof(hdr), b->f) != sizeof(hdr))
@@ -115,11 +116,31 @@ int bmp_stream_end(BMP_STREAM *b)
       if (fclose(b->f) != 0)
          ok = 0;
       b->f = NULL;
+      if (ok)
+      {
+         remove(b->path);                       /* rename does not replace on Windows */
+         ok = (rename(b->part, b->path) == 0);
+      }
       if (!ok)
-         remove(b->path);
+         remove(b->part);
    }
    b->ok = 0;
    return ok;
+}
+
+int bmp_stream_path_exists(const char *path)
+{
+   FILE *f = (path != NULL) ? fopen(path, "rb") : NULL;
+
+   if (f != NULL)
+      fclose(f);
+   return f != NULL;
+}
+
+void bmp_stream_remove_if_new(const char *path, int existed_before)
+{
+   if ((path != NULL) && !existed_before)
+      remove(path);
 }
 
 void bmp_stream_abort(BMP_STREAM *b)
@@ -129,5 +150,5 @@ void bmp_stream_abort(BMP_STREAM *b)
    fclose(b->f);
    b->f = NULL;
    b->ok = 0;
-   remove(b->path);
+   remove(b->part);
 }

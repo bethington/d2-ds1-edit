@@ -305,6 +305,7 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    if ((path == NULL) || (w <= 0) || (h <= 0) || (strlen(path) >= sizeof(d->path)))
       return 0;
    strcpy(d->path, path);
+   sprintf(d->part, "%s.ds1part", path);
    d->w = w;
    d->h = h;
    d->with_tags = with_tags ? 1 : 0;
@@ -312,7 +313,7 @@ int canvas_dump_begin(DS1_CANVAS_DUMP *d, const char *path, int32_t w, int32_t h
    put_le32(hdr + 8, (uint32_t) w);
    put_le32(hdr + 12, (uint32_t) h);
    hdr[16] = (uint8_t) d->with_tags;
-   d->f = fopen(path, "wb");
+   d->f = fopen(d->part, "wb");
    if (d->f == NULL)
       return 0;
    d->ok = 1;
@@ -387,8 +388,13 @@ int canvas_dump_end(DS1_CANVAS_DUMP *d)
       if (fclose(d->f) != 0)
          ok = 0;
       d->f = NULL;
+      if (ok)
+      {
+         remove(d->path);                       /* rename does not replace on Windows */
+         ok = (rename(d->part, d->path) == 0);
+      }
       if (!ok)
-         remove(d->path);
+         remove(d->part);
    }
    d->ok = 0;
    return ok;
@@ -408,7 +414,7 @@ void canvas_dump_abort(DS1_CANVAS_DUMP *d)
    {
       fclose(d->f);
       d->f = NULL;
-      remove(d->path);
+      remove(d->part);
    }
    d->ok = 0;
 }

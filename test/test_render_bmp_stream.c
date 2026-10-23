@@ -135,8 +135,9 @@ void test_a_failed_stream_leaves_no_file(void)
    memset(src, 0, sizeof(src));
    TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_f.bmp", W, H));
    TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, 2, W * 4));
-   TEST_ASSERT_TRUE(exists("test_render_bmp_f.bmp"));
+   TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp"));      /* written beside it until it is whole */
    TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));            /* 3 rows short */
+   TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp.ds1part"));
    TEST_ASSERT_FALSE(exists("test_render_bmp_f.bmp"));
 
    TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_f.bmp", W, 1));
@@ -150,6 +151,78 @@ void test_a_failed_stream_leaves_no_file(void)
 
    TEST_ASSERT_EQUAL_INT(0, bmp_stream_begin(&b, "no_such_dir_ds1edit/x.bmp", W, H));
    TEST_ASSERT_FALSE(exists("no_such_dir_ds1edit/x.bmp"));
+}
+
+/* A render never deletes a file it did not create: the existence of each
+   output is recorded before anything is opened, and cleanup after a failure
+   that happened before the open (an unsupported extension, an fopen failure)
+   leaves a pre-existing user file with its original bytes. */
+void test_cleanup_never_deletes_a_pre_existing_file(void)
+{
+   static const char original[] = "the user's own file";
+   uint8_t got[64];
+   size_t n;
+   FILE *f;
+   int existed;
+
+   f = fopen("test_render_bmp_sentinel.out", "wb");
+   TEST_ASSERT_NOT_NULL(f);
+   fwrite(original, 1, sizeof(original), f);
+   fclose(f);
+
+   existed = bmp_stream_path_exists("test_render_bmp_sentinel.out");
+   TEST_ASSERT_TRUE(existed);
+   bmp_stream_remove_if_new("test_render_bmp_sentinel.out", existed);   /* failed before open */
+   TEST_ASSERT_TRUE(exists("test_render_bmp_sentinel.out"));
+   n = slurp("test_render_bmp_sentinel.out", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+   TEST_ASSERT_EQUAL_MEMORY(original, got, n);
+   remove("test_render_bmp_sentinel.out");
+
+   /* a file this render created is removed */
+   existed = bmp_stream_path_exists("test_render_bmp_sentinel.out");
+   TEST_ASSERT_FALSE(existed);
+   f = fopen("test_render_bmp_sentinel.out", "wb");
+   fclose(f);
+   bmp_stream_remove_if_new("test_render_bmp_sentinel.out", existed);
+   TEST_ASSERT_FALSE(exists("test_render_bmp_sentinel.out"));
+   bmp_stream_remove_if_new(NULL, 0);                         /* no crash */
+}
+
+/* A file already at the output path survives a stream that fails (short, or
+   abandoned), and is replaced only by a complete one. */
+void test_a_failed_stream_leaves_an_existing_file_alone(void)
+{
+   static const char original[] = "keep me";
+   uint8_t src[W * H * 4], got[64 + W * H * 4];
+   BMP_STREAM b;
+   FILE *f = fopen("test_render_bmp_keep.bmp", "wb");
+   size_t n;
+
+   TEST_ASSERT_NOT_NULL(f);
+   fwrite(original, 1, sizeof(original), f);
+   fclose(f);
+   memset(src, 0, sizeof(src));
+
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_keep.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, 2, W * 4));
+   TEST_ASSERT_EQUAL_INT(0, bmp_stream_end(&b));
+   n = slurp("test_render_bmp_keep.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+   TEST_ASSERT_EQUAL_MEMORY(original, got, n);
+
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_keep.bmp", W, H));
+   bmp_stream_abort(&b);
+   n = slurp("test_render_bmp_keep.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(sizeof(original), n);
+
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_begin(&b, "test_render_bmp_keep.bmp", W, H));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_rows(&b, src, H, W * 4));
+   TEST_ASSERT_EQUAL_INT(1, bmp_stream_end(&b));
+   n = slurp("test_render_bmp_keep.bmp", got, sizeof(got));
+   TEST_ASSERT_EQUAL_size_t(54 + W * H * 4, n);             /* replaced by the complete one */
+   TEST_ASSERT_FALSE(exists("test_render_bmp_keep.bmp.ds1part"));
+   remove("test_render_bmp_keep.bmp");
 }
 
 /* A file the format cannot describe is refused up front, with a reason. */
@@ -169,5 +242,7 @@ int main(void)
    RUN_TEST(test_missing_rows_or_overflow_are_refused);
    RUN_TEST(test_size_check_names_the_reason);
    RUN_TEST(test_a_failed_stream_leaves_no_file);
+   RUN_TEST(test_cleanup_never_deletes_a_pre_existing_file);
+   RUN_TEST(test_a_failed_stream_leaves_an_existing_file_alone);
    return UNITY_END();
 }

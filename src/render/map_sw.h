@@ -78,9 +78,21 @@ int  map_sw_full_bounds(int ds1_idx, int32_t *minx, int32_t *miny,
 /* Test hook: replace both budgets (pixels). 0, 0 restores the defaults. */
 void map_sw_set_band_budget(int64_t single_pass_pixels, int64_t band_pixels);
 int64_t map_sw_single_pass_budget(void);
-/* 1 when a w x h picture must be banded (band height in *band_h, at least 1,
-   at most h); 0 when one pass will do (*band_h = h). 64-bit arithmetic. */
-int  map_sw_plan_bands(int64_t w, int64_t h, int32_t *band_h);
+/* The margin render_banded will use for this map (see map_sw_max_extent), in
+   pixels; the plan below needs it. */
+int64_t map_sw_band_margin(int ds1_idx);
+
+/* Plans a w x h picture: 0 when one pass will do (*band_h = h); 1 when it must
+   be banded, *band_h being the tallest band whose canvas stays within the band
+   budget: (band_h + 2 * margin) * w * planes <= the budget, planes being 2 with
+   a tag plane and 1 without, margin clamped to h as render_banded clamps it;
+   -1 when even one row does not fit (*band_h = 0): the caller fails with a
+   reason rather than over-allocating. 64-bit arithmetic. */
+int  map_sw_plan_bands(int64_t w, int64_t h, int64_t margin, int with_tags, int32_t *band_h);
+/* The band budget in force (MAP_SW_BAND_PIXELS unless the test hook changed it). */
+int64_t map_sw_band_budget(void);
+/* Pixels (all planes) of the band canvas the last render_banded allocated. */
+int64_t map_sw_last_band_canvas_pixels(void);
 
 /* Called per band, top to bottom, with the band's canvas and its first row in
    the whole picture. The label queue (map_sw_text_*) holds that band's labels
