@@ -896,7 +896,9 @@ static COF_S *sw_object_cof(const DS1_S *d, int o)
    cof = glb_ds1edit.obj_desc[desc].cof;
    if ((cof == NULL) || (cof->fpd == 0) || (cof->lay == 0) || (cof->priority == NULL))
       return NULL;
-   if ((cof->cur_dir < 0) || ((cof->dir > 0) && (cof->cur_dir >= cof->dir)))
+   /* priority[] holds dir * fpd * lay entries: a COF without directions, or
+      a current direction outside them, would be read out of range */
+   if ((cof->dir <= 0) || (cof->cur_dir < 0) || (cof->cur_dir >= cof->dir))
       return NULL;
    return cof;
 }

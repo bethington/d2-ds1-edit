@@ -8,8 +8,9 @@
  *
  * Every blend table is asymmetric and different from the others,
  * T_m[dst*256 + src] = dst + (2m+3)*src + 29m + 5, so a pixel names the table
- * that wrote it and a transposed lookup fails. Darkness rows hold
- * DARK_BASE + level. No game data. */
+ * that wrote it and a transposed lookup fails. Darkness row L maps index v
+ * to DK(L, v) = DARK_BASE + L + 3v, so it depends on the index too and the
+ * order of two tables applied in a row shows. No game data. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@ DS1_S *glb_ds1 = s_ds1;
 #define STRIDE (CW + 2 * PAD)
 #define POISON 0xEE
 #define DARK_BASE 100
+#define DK(L, v)  ((uint8_t) (DARK_BASE + (L) + 3 * (v)))
 #define BODY   70                /* index of the test object's pixels   */
 #define BODY2  71                /* a second object                     */
 #define FLOOR  11                /* the wide floor under the object     */
@@ -212,7 +214,8 @@ void setUp(void)
    for (i = 0; i < 256; i++)
       memset(s_pl2 + i * 4, i, 3);
    for (L = 1; L <= 32; L++)
-      memset(s_pl2 + SW_PL2_OFF_DARK + (L - 1) * 256, DARK_BASE + L, 256);
+      for (i = 0; i < 256; i++)
+         s_pl2[SW_PL2_OFF_DARK + (L - 1) * 256 + i] = DK(L, i);
    for (off = 0; off < 65536; off++)
    {
       int d = (int) (off >> 8), s = (int) (off & 0xFF);
@@ -403,21 +406,29 @@ void test_each_trans_b_mode_uses_its_own_table(void)
 
 /* cof-light-mod-l: in MOD_L a layer is lit like the game's units, darkened
    before it is blended (DrawImage 0x6f8765e0). The light source is far away,
-   so every light byte is 0: darkness level 1, DARK_BASE + 1. */
+   so every light byte is 0: darkness level 1. The lit floor under the object
+   is DK(1, FLOOR), the darkened source DK(1, BODY): different, so a
+   transposed lookup shows. */
 void test_lit_translucent_layer_is_darkened_before_the_blend(void)
 {
+   const uint8_t d = DK(1, FLOOR), s = DK(1, BODY);
+   const uint8_t want = TBL(1, d, s);
+
+   TEST_ASSERT_NOT_EQUAL(d, s);
+   TEST_ASSERT_NOT_EQUAL(TBL(1, s, d), want);                    /* transposed      */
+   TEST_ASSERT_NOT_EQUAL(DK(1, TBL(1, d, BODY)), want);          /* blend, then dark */
+   TEST_ASSERT_NOT_EQUAL(TBL(1, d, BODY), want);                 /* unlit            */
+
    glb_ds1edit.mode = MOD_L;
    s_floor[0].bt_idx = B_FLOOR;
    draw();
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 1, px(90, 22));      /* opaque layer: dark[1][s] */
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 1, px(95, 22));      /* the lit floor under it   */
+   TEST_ASSERT_EQUAL_HEX8(s, px(90, 22));                        /* opaque layer: dark[1][src] */
+   TEST_ASSERT_EQUAL_HEX8(d, px(95, 22));                        /* the lit floor under it     */
 
    s_cof[0].lay_inf[0].trans_a = 1;
    s_cof[0].lay_inf[0].trans_b = 1;
    draw();
-   TEST_ASSERT_EQUAL_HEX8(TBL(1, DARK_BASE + 1, DARK_BASE + 1), px(90, 22));
-   TEST_ASSERT_NOT_EQUAL(DARK_BASE + 1, px(90, 22));       /* not blend-then-darken */
-   TEST_ASSERT_NOT_EQUAL(TBL(1, DARK_BASE + 1, BODY), px(90, 22));   /* not unlit */
+   TEST_ASSERT_EQUAL_HEX8(want, px(90, 22));
 }
 
 /* Mode 7 (brighten): the source goes through the brighten table, then the
@@ -425,11 +436,16 @@ void test_lit_translucent_layer_is_darkened_before_the_blend(void)
    9 (renderer-113c.json draw_modes.map 7). */
 void test_mode_7_doubles_the_light_with_a_floor_of_0x40(void)
 {
+   const uint8_t *bright = s_ctx.tables->bright;
+   const uint8_t  want = DK(9, bright[BODY]);
+
+   TEST_ASSERT_NOT_EQUAL(bright[DK(9, BODY)], want);             /* darken, then brighten */
+   TEST_ASSERT_NOT_EQUAL(DK(1, bright[BODY]), want);             /* light not doubled     */
    s_cof[0].lay_inf[0].trans_a = 1;
    s_cof[0].lay_inf[0].trans_b = 7;
    glb_ds1edit.mode = MOD_L;
    draw();
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 9, px(90, 22));
+   TEST_ASSERT_EQUAL_HEX8(want, px(90, 22));
 }
 
 /* ---- shadows -------------------------------------------------------------- */
@@ -448,8 +464,8 @@ void test_object_shadow_is_level_8_half_height_and_sheared(void)
    s_cof[0].orderflag = 3;                      /* body never drawn: only the shadow */
    s_cof[0].lay_inf[0].shad_a = 1;
    draw();
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(90, 24));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(90, 24));
    for (y = 0; y < CH; y++)
       for (x = 0; x < CW; x++)
          if (px(x, y) != 0)
@@ -458,8 +474,8 @@ void test_object_shadow_is_level_8_half_height_and_sheared(void)
 
    s_cof[0].lay_inf[0].trans_a = 1;             /* not dark[28]: same table */
    draw();
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(90, 24));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, 0), px(90, 24));
 
    s_cof[0].lay_inf[0].shad_a = 0;
    draw();
@@ -477,7 +493,7 @@ void test_unit_shadow_follows_the_bins_shadow_tile(void)
    s_cof[0].orderflag = 3;
    s_cof[0].lay_inf[0].shad_a = 1;
    draw();
-   TEST_ASSERT_EQUAL_HEX8(DARK_BASE + 8, px(93, 25));
+   TEST_ASSERT_EQUAL_HEX8(DK(8, A75(FLOOR, SHTILE)), px(93, 25));
    TEST_ASSERT_EQUAL_HEX8(A75(FLOOR, SHTILE), px(92, 25));
 }
 
@@ -599,6 +615,25 @@ void test_speed_label_is_queued_in_speed_mode(void)
    TEST_ASSERT_EQUAL_INT(0, map_sw_text_count());
 }
 
+/* A COF without directions, or a current direction outside them, draws
+   nothing: priority[] would be read out of range. */
+void test_cof_direction_out_of_range_draws_nothing(void)
+{
+   static const int dirs[][2] = { { 0, 0 }, { 0, 5 }, { 1, 1 }, { 1, -1 } };
+   int i, x, y;
+
+   s_cof[0].lay_inf[0].shad_a = 1;
+   for (i = 0; i < 4; i++)
+   {
+      s_cof[0].dir = (UBYTE) dirs[i][0];
+      s_cof[0].cur_dir = dirs[i][1];
+      draw();
+      for (y = 0; y < CH; y++)
+         for (x = 0; x < CW; x++)
+            TEST_ASSERT_EQUAL_HEX8_MESSAGE(0, px(x, y), "direction out of range");
+   }
+}
+
 void test_frame_beyond_the_layer_uses_last_good_frame(void)
 {
    s_cof[0].fpd = 2;
@@ -672,6 +707,7 @@ int main(void)
    RUN_TEST(test_far_out_of_bounds_objects_are_clipped_safely);
    RUN_TEST(test_objects_clip_at_the_canvas_edges);
    RUN_TEST(test_speed_label_is_queued_in_speed_mode);
+   RUN_TEST(test_cof_direction_out_of_range_draws_nothing);
    RUN_TEST(test_frame_beyond_the_layer_uses_last_good_frame);
    RUN_TEST(test_zoomed_offsets_follow_stretch_sprite);
    RUN_TEST(test_frame_without_index_data_draws_a_placeholder);

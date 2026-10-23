@@ -304,9 +304,15 @@ room its unit list (next pointer at unit `+0xe8`).
    list sorted by layer (`0x6fb29e20`).
 2. **Floors** (`0x6fac4050`): room by room, layer 1 then layer 2 inside each
    room.
-3. **Shadow pass** (`0x6fb4f270`), per bin, in insertion order: units in death
-   mode or flagged as floor-level (corpses), unit shadows (DrawShadow), and
-   shadow tiles (orientation 13, DrawShadowTile).
+3. **Shadow pass** (`0x6fb4f270`), per bin, in the insertion order of the
+   bin's `+0x10` list. `0x6fb2a5d0` appends a room's tile entries (flag 1:
+   shadow tiles, orientation 13, binned one row up like walls) before its
+   units. A unit in death mode or flagged as floor-level (a corpse) gets only a
+   unit entry (flag 0) and **no shadow**; any other unit has its body in the
+   main pass and, when its shadow flag (unit `+200` bit 7) is set, a shadow
+   entry (flag 2) here. `0x6fb4f270` dispatches flag 0 to the unit draw, 2 to
+   DrawShadow and 1 to DrawShadowTile. Within one room's bin, shadow tiles
+   therefore come before the units' entries.
 4. **Main pass** (`0x6fb4ee90`), per bin: first the bin's walls (every other
    orientation except 15), sorted by the 3-bit layer field
    `(flags >> 14) & 7` ascending and stable (`0x6fb2a340`); then **every unit in
@@ -325,7 +331,7 @@ Walls that hide the player fade between alpha 255 and 128 over 500 ms
 | --- | --- | --- |
 | Lower walls, floors, tile shadows | Three separate whole-view passes: all lower walls, then all floors, then all shadows | One pass, per tile: lower walls, floor, shadow of tile (x,y), then the next tile |
 | Floor layers | Room by room, layer 1 then 2 | Per tile, sorted by `prop1` |
-| Object shadows and floor-level objects | Interleaved per bin in the shadow pass | Pass 2 (all shadows), then pass 3 (all `orderflag 1` objects) |
+| Object shadows and floor-level objects | Interleaved per bin in the shadow pass, after the bin's shadow tiles; floor-level units cast no shadow | Pass 2 (all shadows), then pass 3 (all `orderflag 1` objects) |
 | Walls and objects | Per bin: walls sorted by layer, then units | Per tile: walls sorted by `prop1`, then objects (`orderflag 0/2`) |
 | Roofs | Layer-major: layer 1 everywhere, then 2, 3, 4 | Per tile, sorted by `prop1` |
 | Special tiles (10/11) | Not drawn by the game | Optional pass 6 |

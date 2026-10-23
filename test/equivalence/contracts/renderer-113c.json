@@ -924,7 +924,7 @@
   "steps": [
    "lower walls (orientation 16-19), per bin, each bin list sorted by layer",
    "floors: per room, layer 1 then layer 2",
-   "shadow pass per bin: death-mode/flagged units (corpses), unit shadows, shadow tiles (orientation 13), insertion order",
+   "shadow pass per bin, in the insertion order of the bin's +0x10 list: D2Client 0x6fb2a5d0 appends a room's tile entries (flag 1: shadow tiles, orientation 13, binned one row up) before its units; a death-mode or floor-flagged unit (corpse) gets only a unit entry (flag 0) and no shadow entry; any other unit gets its body in the main pass and, with its shadow flag (unit+200 bit 7), a shadow entry (flag 2) here; 0x6fb4f270 dispatches flag 0 -> unit, 2 -> DrawShadow, 1 -> DrawShadowTile",
    "main pass per bin: walls (other orientations, sorted by layer bits ascending, stable) then the units of that bin",
    "roofs (orientation 15): layer 1 across all bins, then 2, 3, 4",
    "lights, weather, fade"
@@ -1015,5 +1015,5 @@
   "live tables were captured for the Sky (title) and act 1 (Rogue Encampment) palettes; acts 2-5 are verified from their PL2 files, which the game loads verbatim, and from the formulas",
   "timings are from one Wine-hosted member using GDI; per-call durations, no frame timestamps"
  ],
- "digest": "6bda679f5af4553cf90d08582e843e80399026dca1478cd87b4620f105ad0965"
+ "digest": "4a745a9a877e64b48250369694fb1a7451ff6b7a5ad312e418f5cb34c5dcde8e"
 }
