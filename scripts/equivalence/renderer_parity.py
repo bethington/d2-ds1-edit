@@ -231,10 +231,12 @@ CONTRACT_RULES = {
         "entry (ties allowed) to the GPU's RGB or to a colour within 1 per channel of it "
         "(the GPU rounds its float result to 8 bits, the table rounded the exact "
         "formula: the two roundings are at most 1 apart); the tint alphas are the 8-bit "
-        "values the blender sees (0.5 -> 128/255). A stack of n blends: max-channel "
-        "|RGB| <= n * R, R = the palette's quantisation radius over the GPU blend "
-        "formulas (max over all source/destination pairs of the distance from the "
-        "formula's colour to its nearest entry), computed from the palette",
+        "values the blender sees (0.5 -> 128/255). A stack of n blends is replayed "
+        "exactly from the blend log (DS1EDIT_SW_BLEND_LOG: every table write's id, "
+        "source and replaced destination): the log must chain from the opaque pixel "
+        "to the canvas index through the GPU-formula tables, and the GPU formulas "
+        "applied in the same order to the same sources must give the GPU's RGB within "
+        "one 8-bit rounding per blend (n); anything else is residual",
         "test_render_blit, test_render_sw_tables, test_render_map_sw*"),
     "editor-line-raster": _rule(
         "exclusion", "pixels written by canvas_line (tag 2): unknown-tile markers, grid",
@@ -350,44 +352,128 @@ def _nearest_dist2(pal, rgb, chunk=20000):
     return out
 
 
-def _gpu_blend_outputs(pal):
-    """Every colour the GPU blend formulas can produce from two palette entries
-    (preview.c: a5_alpha_tint 0.25 / 0.5 / 0.75, add, multiply, screen, and
-    the black unit-shadow tints L = 10, 28), rounded as the GPU writes them."""
-    s = pal[1:].astype(_np.float64)[:, None, :]
-    d = pal.astype(_np.float64)[None, :, :]
-    outs = []
-    for a in (64 / 255, 128 / 255, 191 / 255):          # the tint alpha in 8 bits
-        outs.append(s * a + d * (1 - a))
-    outs.append(_np.minimum(s + d, 255.0))
-    outs.append(s * d / 255.0)
-    outs.append(s + d * (1 - s / 255.0))
-    for level in (10, 28):
-        keep = 1 - round((1 - level / 32) * 255) / 255
-        outs.append(pal.astype(_np.float64)[None, :, :] * keep)
-    flat = [_np.clip(_np.floor(o + 0.5), 0, 255).reshape(-1, 3) for o in outs]
-    return _np.unique(_np.concatenate(flat).astype(_np.int32), axis=0)
+# ---- stacked blends: exact replay from the blend log --------------------------
+
+#: The GPU-formula tables of the all-switches render by blend-log id
+#: (map_sw.h DS1EDIT_SW_BLEND_LOG): COF modes 0-4 and 6, 7 the 50 % tint,
+#: 8 and 9 the unit-shadow tints (L = 10, 28).
+_ALPHA8 = {0: 64 / 255, 1: 128 / 255, 2: 191 / 255, 7: 128 / 255}
+_SHADE_KEEP = {8: 1 - round((1 - 10 / 32) * 255) / 255, 9: 1 - round((1 - 28 / 32) * 255) / 255}
+BLEND_IDS = (0, 1, 2, 3, 4, 6, 7, 8, 9)
 
 
-_RADIUS_CACHE: dict = {}
+def gpu_blend(bid, src_rgb, dst_rgb):
+    """The GPU path's blend of id `bid` (float RGB, unrounded)."""
+    s = src_rgb.astype(_np.float64)
+    d = dst_rgb.astype(_np.float64)
+    if bid in _ALPHA8:
+        a = _ALPHA8[bid]
+        return s * a + d * (1 - a)
+    if bid == 3:
+        return _np.minimum(s + d, 255.0)
+    if bid == 4:
+        return s * d / 255.0
+    if bid == 6:
+        return s + d * (1 - s / 255.0)
+    if bid in _SHADE_KEEP:
+        return d * _SHADE_KEEP[bid]
+    raise ValueError(f"unknown blend id {bid}")
 
 
-def quantisation_radius(pal) -> int:
-    """R: the largest max-channel distance from a GPU blend colour to the palette
-    entry the nearest-colour rule (Euclidean, entries 1..255) picks for it."""
+def _round8(v):
+    return _np.clip(_np.floor(v + 0.5), 0, 255).astype(_np.int32)
+
+
+_TABLE_CACHE: dict = {}
+
+
+def compat_tables(pal):
+    """{id: 65536 table [dst*256 + src]} as map_sw builds them (the formula
+    rounded per channel, then palette_find_closest: the first nearest entry
+    among 1..255)."""
     key = hashlib.sha256(_np.ascontiguousarray(pal, dtype=_np.int32).tobytes()).hexdigest()
-    if key in _RADIUS_CACHE:
-        return _RADIUS_CACHE[key]
-    cols = _gpu_blend_outputs(pal)
-    p = pal[1:].astype(_np.int32)
-    worst = 0
-    for i in range(0, len(cols), 20000):
-        q = cols[i:i + 20000]
-        d = ((q[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
-        near = p[d.argmin(axis=1)]
-        worst = max(worst, int(_np.abs(q - near).max()))
-    _RADIUS_CACHE[key] = worst
-    return worst
+    if key in _TABLE_CACHE:
+        return _TABLE_CACHE[key]
+    p = pal[1:].astype(_np.int64)
+    dst = _np.repeat(_np.arange(256), 256)
+    src = _np.tile(_np.arange(256), 256)
+    out = {}
+    for bid in BLEND_IDS:
+        rgb = _round8(gpu_blend(bid, pal[src], pal[dst])).astype(_np.int64)
+        tab = _np.empty(65536, _np.uint8)
+        for i in range(0, 65536, 4096):
+            q = rgb[i:i + 4096]
+            dd = ((q[:, None, :] - p[None, :, :]) ** 2).sum(axis=2)
+            tab[i:i + 4096] = dd.argmin(axis=1) + 1
+        out[bid] = tab
+    _TABLE_CACHE[key] = out
+    return out
+
+
+def load_blend_log(path):
+    data = Path(path).read_bytes()
+    if len(data) < 12 or data[:8] != b"DS1BLOG1":
+        raise ValueError(f"{path} is not a blend log")
+    n = struct.unpack("<I", data[8:12])[0]
+    if len(data) != 12 + 8 * n:
+        raise ValueError(f"{path}: {len(data)} bytes for {n} records")
+    rec = _np.frombuffer(data, dtype=_np.uint8, offset=12).reshape(n, 8)
+    px = rec[:, 0].astype(_np.uint32) | (rec[:, 1].astype(_np.uint32) << 8) | \
+        (rec[:, 2].astype(_np.uint32) << 16) | (rec[:, 3].astype(_np.uint32) << 24)
+    return {"px": px, "id": rec[:, 4], "src": rec[:, 5], "dst": rec[:, 6]}
+
+
+def replay_stacks(pixels, depth, final_idx, gpu_rgb, log, pal):
+    """Replay each pixel's last `depth` table writes from the blend log.
+
+    Returns (ok, reason codes): ok where (1) the log holds the stack, every
+    write's replaced destination is the previous write's table result and the
+    last result is the canvas index (the log is what was drawn), every table
+    is a GPU-formula table, and (2) the GPU formulas applied in the same order
+    to the same sources from the same opaque pixel give the GPU's RGB within
+    one 8-bit rounding per blend."""
+    tabs = compat_tables(pal)
+    order = _np.argsort(log["px"], kind="stable")
+    spx = log["px"][order]
+    lo = _np.searchsorted(spx, pixels, side="left")
+    hi = _np.searchsorted(spx, pixels, side="right")
+    dep = depth.astype(_np.int64)
+    ok = (hi - lo) >= dep
+    reason = _np.where(ok, 0, 1)                         # 1: the log lacks the stack
+    start = _np.where(ok, hi - dep, lo)
+    cur_idx = _np.zeros(len(pixels), _np.int64)
+    cur_rgb = _np.zeros((len(pixels), 3), _np.int32)
+    for k in range(int(dep.max()) if len(dep) else 0):
+        live = ok & (k < dep)
+        e = order[_np.minimum(start + k, len(order) - 1)]
+        bid = log["id"][e].astype(_np.int64)
+        src = log["src"][e].astype(_np.int64)
+        dst = log["dst"][e].astype(_np.int64)
+        if k == 0:
+            cur_idx = dst.copy()
+            cur_rgb = pal[dst].astype(_np.int32)
+        chain_bad = live & (dst != cur_idx)
+        unknown = live & ~_np.isin(bid, BLEND_IDS)
+        reason = _np.where(chain_bad & (reason == 0), 2, reason)   # 2: the log breaks
+        reason = _np.where(unknown & (reason == 0), 3, reason)     # 3: not a GPU table
+        ok &= ~(chain_bad | unknown)
+        nxt_idx = cur_idx.copy()
+        nxt_rgb = cur_rgb.copy()
+        for b in BLEND_IDS:
+            m = live & ok & (bid == b)
+            if m.any():
+                nxt_idx[m] = tabs[b][cur_idx[m] * 256 + src[m]]
+                nxt_rgb[m] = _round8(gpu_blend(b, pal[src[m]], cur_rgb[m]))
+        cur_idx = _np.where(live, nxt_idx, cur_idx)
+        cur_rgb = _np.where(live[:, None], nxt_rgb, cur_rgb)
+    end_bad = ok & (cur_idx != final_idx)
+    reason = _np.where(end_bad & (reason == 0), 4, reason)          # 4: not the canvas
+    ok &= ~end_bad
+    err = _np.abs(cur_rgb - gpu_rgb.astype(_np.int32)).max(axis=1)
+    gpu_bad = ok & (err > dep)
+    reason = _np.where(gpu_bad & (reason == 0), 5, reason)          # 5: not the GPU's
+    ok &= ~gpu_bad
+    return ok, reason, err
 
 
 # ---- comparing -------------------------------------------------------------
@@ -396,7 +482,7 @@ def _empty_result() -> dict:
     return {"status": "pass", "stage": None, "compared": 0, "differing": 0, "residual": 0,
             "excluded": {}, "predicate_violations": {}, "first_diff": None,
             "table": {"single": 0, "single_failed": 0, "stacked": 0, "stacked_failed": 0,
-                      "stacked_max": 0, "radius": None}}
+                      "stacked_max": 0}}
 
 
 def _predicate_ok(kind, prev, cur, zoom_out):
@@ -416,7 +502,7 @@ def _predicate_ok(kind, prev, cur, zoom_out):
 
 
 def compare(gpu_png, sw_png, dump, *, compat_png=None, compat_dump=None, chain=None,
-            palette=None, zoom="1:1", hud_label=False) -> dict:
+            palette=None, zoom="1:1", hud_label=False, blend_log=None) -> dict:
     """Compare the GPU frame with the shipped software frame (sw_png + dump).
 
     compat_png/compat_dump: the all-switches render (default: the shipped one,
@@ -546,13 +632,23 @@ def compare(gpu_png, sw_png, dump, *, compat_png=None, compat_dump=None, chain=N
                     dm = _nearest_dist2(pal, q)
                     ds = ((q - pal[cd["idx"][idx1[i]]]) ** 2).sum(axis=1)
                     ok1[i] = bool((ds == dm).any())
-        R = quantisation_radius(pal)
-        out["table"]["radius"] = R
         if (~single).any():
             st = _np.flatnonzero(~single)
-            err = _np.abs(gg[st] - cc[st]).max(axis=1)
-            ok1[st] = err <= dep[st] * R
-            out["table"]["stacked_max"] = int(err.max())
+            if blend_log is None:
+                out.update(status="unavailable", stage="inputs",
+                           reason="stacked colour-table pixels and no blend log")
+                return out
+            try:
+                lg = load_blend_log(blend_log) if not isinstance(blend_log, dict) else blend_log
+            except (OSError, ValueError) as exc:
+                out.update(status="unavailable", stage="inputs", reason=str(exc))
+                return out
+            okr, why, err = replay_stacks(idx1[st].astype(_np.uint32), dep[st],
+                                          cd["idx"][idx1[st]].astype(_np.int64), gg[st], lg, pal)
+            ok1[st] = okr
+            out["table"]["stacked_max"] = int(err[okr].max()) if okr.any() else 0
+            out["table"]["stacked_reasons"] = {str(r): int((why == r).sum())
+                                               for r in range(1, 6) if (why == r).any()}
         out["table"].update(single=int(single.sum()), single_failed=int((single & ~ok1).sum()),
                             stacked=int((~single).sum()),
                             stacked_failed=int((~single & ~ok1).sum()))
@@ -763,8 +859,11 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
             return fail("determinism", "two software renders of the same view differ")
         extra["deterministic"] = True
     pal.unlink(missing_ok=True)
+    blog = d / "blend.log"
+    blog.unlink(missing_ok=True)
     ok, pc = lane.render(rts, "software", map_name, zoom, mode, cmp_img, cmp_idx,
-                         env_extra={COMPAT_ENV: "all", "DS1EDIT_SW_PALETTE_OUT": str(pal)})
+                         env_extra={COMPAT_ENV: "all", "DS1EDIT_SW_PALETTE_OUT": str(pal),
+                                    "DS1EDIT_SW_BLEND_LOG": str(blog)})
     if not ok:
         return fail("process", f"all-switches render exit {pc.returncode}", pc)
     if "map_sw: gpu-compat" not in pc.stdout or not pal.is_file():
@@ -816,7 +915,8 @@ def _run_case(lane, rts, map_name, zoom, mode, keep_steps):
         oidx.unlink(missing_ok=True)
     case = parity_case(map_name, mode, gpu, sw, swi, extra=extra, zoom=zoom,
                        compat_png=cmp_img, compat_dump=cmp_idx, chain=chain, palette=pal,
-                       hud_label=(mode == "windowed"))
+                       hud_label=(mode == "windowed"),
+                       blend_log=blog if blog.is_file() else None)
     if not keep_steps:
         for _, p in chain:
             if Path(p) != swi:
@@ -835,7 +935,7 @@ def case_line(c: dict) -> str:
     return (f"{c['status']:12} {c['map']:14} {c['mode']:9} {c.get('zoom', ''):5} "
             f"differing={c.get('differing')} residual={c.get('residual')} "
             f"table[1:{t.get('single')}/{t.get('single_failed')} "
-            f"n:{t.get('stacked')}/{t.get('stacked_failed')} R={t.get('radius')}] "
+            f"n:{t.get('stacked')}/{t.get('stacked_failed')} max={t.get('stacked_max')}] "
             f"pred{pv if pv else '{}'} first={c.get('first_diff')} "
             f"excluded[{excl}]{' ' + c['reason'] if c.get('reason') else ''}")
 
@@ -843,7 +943,7 @@ def case_line(c: dict) -> str:
 def markdown_table(cases: list) -> str:
     rules = sorted({k for c in cases for k in c.get("excluded", {})})
     head = ["map", "mode", "zoom", "pixels", "differing"] + rules + \
-           ["table 1-blend chk/fail", "table stacked chk/fail (R)", "predicate viol.",
+           ["table 1-blend chk/fail", "table stacked replayed/fail", "predicate viol.",
             "residual", "verdict"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for c in cases:
@@ -853,7 +953,7 @@ def markdown_table(cases: list) -> str:
         row = [c["map"], c["mode"], c.get("zoom", ""), str(pixels), str(c.get("differing"))]
         row += [str(c.get("excluded", {}).get(r, 0)) for r in rules]
         row += [f"{t.get('single', 0)}/{t.get('single_failed', 0)}",
-                f"{t.get('stacked', 0)}/{t.get('stacked_failed', 0)} ({t.get('radius')})",
+                f"{t.get('stacked', 0)}/{t.get('stacked_failed', 0)}",
                 str(sum((c.get("predicate_violations") or {}).values())),
                 str(c.get("residual")),
                 c["status"] + (f" ({c['stage']})" if c.get("stage") else "")]
@@ -890,12 +990,26 @@ GAME_UI_RECTS = {"left globe": (0, 505, 118, 552), "right globe": (682, 505, 800
 #: RACE_ROW_EDGE of its pixels changed, around a core row with RACE_ROW_CORE.
 RACE_ROW_CORE = 0.9
 RACE_ROW_EDGE = 0.25
-#: The game lights a tile through Gouraud-interpolated darkness rows, so the
-#: light level is smooth: a pixel counts as lit by the game only when one of
-#: its rows (dark[L][software] == game) lies within LIGHT_TOLERANCE levels of
-#: its LIGHT_BLOCK x LIGHT_BLOCK block's level (the block's most common row).
-LIGHT_BLOCK = 16
-LIGHT_TOLERANCE = 2
+#: The light model (docs/reference/d2-software-renderer.md, tile lighting):
+#: a block is lit flat with one darkness row, or Gouraud: four corner rows
+#: interpolated across the block. A pixel is lit only when the model's row
+#: maps the software index exactly onto the game's. The corner search stays
+#: within LIGHT_SEARCH rows of the block's flat row.
+LIGHT_SEARCH = 8
+#: Wall pixels are fitted per connected region of what the floor cells leave.
+#: A group (cell or region) smaller than this is not fitted: below it the
+#: null views' share of chance matches spreads too widely to separate.
+GROUP_MIN = 500
+#: game-units-and-animation: the pixels the game changed between its two
+#: reads, grouped (8-connected after a UNIT_REACH-pixel dilation); each group
+#: claims the leftover pixels of its bounding box grown by UNIT_REACH.
+UNIT_REACH = 4
+#: A group's block and light model are kept only when they explain a share of
+#: its pixels above every group of the null views (the frame registered a few
+#: pixels off, where nothing can be right) by this margin: the acceptance
+#: threshold is measured, not chosen.
+NULL_OFFSETS = ((37, 11), (-53, 29))
+ACCEPT_MARGIN = 0.05
 #: Alternative blocks are rendered per scope (DS1EDIT_SW_BLOCK_VARIANT=k / wk)
 #: for k = 1 .. n - 1, n the largest candidate count the editor reports, so
 #: every block the game may pick for every key is drawn once.
@@ -909,23 +1023,25 @@ GAME_RULES = {
                          ">= 90 % changed): the read raced the game's own drawing "
                          "(renderer-113c.json frame_check_in_game)",
     "exact": "the game's index equals the software path's (compared, not excluded)",
-    "game-lighting": "the game's index is dark[L][software index] for a row L within "
-                     "LIGHT_TOLERANCE of the 16 x 16 block's own level: one smooth light "
-                     "field (D2's Gouraud tile lighting: ambient, the player's light radius, "
-                     "torches); the editor has no game light map outside MOD_L",
+    "game-lighting": "the game's index is exactly dark[row][software index], row given "
+                     "by one light model per floor cell (or per wall region): flat, or "
+                     "Gouraud from four corner rows interpolated across the 160 x 80 box "
+                     "and rounded (D2's tile lighting: ambient, the player's light radius, "
+                     "torches), fitted once per cell on the block chosen for it; the "
+                     "editor has no game light map outside MOD_L",
     "units-and-animated-objects": "pixels where the software path draws a DS1 object "
                                   "(render with and without objects differ) and the game "
                                   "differs: NPCs and the player move, animations run on "
                                   "the game's clock",
-    "random-block-variant": "floor and wall pixels that match exactly (or through the "
-                            "smooth light field) a render where the block is another one "
-                            "the game may pick for the same key (DS1EDIT_SW_BLOCK_VARIANT=k "
-                            "/ wk, k = 1 .. n - 1, n the largest candidate count, 12 here; "
-                            "used_by_game by rarity); the editor always shows the first "
-                            "highest-rarity block (misc.c). One variant per floor cell and "
-                            "per connected wall region, kept only when it makes more of "
-                            "the group consistent than the shipped block",
-    "game-units-and-animation": "connected regions the rules above leave that contain "
+    "random-block-variant": "floor and wall pixels that equal the game exactly, under "
+                            "the cell's one light model, in a render where the block is "
+                            "another one the game may pick for the same key "
+                            "(DS1EDIT_SW_BLOCK_VARIANT=k / wk, k = 1 .. n - 1, n the largest "
+                            "candidate count, 12 here; used_by_game by rarity); the editor "
+                            "always shows the first highest-rarity block (misc.c). One "
+                            "block and one light model per floor cell (per wall region), "
+                            "the pair that makes most pixels exact",
+    "game-units-and-animation": "pixels inside the boxes (grown by UNIT_REACH) around the "
                                 "pixels the game itself changed between the backbuffer and "
                                 "the frame presented straight after it: the player, NPCs, "
                                 "flames, the quest marker (the editor draws none of them "
@@ -958,6 +1074,7 @@ def load_game_capture(d=GAME_CAPTURE_DIR) -> dict:
         levels[_np.arange(256), rows[r]] |= _np.uint32(1 << r)
     levels[_np.arange(256), _np.arange(256)] |= _np.uint32(1 << 31)
     out["levels"] = levels
+    out["rows"] = rows
     out["member"] = levels != 0
     shown = Path(d) / "frame_town.png"      # the frame presented straight after
     if shown.is_file():
@@ -1028,43 +1145,63 @@ def register(world_idx, game_idx, lum, member, top=3):
     return best
 
 
-def block_light_levels(e, game, levels, block=LIGHT_BLOCK):
-    """The light level of each block: the darkness row most of its pixels allow
-    (a pixel adds one vote to every row that maps its software index to the
-    game's). Returns an H x W array of levels (0..31), -1 where no pixel votes."""
-    h, w = game.shape
-    lv = levels[e, game]
-    out = _np.full((h, w), -1, _np.int32)
-    for y0 in range(0, h, block):
-        for x0 in range(0, w, block):
-            m = lv[y0:y0 + block, x0:x0 + block].ravel()
-            m = m[m != 0]
-            if not len(m):
-                continue
-            votes = ((m[:, None] >> _np.arange(32, dtype=_np.uint32)[None, :]) & 1).sum(axis=0)
-            out[y0:y0 + block, x0:x0 + block] = int(votes.argmax())
-    return out
-
-
-def lit_consistent(e, game, levels, block_level, tol=LIGHT_TOLERANCE):
-    """1 where the game index is dark[L][e] for L within tol of the block level."""
-    lv = levels[e, game]
-    lo = _np.clip(block_level - tol, 0, 31)
-    hi = _np.clip(block_level + tol, 0, 31)
-    width = (hi - lo + 1).astype(_np.uint64)
-    window = (((_np.uint64(1) << width) - _np.uint64(1)) << lo.astype(_np.uint64))
-    return ((lv.astype(_np.uint64) & window) != 0) & (block_level >= 0)
-
-
-def _cells(h, w, origin, view):
-    """The DS1 cell (diamond) under each pixel of the view, as one key."""
+def _cell_geometry(h, w, origin, view):
+    """Per pixel of the view: the DS1 cell (diamond) under it, as one key, and
+    the pixel's position (u, v) in [0, 1) inside the cell's 160 x 80 box, the
+    box the game's corner lights span."""
     vx, vy = view
-    mx = _np.arange(w)[None, :] + vx + origin[0] - 80
-    my = _np.arange(h)[:, None] + vy + origin[1] - 40
-    cx = _np.floor((mx / 80.0 + my / 40.0) / 2.0 + 0.5).astype(_np.int64)
-    cy = _np.floor((my / 40.0 - mx / 80.0) / 2.0 + 0.5).astype(_np.int64)
+    mx = (_np.arange(w)[None, :] + vx + origin[0]).astype(_np.float64)
+    my = (_np.arange(h)[:, None] + vy + origin[1]).astype(_np.float64)
+    cx = _np.floor(((mx - 80) / 80.0 + (my - 40) / 40.0) / 2.0 + 0.5).astype(_np.int64)
+    cy = _np.floor(((my - 40) / 40.0 - (mx - 80) / 80.0) / 2.0 + 0.5).astype(_np.int64)
     cx, cy = _np.broadcast_to(cx, (h, w)), _np.broadcast_to(cy, (h, w))
-    return (cx - cx.min()) * (int(cy.max() - cy.min()) + 1) + (cy - cy.min())
+    ax = (cx - cy) * 80
+    ay = (cx + cy) * 40
+    u = _np.clip((_np.broadcast_to(mx, (h, w)) - ax) / 160.0, 0, 1)
+    v = _np.clip((_np.broadcast_to(my, (h, w)) - ay) / 80.0, 0, 1)
+    key = (cx - cx.min()) * (int(cy.max() - cy.min()) + 1) + (cy - cy.min())
+    return key, u, v
+
+
+def light_rows(model, u, v):
+    """The darkness row of each pixel under a light model: ("flat", L) or
+    ("gouraud", tl, tr, br, bl), the corner rows interpolated bilinearly
+    across the box and rounded, as the software path's Gouraud blit does."""
+    if model[0] == "flat":
+        return _np.full(u.shape, model[1], _np.int64)
+    _, tl, tr, br, bl = model
+    r = (tl * (1 - u) * (1 - v) + tr * u * (1 - v) + br * u * v + bl * (1 - u) * v)
+    return _np.clip(_np.floor(r + 0.5), 0, 31).astype(_np.int64)
+
+
+def fit_light(e, g, u, v, rows, span=LIGHT_SEARCH):
+    """The light model that makes most pixels exact (rows[row][e] == g): the
+    flat row first (D2 lights a block flat when its corner lights differ by
+    less than 10), then the four corner rows (Gouraud), each searched within
+    `span` of the flat row. Returns (exact count, exact mask, model)."""
+    counts = [(rows[L][e] == g).sum() for L in range(32)]
+    L = int(_np.argmax(counts))
+    best_model = ("flat", L)
+    best_ok = rows[L][e] == g
+    best = int(best_ok.sum())
+    corners = [L, L, L, L]
+    for _ in range(6):
+        improved = False
+        for ci in range(4):
+            for val in range(max(0, L - span), min(31, L + span) + 1):
+                if val == corners[ci]:
+                    continue
+                trial = list(corners)
+                trial[ci] = val
+                ok = rows[light_rows(("gouraud", *trial), u, v), e] == g
+                k = int(ok.sum())
+                if k > best:
+                    best, best_ok, corners = k, ok, trial
+                    best_model = ("gouraud", *trial)
+                    improved = True
+        if not improved:
+            break
+    return best, best_ok, best_model
 
 
 def race_rows(changed):
@@ -1087,99 +1224,79 @@ def race_rows(changed):
     return out
 
 
-def smooth_levels(level):
-    """The block levels as a smooth field: each block takes the median of its
-    3 x 3 block neighbourhood (blocks without a level ignored), so a lone
-    block that voted for a wrong level follows its neighbours."""
-    h, w = level.shape
-    b = LIGHT_BLOCK
-    bl = level[::b, ::b].astype(_np.float64)
-    bl[bl < 0] = _np.nan
-    out = bl.copy()
-    for y in range(bl.shape[0]):
-        for x in range(bl.shape[1]):
-            win = bl[max(0, y - 1):y + 2, max(0, x - 1):x + 2]
-            if _np.isfinite(win).any():
-                out[y, x] = _np.nanmedian(win)
-    out = _np.where(_np.isfinite(out), _np.round(out), -1).astype(_np.int32)
-    return _np.repeat(_np.repeat(out, b, axis=0), b, axis=1)[:h, :w]
+def _explain_groups(free, group, u, v, e, game, rows, variants, min_pixels, rng=None,
+                    accept=0.0, stats=None):
+    """For each group of free pixels: the render (the shipped one or one block
+    variant) and light model that make most of them exact. Returns
+    (lit mask: exact under a light model with the shipped block's index,
+    variant mask: exact only with the variant's index, chosen variant per
+    pixel). rng: a null test -- pick the variant at random instead."""
+    lit = _np.zeros(free.shape, bool)
+    var = _np.zeros(free.shape, bool)
+    keys = _np.unique(group[free])
+    renders = [e] + list(variants)
+    for k in keys:
+        sel = free & (group == k)
+        n = int(sel.sum())
+        if n < min_pixels:
+            continue
+        gg = game[sel]
+        uu, vv = u[sel], v[sel]
+        if rng is not None:
+            choice = int(rng.integers(1, len(renders))) if len(renders) > 1 else 0
+            cands = [choice]
+        else:
+            cands = range(len(renders))
+        # rank the candidates on their best flat row, refine the two best with
+        # the Gouraud corners (the flat score bounds how far a block is off)
+        flat = []
+        for ri in cands:
+            ee = renders[ri][sel]
+            if ri > 0 and (ee == e[sel]).all():
+                continue
+            flat.append((max(int((rows[L][ee] == gg).sum()) for L in range(32)), ri, ee))
+        flat.sort(key=lambda t: -t[0])
+        best = None
+        for _, ri, ee in flat[:2]:
+            cnt, ok, model = fit_light(ee, gg, uu, vv, rows)
+            if best is None or cnt > best[0]:
+                best = (cnt, ok, ri, ee)
+        if best is None or best[0] == 0:
+            continue
+        cnt, ok, ri, ee = best
+        if stats is not None:
+            stats.append((n, cnt / n, ri))
+        if cnt < accept * n:
+            continue                  # the block and light do not explain the group
+        idx = _np.flatnonzero(sel.ravel())
+        okv = _np.zeros(free.size, bool)
+        okv[idx[ok]] = True
+        okv = okv.reshape(free.shape)
+        if ri == 0:
+            lit |= okv
+        else:
+            same = _np.zeros(free.size, bool)
+            same[idx] = ee == e[sel]
+            same = same.reshape(free.shape)
+            lit |= okv & same
+            var |= okv & ~same
+    return lit, var
 
 
-def _choose_variants(base, game, member, usable, group, variants):
-    """Per group (a floor cell, or a region of wall pixels), the block variant
-    that makes the most of the group's pixels consistent with the game, when
-    it beats the current render on the pixels it changes; the chosen variant
-    replaces the render on those pixels (all of them, so the light field and
-    the verdict see the whole block)."""
-    out = base.copy()
-    if not variants:
-        return out
-    ngroups = int(group.max()) + 1
-    g = group[usable]
-    cur_ok = member[base, game]
-    gain = []
-    for v in variants:
-        dep = (v != base) & usable
-        ok_v = member[v, game] & dep
-        ok_b = cur_ok & dep
-        gain.append(_np.bincount(group[dep], weights=ok_v[dep].astype(_np.float64) -
-                                 ok_b[dep].astype(_np.float64), minlength=ngroups))
-    gain = _np.stack(gain)
-    choice = gain.argmax(axis=0)
-    win = gain.max(axis=0) > 0
-    for k, v in enumerate(variants):
-        sel = usable & (v != base) & (win & (choice == k))[group]
-        out[sel] = v[sel]
-    del g
-    return out
-
-
-def _pick_render(cand, group, ok_by_k):
-    """Per group (cell or region), the variant k that explains most candidate
-    pixels; returns k at each candidate pixel it explains, -1 elsewhere."""
-    out = _np.full(cand.shape, -1, _np.int32)
-    if not ok_by_k or not cand.any():
-        return out
-    g = group[cand]
-    ngroups = int(group.max()) + 1
-    counts = _np.stack([_np.bincount(g, weights=ok[cand].astype(_np.float64),
-                                     minlength=ngroups) for ok in ok_by_k])
-    choice = counts.argmax(axis=0)
-    has = counts.max(axis=0) > 0
-    for k, ok in enumerate(ok_by_k):
-        sel = cand & ok & (has & (choice == k))[group]
-        out[sel] = k
-    return out
-
-
-def _pick_variants(free, group, ok_by_k):
-    """Per group (cell or region), the variant that explains most free pixels;
-    returns the mask of free pixels it explains exactly."""
-    best = _np.zeros(free.shape, bool)
-    if not ok_by_k:
-        return best
-    g = group[free]
-    ngroups = int(group.max()) + 1
-    counts = _np.stack([_np.bincount(g, weights=ok[free].astype(_np.float64),
-                                     minlength=ngroups) for ok in ok_by_k])
-    choice = counts.argmax(axis=0)
-    has = counts.max(axis=0) > 0
-    for k, ok in enumerate(ok_by_k):
-        sel = has & (choice == k)
-        best |= free & ok & sel[group]
-    return best
-
-
-def classify_game_frame(game, world, world_noobj, levels, origin, view, rects=GAME_UI_RECTS,
+def classify_game_frame(game, world, world_noobj, rows, origin, view, rects=GAME_UI_RECTS,
                         panel_row=GAME_PANEL_ROW, changed=None, floor_variants=(),
-                        wall_variants=()):
+                        wall_variants=(), null_rng=None, accept=0.0, stats=None):
     """Per-rule pixel counts of the game frame against the software view.
 
     game: H x W game indices; world, world_noobj: the software renders (whole
     map, with and without objects); floor_variants / wall_variants: the same
-    render with the k-th alternative block per cell; levels[software, game]:
-    the bitmask of darkness rows mapping one to the other; origin: the map
-    pixel of world[0, 0]; view: (x, y) of the game frame in world."""
+    render with the k-th alternative block; rows: the live darkness rows
+    (32 x 256, row 31 = identity); origin: the map pixel of world[0, 0];
+    view: (x, y) of the game frame in world. null_rng: run the null test
+    (random variant per group instead of the best one). accept: a group's
+    block and light model are kept only when they make at least this share
+    of its not-yet-exact pixels exact; stats collects (pixels, share, render)
+    per group."""
     from collections import OrderedDict
     h, w = game.shape
     vx, vy = view
@@ -1196,8 +1313,8 @@ def classify_game_frame(game, world, world_noobj, levels, origin, view, rects=GA
         free[m] = False
         cls[m] = rule
 
-    rows = _np.arange(h)[:, None]
-    take(_np.broadcast_to(rows >= panel_row, (h, w)), "ui-panel")
+    rowsx = _np.arange(h)[:, None]
+    take(_np.broadcast_to(rowsx >= panel_row, (h, w)), "ui-panel")
     ui = _np.zeros((h, w), bool)
     for x0, y0, x1, y1 in rects.values():
         ui[y0:y1, x0:x1] = True
@@ -1207,34 +1324,36 @@ def classify_game_frame(game, world, world_noobj, levels, origin, view, rects=GA
     race = race_rows(changed)
     take(_np.broadcast_to(race[:, None], (h, w)), "capture-race-rows")
     changed = changed & ~race[:, None]
-    # which render explains each pixel best: the shipped one, or a block
-    # variant (picked per floor cell / per wall region on any darkness row);
-    # the light field is then estimated on that choice, so a variant cell does
-    # not drag its blocks' light level, and every pixel is judged on it
-    member = levels != 0
-    vf = [v[crop] for v in floor_variants]
-    vw = [v[crop] for v in wall_variants]
-    world_px = free & (e == e0)
-    cells = _cells(h, w, origin, view)
-    best = _choose_variants(e, game, member, world_px, cells, vf)
-    dep = _np.zeros((h, w), bool)
-    for v in vw:
-        dep |= v != e
-    best = _choose_variants(best, game, member, world_px, _label(dep), vw)
-    pick_f = _np.where(best != e, 0, -1)
-    pick_w = pick_f
-    level = smooth_levels(block_light_levels(best, game, levels))
     take(game == e, "exact")
-    take(lit_consistent(e, game, levels, level), "game-lighting")
+    # floors: per cell, the render and light model that make most pixels
+    # exact (variant chosen first, light judged on it)
+    key, u, v = _cell_geometry(h, w, origin, view)
+    usable = free & (e == e0)
+    vf = [x[crop] for x in floor_variants]
+    lit, var = _explain_groups(usable, key, u, v, e, game, rows, vf, GROUP_MIN, null_rng,
+                               accept, stats)
+    take(lit, "game-lighting")
+    take(var, "random-block-variant")
+    # walls (and whatever else is left): per connected region, the same with
+    # the wall variants and a light model over the region's box
+    rest = free & (e == e0)
+    lab = _label(rest)
+    if lab.max():
+        ys, xs = _np.indices((h, w))
+        bb_x0 = _np.full(lab.max() + 1, w); bb_x1 = _np.zeros(lab.max() + 1)
+        bb_y0 = _np.full(lab.max() + 1, h); bb_y1 = _np.zeros(lab.max() + 1)
+        _np.minimum.at(bb_x0, lab.ravel(), xs.ravel()); _np.maximum.at(bb_x1, lab.ravel(), xs.ravel())
+        _np.minimum.at(bb_y0, lab.ravel(), ys.ravel()); _np.maximum.at(bb_y1, lab.ravel(), ys.ravel())
+        ru = (xs - bb_x0[lab]) / _np.maximum(bb_x1[lab] - bb_x0[lab], 1)
+        rv = (ys - bb_y0[lab]) / _np.maximum(bb_y1[lab] - bb_y0[lab], 1)
+        vw = [x[crop] for x in wall_variants]
+        lit, var = _explain_groups(rest, lab, ru, rv, e, game, rows, vw, GROUP_MIN,
+                                   null_rng, accept, stats)
+        take(lit, "game-lighting")
+        take(var, "random-block-variant")
     take(e != e0, "units-and-animated-objects")
-    var = best != e
-    take(var & ((best == game) | lit_consistent(best, game, levels, level)),
-         "random-block-variant")
-    left = free.copy()
-    if left.any() and changed.any():
-        lab = _label(left)
-        hit = _np.unique(lab[changed & left])
-        take(_np.isin(lab, hit[hit > 0]), "game-units-and-animation")
+    if changed.any():
+        take(_unit_boxes(changed), "game-units-and-animation")
     counts["residual"] = int(free.sum())
     regions = []
     if free.any():
@@ -1245,7 +1364,28 @@ def classify_game_frame(game, world, world_noobj, levels, origin, view, rects=GA
                                                            int(xs.max()) + 1, int(ys.max()) + 1]})
         regions.sort(key=lambda r: -r["pixels"])
     return {"counts": dict(counts), "regions": regions[:40], "region_count": len(regions),
-            "classes": cls, "light_level": level, "best": best}
+            "classes": cls}
+
+
+def _unit_boxes(changed, reach=UNIT_REACH):
+    """The boxes around the groups of pixels the game itself changed."""
+    h, w = changed.shape
+    grown = changed.copy()
+    for _ in range(reach):
+        g2 = grown.copy()
+        g2[1:, :] |= grown[:-1, :]
+        g2[:-1, :] |= grown[1:, :]
+        g2[:, 1:] |= grown[:, :-1]
+        g2[:, :-1] |= grown[:, 1:]
+        grown = g2
+    lab = _label(grown)
+    out = _np.zeros((h, w), bool)
+    for k in range(1, int(lab.max()) + 1):
+        ys, xs = _np.nonzero((lab == k) & changed)
+        if len(ys):
+            out[max(0, ys.min() - reach):ys.max() + reach + 1,
+                max(0, xs.min() - reach):xs.max() + reach + 1] = True
+    return out
 
 
 def _label(mask):
@@ -1368,21 +1508,51 @@ def game_truth(exe, archives, out: Path, capture_dir=GAME_CAPTURE_DIR) -> dict:
         return C.seal(rec)
     rec["block_variants"] = {"candidates": nvar, "floor_renders": len(floors),
                              "wall_renders": len(walls)}
-    res = classify_game_frame(game, world, world_noobj, cap["levels"], origin,
-                              (reg["x"], reg["y"]), changed=cap.get("changed"),
-                              floor_variants=floors, wall_variants=walls)
+    kw = dict(changed=cap.get("changed"), floor_variants=floors, wall_variants=walls)
+    claimed = ("exact", "game-lighting", "random-block-variant")
+    # null views: the frame placed a few pixels off, where no block and no
+    # light can be right; their best groups set the acceptance threshold
+    null_views = [(f"view off by {dx},{dy}", (reg["x"] + dx, reg["y"] + dy))
+                  for dx, dy in NULL_OFFSETS
+                  if 0 <= reg["x"] + dx <= world.shape[1] - GAME_W and
+                  0 <= reg["y"] + dy <= world.shape[0] - GAME_H]
+    nulls, shares = {}, []
+    for name, view2 in null_views:
+        st = []
+        rn = classify_game_frame(game, world, world_noobj, cap["rows"], origin, view2,
+                                 stats=st, **kw)
+        shares += [t[1] for t in st]
+        nulls[name] = {"unthresholded": {k: rn["counts"][k] for k in claimed},
+                       "best_group_share": round(max([t[1] for t in st] or [0]), 4)}
+    accept = min(1.0, max(shares or [0.0]) + ACCEPT_MARGIN)
+    rec["acceptance"] = {"share": round(accept, 4), "from": "max null group share + margin",
+                         "margin": ACCEPT_MARGIN}
+    stats = []
+    res = classify_game_frame(game, world, world_noobj, cap["rows"], origin,
+                              (reg["x"], reg["y"]), accept=accept, stats=stats, **kw)
+    rec["groups"] = {"fitted": len(stats), "accepted": sum(1 for t in stats if t[1] >= accept)}
+    for name, view2 in null_views:
+        rn = classify_game_frame(game, world, world_noobj, cap["rows"], origin, view2,
+                                 accept=accept, **kw)
+        nulls[name]["thresholded"] = {k: rn["counts"][k] for k in claimed}
+    rn = classify_game_frame(game, world, world_noobj, cap["rows"], origin,
+                             (reg["x"], reg["y"]), accept=accept,
+                             null_rng=_np.random.default_rng(13), **kw)
+    nulls["random variant per group"] = {"thresholded": {k: rn["counts"][k] for k in claimed}}
+    rec["null_tests"] = nulls
     _save_game_truth_images(out, cap["palette"], game, world[reg["y"]:reg["y"] + GAME_H,
                                                              reg["x"]:reg["x"] + GAME_W],
                             res["classes"])
     _np.savez_compressed(out / "game-truth-planes.npz", game=game, software=world[
-        reg["y"]:reg["y"] + GAME_H, reg["x"]:reg["x"] + GAME_W], best=res["best"],
-        light_level=res["light_level"], classes=_np.array(
+        reg["y"]:reg["y"] + GAME_H, reg["x"]:reg["x"] + GAME_W],
+        classes=_np.array(
             [list(GAME_RULES).index(k) if k else -1 for k in res["classes"].ravel()],
             dtype=_np.int8).reshape(GAME_H, GAME_W))
     rec["counts"] = res["counts"]
     rec["residual_regions"] = res["regions"]
     rec["residual_region_count"] = res["region_count"]
-    rec["light"] = {"block": LIGHT_BLOCK, "tolerance": LIGHT_TOLERANCE}
+    rec["light"] = {"model": "flat or Gouraud (4 corner rows) per floor cell / wall region",
+                    "corner_search": LIGHT_SEARCH, "group_min": GROUP_MIN}
     rec["status"] = "pass" if res["counts"]["residual"] == 0 else "mismatch"
     return C.seal(rec)
 

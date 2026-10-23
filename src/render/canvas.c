@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits.h>
 #include <string.h>
 
 #include "core/file_replace.h"
@@ -544,6 +545,104 @@ void canvas_dump_abort(DS1_CANVAS_DUMP *d)
    d->ok = 0;
 }
 
+/* ---- blend log ------------------------------------------------------------ */
+
+void canvas_blend_log_reset(DS1_BLEND_LOG *log)
+{
+   if (log == NULL)
+      return;
+   log->n = 0;
+   log->failed = 0;
+   log->tables = 0;
+   log->y_off = 0;
+   log->width = 0;
+   log->keep_y0 = INT32_MIN;
+   log->keep_y1 = INT32_MAX;
+}
+
+void canvas_blend_log_table(DS1_BLEND_LOG *log, const uint8_t *table, uint8_t id)
+{
+   if ((log == NULL) || (table == NULL) || (log->tables >= 16))
+      return;
+   log->table[log->tables] = table;
+   log->id[log->tables] = id;
+   log->tables++;
+}
+
+static uint8_t blend_log_id(const DS1_BLEND_LOG *log, const uint8_t *table)
+{
+   int i;
+
+   for (i = 0; i < log->tables; i++)
+      if (log->table[i] == table)
+         return log->id[i];
+   return 255;
+}
+
+static void blend_log_add(DS1_BLEND_LOG *log, int64_t row, int64_t col, uint8_t id,
+                          uint8_t src, uint8_t dst)
+{
+   uint64_t px;
+   uint8_t *r;
+
+   if ((row < log->keep_y0) || (row >= log->keep_y1) || log->failed)
+      return;
+   if (log->n == log->cap)
+   {
+      size_t   cap = log->cap ? log->cap * 2 : 65536;
+      uint8_t *p = (uint8_t *) realloc(log->rec, cap * 8);
+
+      if (p == NULL)
+      {
+         log->failed = 1;
+         return;
+      }
+      log->rec = p;
+      log->cap = cap;
+   }
+   px = (uint64_t) (row + log->y_off) * (uint64_t) log->width + (uint64_t) col;
+   r = log->rec + log->n * 8;
+   r[0] = (uint8_t) px;
+   r[1] = (uint8_t) (px >> 8);
+   r[2] = (uint8_t) (px >> 16);
+   r[3] = (uint8_t) (px >> 24);
+   r[4] = id;
+   r[5] = src;
+   r[6] = dst;
+   r[7] = 0;
+   log->n++;
+}
+
+int canvas_blend_log_write(const DS1_BLEND_LOG *log, const char *path)
+{
+   static const uint8_t magic[8] = { 'D', 'S', '1', 'B', 'L', 'O', 'G', '1' };
+   uint8_t hdr[12];
+   FILE   *f;
+   int     ok;
+
+   if ((log == NULL) || (path == NULL) || log->failed || (log->n > 0xFFFFFFFFu))
+      return 0;
+   memcpy(hdr, magic, 8);
+   put_le32(hdr + 8, (uint32_t) log->n);
+   f = fopen(path, "wb");
+   if (f == NULL)
+      return 0;
+   ok = (fwrite(hdr, 1, sizeof(hdr), f) == sizeof(hdr)) &&
+        ((log->n == 0) || (fwrite(log->rec, 8, log->n, f) == log->n));
+   if (fclose(f) != 0)
+      ok = 0;
+   return ok;
+}
+
+void canvas_blend_log_free(DS1_BLEND_LOG *log)
+{
+   if (log == NULL)
+      return;
+   free(log->rec);
+   log->rec = NULL;
+   log->n = log->cap = 0;
+}
+
 /* ---- RLE blits ------------------------------------------------------------ */
 
 /* One clipped run of n source pixels is written through a per-mode function,
@@ -680,7 +779,19 @@ static void blit_rle_row(DS1_CANVAS *cv, const DS1_RLE *spr, int32_t sy, int64_t
          int64_t dx0 = flip ? d0 - lo : d0 + lo;        /* where pixel `lo` lands */
          int64_t low = flip ? dx0 - (m - 1) : dx0;      /* leftmost written pixel */
 
+         uint8_t before[256];
+         int     k, logged = (cv->log != NULL) && (tag == CANVAS_TAG_TABLE) && (tb != NULL);
+
+         for (k = 0; logged && (k < m); k++)
+            before[k] = drow[flip ? dx0 - k : dx0 + k];
          run(drow + dx0, p + lo, m, flip ? -1 : 1, tb);
+         if (logged)
+         {
+            uint8_t id = blend_log_id(cv->log, tb->t1);
+
+            for (k = 0; k < m; k++)
+               blend_log_add(cv->log, dy, flip ? dx0 - k : dx0 + k, id, p[lo + k], before[k]);
+         }
          if (trow != NULL)
             memset(trow + low, tag, (size_t) m);
          mark(cv, (size_t) dy * (size_t) cv->stride + (size_t) low, (size_t) m, tag);

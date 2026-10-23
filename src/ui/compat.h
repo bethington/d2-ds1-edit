@@ -128,7 +128,9 @@ static inline void a5_draw_sprite(ALLEGRO_BITMAP *dst, ALLEGRO_BITMAP *src, int 
  * (0.5, 0.5) it samples (k + 0.5) * N + 0.5, the centre of texel
  * N*k + N/2: the same texel Allegro's memory-bitmap drawer (which gets no
  * offset) and the software renderer (SC_ZOOM_CENTRE) take, on every device.
- * 0 when not minifying or when drawing into a memory bitmap. */
+ * 0 when not minifying or when drawing into a memory bitmap. The zooms are
+ * 1:N with N even (2..16); for odd N, (k + 0.5) * N is already a texel centre
+ * and this offset would move the sample by half a texel. */
 static inline float a5_src_bias(float src_size, float dst_size)
 {
     ALLEGRO_BITMAP *target = al_get_target_bitmap();

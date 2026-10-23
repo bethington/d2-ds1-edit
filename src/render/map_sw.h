@@ -89,7 +89,11 @@ typedef struct MAP_SW_CONTEXT
    (map_sw_read_env); DS1EDIT_SW_COVERAGE=1 adds the coverage planes to the
    software canvases and their dumps (map_sw_dump_planes);
    DS1EDIT_SW_PALETTE_OUT=<path> writes the presented palette (256 x RGB) at
-   the first prepare_context. */
+   the first prepare_context; DS1EDIT_SW_BLEND_LOG=<path> writes every table
+   write of the last frame (or of the whole banded picture) with the GPU-
+   formula table's id (blend modes 0-4 and 6, 7 the 50 % tint, 8 and 9 the
+   unit-shadow tints L = 10, 28; 255 any other table), source and replaced
+   destination (canvas.h DS1_BLEND_LOG), so the gate replays stacks. */
 #define MAP_SW_COMPAT_PASS1_INTERLEAVE   (1u << 0)  /* editor-pass1-interleave            */
 #define MAP_SW_COMPAT_LAYER_ORDER_PROP1  (1u << 1)  /* editor-layer-order-prop1           */
 #define MAP_SW_COMPAT_ROOF_TILE_MAJOR    (1u << 2)  /* roof-layer-major                   */

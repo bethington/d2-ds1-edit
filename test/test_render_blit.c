@@ -512,6 +512,56 @@ void test_coverage_counts_layers_and_blend_depth(void)
    rle_free(&r);
 }
 
+/* The blend log records every table write: the pixel, the table's id, the
+   source and the destination it replaced (stacks replay from it); opaque
+   writes are not logged; rows outside [keep_y0, keep_y1) are dropped. */
+void test_blend_log_records_table_writes(void)
+{
+   DS1_BLEND_LOG log;
+   DS1_RLE r = make_sprite(k_small, 3, 2);
+   static uint8_t other[256 * 256];
+   int i;
+
+   memset(&log, 0, sizeof(log));
+   canvas_blend_log_reset(&log);
+   log.width = W;
+   canvas_blend_log_table(&log, s_cmap, 4);
+   for (i = 0; i < 256 * 256; i++)
+      s_cmap[i] = (uint8_t) ((i >> 8) + 1);           /* dst + 1 */
+   s_cv.log = &log;
+   canvas_blit_rle(&s_cv, &r, 2, 1, 0);               /* opaque: nothing logged */
+   TEST_ASSERT_EQUAL_size_t(0, log.n);
+   canvas_blit_rle_cmap(&s_cv, &r, 2, 1, 0, s_cmap);
+   TEST_ASSERT_EQUAL_size_t(3, log.n);                /* (2,1) (4,1) (3,2) */
+   TEST_ASSERT_EQUAL_UINT32(1 * W + 2, log.rec[0] | (log.rec[1] << 8));
+   TEST_ASSERT_EQUAL_HEX8(4, log.rec[4]);
+   TEST_ASSERT_EQUAL_HEX8(1, log.rec[5]);             /* source index */
+   TEST_ASSERT_EQUAL_HEX8(1, log.rec[6]);             /* replaced: the opaque 1 */
+   canvas_blit_rle_cmap(&s_cv, &r, 2, 1, 1, other);   /* flipped, unknown table */
+   TEST_ASSERT_EQUAL_size_t(6, log.n);
+   TEST_ASSERT_EQUAL_HEX8(255, log.rec[3 * 8 + 4]);
+   TEST_ASSERT_EQUAL_UINT32(1 * W + 4, log.rec[3 * 8] | (log.rec[3 * 8 + 1] << 8));
+   TEST_ASSERT_EQUAL_HEX8(1, log.rec[3 * 8 + 5]);     /* source pixel 0 lands at x 4 */
+   log.keep_y0 = 2;                                    /* row 1 dropped now */
+   canvas_blit_rle_cmap(&s_cv, &r, 2, 1, 0, s_cmap);
+   TEST_ASSERT_EQUAL_size_t(7, log.n);
+   TEST_ASSERT_EQUAL_INT(1, canvas_blend_log_write(&log, "test_render_blit_log.bin"));
+   {
+      FILE *f = fopen("test_render_blit_log.bin", "rb");
+      uint8_t hdr[12];
+
+      TEST_ASSERT_NOT_NULL(f);
+      TEST_ASSERT_EQUAL_size_t(12, fread(hdr, 1, 12, f));
+      fclose(f);
+      TEST_ASSERT_EQUAL_MEMORY("DS1BLOG1", hdr, 8);
+      TEST_ASSERT_EQUAL_HEX8(7, hdr[8]);
+   }
+   remove("test_render_blit_log.bin");
+   s_cv.log = NULL;
+   canvas_blend_log_free(&log);
+   rle_free(&r);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
@@ -533,5 +583,6 @@ int main(void)
    RUN_TEST(test_gouraud_walk_matches_the_reference_formula);
    RUN_TEST(test_masked_opaque_sprite_writes_exactly_the_mask);
    RUN_TEST(test_coverage_counts_layers_and_blend_depth);
+   RUN_TEST(test_blend_log_records_table_writes);
    return UNITY_END();
 }

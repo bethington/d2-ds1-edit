@@ -281,6 +281,9 @@ static int      s_env_coverage = 0;
 static int      s_env_block_variant = 0;
 static int      s_env_variant_walls = 0;
 static char     s_env_palette_out[512];
+static char     s_env_blend_log[512];
+static DS1_BLEND_LOG s_blend_log;
+static int      s_in_banded = 0;
 
 void map_sw_read_env(void)
 {
@@ -317,6 +320,8 @@ void map_sw_read_env(void)
    if (s_env_block_variant)
       printf("map_sw: block-variant %d %s (test hook: the output is not the shipped one)\n",
              s_env_block_variant, s_env_variant_walls ? "walls" : "floors");
+   env = getenv("DS1EDIT_SW_BLEND_LOG");
+   snprintf(s_env_blend_log, sizeof(s_env_blend_log), "%s", (env != NULL) ? env : "");
    env = getenv("DS1EDIT_SW_PALETTE_OUT");
    snprintf(s_env_palette_out, sizeof(s_env_palette_out), "%s", (env != NULL) ? env : "");
    env = getenv("DS1EDIT_SW_COVERAGE");
@@ -1878,6 +1883,27 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
    v.compat = ctx->gpu_compat;
    sw_report_variant_groups(ctx, d);
    wpreview_get_visible_tile_bounds(ds1_idx, &v.x0, &v.x1, &v.y0, &v.y1);
+   if (s_env_blend_log[0])
+   {
+      /* the GPU-formula tables by id (renderer_parity.py replays them) */
+      if (!s_in_banded)
+         canvas_blend_log_reset(&s_blend_log);
+      s_blend_log.tables = 0;
+      if (ctx->compat != NULL)
+      {
+         int m;
+
+         for (m = 0; m < 7; m++)
+            if (m != 5)
+               canvas_blend_log_table(&s_blend_log, ctx->compat->blend[m], (uint8_t) m);
+         canvas_blend_log_table(&s_blend_log, ctx->compat->tint50, 7);
+         canvas_blend_log_table(&s_blend_log, ctx->compat->shade[0], 8);
+         canvas_blend_log_table(&s_blend_log, ctx->compat->shade[1], 9);
+      }
+      if (!s_in_banded)
+         s_blend_log.width = cv->w;
+      cv->log = &s_blend_log;
+   }
    if (ctx->hide_objects == 1)
       s_bin_w = s_bin_h = 0;              /* no bin holds an object */
    else
@@ -1902,6 +1928,12 @@ void map_sw_draw_view(DS1_CANVAS *cv, int ds1_idx, const MAP_SW_CONTEXT *ctx, in
       sw_pass_special(cv, ctx, &v);
    if (!ctx->hide_objects)
       sw_pass_oob_objects(cv, ctx, ds1_idx);
+   if (cv->log != NULL)
+   {
+      cv->log = NULL;
+      if (!s_in_banded && !canvas_blend_log_write(&s_blend_log, s_env_blend_log))
+         fprintf(stderr, "render: could not write the blend log %s\n", s_env_blend_log);
+   }
 }
 
 /* ---- banded rendering ------------------------------------------------------- */
@@ -2127,11 +2159,21 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
    if (!canvas_create(&cv, w, (int32_t) (band_h + 2 * margin), with_tags))
       return 0;
    s_last_band_pixels = ((int64_t) band_h + 2 * margin) * w * canvas_plane_count(with_tags);
+   if (s_env_blend_log[0])
+   {
+      canvas_blend_log_reset(&s_blend_log);
+      s_blend_log.width = w;
+      s_in_banded = 1;
+   }
    for (y = 0; ok && (y < h); y += rows)
    {
       rows = (h - y < band_h) ? h - y : band_h;
       top_m = (y < margin) ? y : (int32_t) margin;
       bot_m = (h - y - rows < margin) ? h - y - rows : (int32_t) margin;
+      /* the blend log keeps the band's own rows, in picture rows */
+      s_blend_log.y_off = (int64_t) y - top_m;
+      s_blend_log.keep_y0 = top_m;
+      s_blend_log.keep_y1 = top_m + rows;
       glb_ds1edit.win_preview.x0 = x0;
       glb_ds1edit.win_preview.y0 = y0 + y - top_m;
       glb_ds1edit.win_preview.w = w;
@@ -2151,6 +2193,12 @@ int map_sw_render_banded(int ds1_idx, const MAP_SW_CONTEXT *ctx, int32_t x0, int
       ok = fn(&view, y, user);
    }
    canvas_destroy(&cv);
+   if (s_in_banded)
+   {
+      s_in_banded = 0;
+      if (ok && !canvas_blend_log_write(&s_blend_log, s_env_blend_log))
+         fprintf(stderr, "render: could not write the blend log %s\n", s_env_blend_log);
+   }
    glb_ds1edit.win_preview = saved_view;
    glb_config.screen.width = saved_w;
    glb_config.screen.height = saved_h;

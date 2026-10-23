@@ -185,21 +185,68 @@ class ColourTableTests(_Base):
                    [10, 40, 70, 101], [0, 0, 0, 1], [0, 0, 0, 1])
         self.assertEqual("pass", self.cmp(palette=pal)["status"])
 
-    def test_stacked_blends_are_bounded_by_depth_times_the_radius(self):
-        R = rp.quantisation_radius(self.pal)
-        self.assertEqual(1, R)                  # a grey ramp: every grey is an entry, +-0.5
-        write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
-                                             (103, 103, 103)])
-        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
-                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 3])   # 3 off, depth 3
-        r = self.cmp(palette=self.pal)
+    def stack(self, layers, base=100):
+        """A two-or-more-blend stack on pixel 3: the canvas index the compat
+        tables give, the GPU colour the formulas give, and its blend log."""
+        np = rp._np
+        tabs = rp.compat_tables(self.pal)
+        idx, rgb = base, self.pal[base].astype(np.int32)
+        recs = []
+        for bid, src in layers:
+            recs.append((3, bid, src, idx))
+            idx = int(tabs[bid][idx * 256 + src])
+            rgb = rp._round8(rp.gpu_blend(bid, self.pal[src], rgb))
+        return idx, tuple(int(v) for v in rgb), recs
+
+    def write_log(self, recs):
+        with open(self.d / "blend.log", "wb") as f:
+            f.write(b"DS1BLOG1" + struct.pack("<I", len(recs)))
+            for px, bid, src, dst in recs:
+                f.write(struct.pack("<IBBBB", px, bid, src, dst, 0))
+
+    def stacked_case(self, idx, gpu_rgb, recs, depth):
+        gpu = [(10, 10, 10), (40, 40, 40), (70, 70, 70), gpu_rgb]
+        write_png(self.d / "gpu.png", 2, 2, gpu)
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), tuple(self.pal[idx])],
+                   [10, 40, 70, idx], [0, 0, 0, 1], [0, 0, 0, depth])
+        self.write_log(recs)
+        return self.cmp(palette=self.pal, blend_log=self.d / "blend.log")
+
+    def test_a_stack_replays_exactly_from_the_blend_log(self):
+        idx, rgb, recs = self.stack([(1, 201), (4, 77), (8, 0)])
+        bumped = (rgb[0] + 2, rgb[1], rgb[2])    # 2 off: within 3 blends' rounding
+        r = self.stacked_case(idx, bumped, recs, 3)
         self.assertEqual("pass", r["status"], r)
         self.assertEqual(1, r["table"]["stacked"])
-        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), (100, 100, 100)],
-                   [10, 40, 70, 100], [0, 0, 0, 1], [0, 0, 0, 2])   # 3 off, depth 2
-        r = self.cmp(palette=self.pal)
+
+    def test_a_wrong_stacked_pixel_fails(self):
+        idx, rgb, recs = self.stack([(1, 201), (4, 77)])
+        # the GPU drew something else: 3 off after 2 blends
+        r = self.stacked_case(idx, (rgb[0] + 3, rgb[1], rgb[2]), recs, 2)
         self.assertEqual("mismatch", r["status"])
-        self.assertEqual(1, r["table"]["stacked_failed"])
+        self.assertEqual({"5": 1}, r["table"]["stacked_reasons"])
+        # the canvas holds an index the replayed tables do not give
+        r = self.stacked_case(idx + 1, (rgb[0] + 3, rgb[1], rgb[2]), recs, 2)
+        self.assertEqual({"4": 1}, r["table"]["stacked_reasons"])
+        # a broken log: the second write replaced a different destination
+        bad = [recs[0], (3, recs[1][1], recs[1][2], recs[1][3] + 1)]
+        r = self.stacked_case(idx, (rgb[0] + 3, rgb[1], rgb[2]), bad, 2)
+        self.assertEqual({"2": 1}, r["table"]["stacked_reasons"])
+        # a table that is not a GPU-formula table
+        r = self.stacked_case(idx, (rgb[0] + 3, rgb[1], rgb[2]),
+                              [recs[0], (3, 255, recs[1][2], recs[1][3])], 2)
+        self.assertEqual({"3": 1}, r["table"]["stacked_reasons"])
+        # the log lacks the stack
+        r = self.stacked_case(idx, (rgb[0] + 3, rgb[1], rgb[2]), recs[:1], 2)
+        self.assertEqual({"1": 1}, r["table"]["stacked_reasons"])
+
+    def test_stacked_pixels_without_a_log_are_unavailable(self):
+        idx, rgb, recs = self.stack([(1, 201), (4, 77)])
+        gpu = [(10, 10, 10), (40, 40, 40), (70, 70, 70), (rgb[0] + 3, rgb[1], rgb[2])]
+        write_png(self.d / "gpu.png", 2, 2, gpu)
+        self.frame([(10, 10, 10), (40, 40, 40), (70, 70, 70), tuple(self.pal[idx])],
+                   [10, 40, 70, idx], [0, 0, 0, 1], [0, 0, 0, 2])
+        self.assertEqual("unavailable", self.cmp(palette=self.pal)["status"])
 
     def test_without_a_palette_a_differing_table_pixel_is_unavailable(self):
         write_png(self.d / "gpu.png", 2, 2, [(10, 10, 10), (40, 40, 40), (70, 70, 70),
@@ -487,11 +534,11 @@ class GameTruthTests(unittest.TestCase):
         self.np = np
         rng = np.random.default_rng(7)
         self.lum = np.arange(256, dtype=float)                   # grey ramp
-        self.dark = [np.array([(i * (L + 1)) // 32 for i in range(256)], np.uint8)
-                     for L in range(32)]                         # row 31 = identity
+        self.rows = np.array([[(i * (L + 1)) // 32 for i in range(256)] for L in range(32)],
+                             np.uint8)                           # row 31 = identity
         self.levels = np.zeros((256, 256), np.uint32)
-        for L, r in enumerate(self.dark):
-            self.levels[np.arange(256), r] |= np.uint32(1 << L)
+        for L in range(32):
+            self.levels[np.arange(256), self.rows[L]] |= np.uint32(1 << L)
         self.member = self.levels != 0
         self.world = rng.integers(40, 256, size=(300, 400), dtype=np.uint8)
 
@@ -499,21 +546,31 @@ class GameTruthTests(unittest.TestCase):
         np = self.np
         crop = self.world[50:150, 70:230]
         L = np.clip((np.arange(160) // 6) + 8, 0, 31)           # a smooth light ramp
-        game = np.stack([self.dark[L[x]][crop[:, x]] for x in range(160)], axis=1)
+        game = np.stack([self.rows[L[x]][crop[:, x]] for x in range(160)], axis=1)
         r = rp.register(self.world, game, self.lum, self.member)
         self.assertEqual((70, 50), (r["x"], r["y"]))
         self.assertEqual(1.0, r["member"])
 
-    def test_light_must_be_smooth_per_block(self):
+    def test_fit_light_recovers_flat_and_gouraud_blocks(self):
         np = self.np
-        e = self.world[:32, :32].copy()
-        game = self.dark[20][e]                                 # one level everywhere
-        game[5, 5] = self.dark[3][e[5, 5]]                       # one pixel far off it
-        level = rp.block_light_levels(e, game, self.levels)
-        self.assertEqual(20, int(level[0, 0]))
-        ok = rp.lit_consistent(e, game, self.levels, level)
+        e = self.world[:80, :160]
+        v, u = np.mgrid[0:80, 0:160]
+        u = u / 160.0
+        v = v / 80.0
+        g = self.rows[20][e]
+        cnt, ok, model = rp.fit_light(e, g, u, v, self.rows)
+        self.assertEqual(("flat", 20), model)
+        self.assertTrue(ok.all())
+        model = ("gouraud", 18, 22, 25, 19)
+        g = self.rows[rp.light_rows(model, u, v), e]
+        cnt, ok, found = rp.fit_light(e, g, u, v, self.rows)
+        self.assertEqual(e.size, cnt)
+        self.assertEqual("gouraud", found[0])
+        # a pixel the model cannot give stays out
+        g = g.copy()
+        g[5, 5] = (int(g[5, 5]) + 7) % 256
+        cnt, ok, _ = rp.fit_light(e, g, u, v, self.rows)
         self.assertFalse(bool(ok[5, 5]))
-        self.assertTrue(bool(ok[6, 6]))
 
     def test_classify_puts_every_pixel_in_one_rule(self):
         np = self.np
@@ -521,24 +578,25 @@ class GameTruthTests(unittest.TestCase):
         world = self.world.copy()
         for y0, y1, x0, x1 in ((10, 14, 10, 14), (20, 24, 40, 44), (33, 34, 50, 51),
                                (2, 6, 2, 6)):
-            world[y0:y1, x0:x1] = 200        # no darkness row of 200 is 1, 3, 5 or 7
+            world[y0:y1, x0:x1] = 200
         noobj = world.copy()
         noobj[10:14, 10:14] = 41                                # an editor object here
         variant = world.copy()
         variant[2:6, 2:6] = 151                                 # another block here
-        game = world[0:h, 0:w].copy()
-        game[:, 30:] = self.dark[29][game[:, 30:]]               # a smooth light field:
-        game[:, :30] = self.dark[30][game[:, :30]]               # levels 29 and 30
+        game = self.rows[29][world[0:h, 0:w]]                   # one flat light level
+        game[2:6, 2:6] = self.rows[29][151]                     # the game's own variant
         game[10:14, 10:14] = 7                                  # object differs in game
         game[20:24, 40:44] = 3                                  # a unit the game animates
-        game[2:6, 2:6] = 151                                    # the game's own variant
         changed = np.zeros((h, w), bool)
         changed[21, 41] = True
         changed[30, :] = True                                   # a raced row
         game[30, :] = 0
         game[33, 50] = 1                                        # nobody explains this one
         rects = {"ui": (0, 36, 8, 38)}
-        res = rp.classify_game_frame(game, world, noobj, self.levels, (0, 0), (0, 0),
+        saved = rp.GROUP_MIN
+        rp.GROUP_MIN = 1
+        self.addCleanup(setattr, rp, "GROUP_MIN", saved)
+        res = rp.classify_game_frame(game, world, noobj, self.rows, (0, 0), (0, 0),
                                      rects=rects, panel_row=38, changed=changed,
                                      floor_variants=[variant])
         c = res["counts"]
@@ -550,7 +608,18 @@ class GameTruthTests(unittest.TestCase):
         self.assertEqual(16, c["random-block-variant"])
         self.assertEqual(16, c["game-units-and-animation"])
         self.assertEqual(1, c["residual"])
-        self.assertTrue(c["game-lighting"] > 0)
+        self.assertTrue(c["game-lighting"] > 1000)
+
+    def test_the_rules_collapse_on_a_wrong_view(self):
+        np = self.np
+        world = self.world.copy()
+        game = self.rows[29][world[0:40, 0:60]]
+        right = rp.classify_game_frame(game, world, world, self.rows, (0, 0), (0, 0),
+                                       rects={}, panel_row=40)["counts"]
+        wrong = rp.classify_game_frame(game, world, world, self.rows, (0, 0), (37, 11),
+                                       rects={}, panel_row=40)["counts"]
+        self.assertEqual(40 * 60, right["exact"] + right["game-lighting"])
+        self.assertTrue(wrong["exact"] + wrong["game-lighting"] < 0.2 * 40 * 60, wrong)
 
     def test_capture_digests_are_checked(self):
         with tempfile.TemporaryDirectory() as d:

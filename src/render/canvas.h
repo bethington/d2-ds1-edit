@@ -31,6 +31,30 @@ typedef struct DS1_RECT
    int32_t x0, y0, x1, y1;          /* half-open: [x0, x1) x [y0, y1) */
 } DS1_RECT;
 
+/* Blend log (parity gate): every pixel written through a table is recorded
+   with the table's id, the source index and the destination index it
+   replaced, so a stack of blends can be replayed exactly. Tables are known
+   by pointer (canvas_blend_log_table); an unknown one is logged as id 255.
+   Only rows [keep_y0, keep_y1) are kept; a record's pixel is
+   (row + y_off) * width + column. */
+typedef struct DS1_BLEND_LOG
+{
+   uint8_t       *rec;                /* 8 bytes per record: u32 pixel, id, src, dst, 0 */
+   size_t         n, cap;
+   const uint8_t *table[16];
+   uint8_t        id[16];
+   int            tables;
+   int64_t        y_off, width;
+   int32_t        keep_y0, keep_y1;
+   int            failed;             /* an allocation failed: the log is incomplete */
+} DS1_BLEND_LOG;
+
+void canvas_blend_log_reset(DS1_BLEND_LOG *log);
+void canvas_blend_log_table(DS1_BLEND_LOG *log, const uint8_t *table, uint8_t id);
+/* "DS1BLOG1", u32 record count, the records. 1 on success. */
+int  canvas_blend_log_write(const DS1_BLEND_LOG *log, const char *path);
+void canvas_blend_log_free(DS1_BLEND_LOG *log);
+
 typedef struct DS1_CANVAS
 {
    uint8_t *pixels;                 /* stride * h palette indices          */
@@ -39,6 +63,7 @@ typedef struct DS1_CANVAS
                                        gate): layers written on the pixel,
                                        table writes since the last opaque
                                        one; NULL = off                    */
+   DS1_BLEND_LOG *log;              /* optional blend log; NULL = off      */
    int32_t  w, h, stride;
    DS1_RECT clip;
    uint8_t *owned;                  /* allocation made by canvas_create    */
