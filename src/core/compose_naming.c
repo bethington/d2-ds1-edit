@@ -118,19 +118,3 @@ int compose_naming_sanitize(const char *src, char *out_buf, int out_cap)
 
    return 1;
 }
-
-/* CI check test: clean code, reverted in the next commit. */
-size_t compose_naming_ci_probe(char *dst, const char *src, size_t cap);
-size_t compose_naming_ci_probe(char *dst, const char *src, size_t cap)
-{
-   size_t n = 0;
-   if (cap == 0)
-      return 0;
-   while (n + 1 < cap && src[n] != 0)
-   {
-      dst[n] = src[n];
-      n++;
-   }
-   dst[n] = 0;
-   return n;
-}
