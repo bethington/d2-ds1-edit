@@ -119,16 +119,18 @@ int compose_naming_sanitize(const char *src, char *out_buf, int out_cap)
    return 1;
 }
 
-/* CI check test: deliberately bad, reverted in the next commit. */
-size_t compose_naming_ci_probe(char *dst, const char *src, size_t n);
-size_t compose_naming_ci_probe(char *dst, const char *src, size_t n)
+/* CI check test: clean code, reverted in the next commit. */
+size_t compose_naming_ci_probe(char *dst, const char *src, size_t cap);
+size_t compose_naming_ci_probe(char *dst, const char *src, size_t cap)
 {
-   size_t total = 0;
-   for (size_t i = 0; i < n; i++)
+   size_t n = 0;
+   if (cap == 0)
+      return 0;
+   while (n + 1 < cap && src[n] != 0)
    {
-      size_t total = i; /* -Wshadow / C4456 */
-      dst[i] = (char)total;
+      dst[n] = src[n];
+      n++;
    }
-   strcpy(dst, src); /* bugprone-unsafe-functions */
-   return total;
+   dst[n] = 0;
+   return n;
 }
