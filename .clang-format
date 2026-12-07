@@ -1,0 +1,40 @@
+# DS1Edit formatting: Allman braces and 3-space indents (the style of Paul
+# Siramy's win_ds1edit), with common C spacing for pointers and casts.
+# See CODING_STANDARDS.md for the rules a formatter cannot check.
+Language: Cpp
+BasedOnStyle: Microsoft
+IndentWidth: 3
+ContinuationIndentWidth: 3
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Allman
+PointerAlignment: Right
+DerivePointerAlignment: false
+AlignConsecutiveDeclarations:
+  Enabled: false
+AlignConsecutiveMacros:
+  Enabled: true
+AlignTrailingComments:
+  Kind: Always
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+IndentCaseLabels: true
+SpaceBeforeParens: ControlStatements
+SpaceAfterCStyleCast: false
+# Include order is meaningful in C (Allegro headers, platform headers).
+SortIncludes: Never
+IncludeBlocks: Preserve
+ReflowComments: false
+MaxEmptyLinesToKeep: 2
+---
+Language: ObjC
+BasedOnStyle: Microsoft
+IndentWidth: 3
+UseTab: Never
+ColumnLimit: 100
+BreakBeforeBraces: Allman
+PointerAlignment: Right
+SortIncludes: Never
+ReflowComments: false
