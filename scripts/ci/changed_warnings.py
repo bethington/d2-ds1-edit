@@ -124,7 +124,7 @@ def main(argv=None):
     print("%d warning(s) in %d changed file(s); %d warning line(s) in files this change "
           "doesn't touch were ignored." % (len(hits), len(changed), other))
     if hits:
-        print("A new warning is a bug (CODING_STANDARDS.md, Language and portability, rule 4). "
+        print("A new warning is a bug (CODING_STANDARDS.md, Language and portability, rule 5). "
               "Fix every warning in the files you changed.")
         return 1
     return 0
