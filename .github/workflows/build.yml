@@ -15,6 +15,7 @@ name: Build & Test
 #
 # The two instrumented Linux jobs (sanitizers, coverage) are not part of the
 # candidate; they are evidence lanes that upload their own evidence-* artifact.
+# The fuzz job is not part of the candidate either.
 # Coverage is reported honestly: partial coverage stays visible and does not
 # fail the job.
 
@@ -325,6 +326,39 @@ jobs:
           name: evidence-linux-sanitizers
           path: evidence-out/*.json
           if-no-files-found: warn
+
+  # libFuzzer over the game-file readers (test/fuzz). Each harness runs for
+  # about a minute from the generated seeds; a crash, leak, timeout or
+  # sanitizer report fails the job and the crashing inputs are uploaded.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends             clang ninja-build cmake pkg-config zlib1g-dev             liballegro5-dev liballegro-image5-dev liballegro-ttf5-dev             liballegro-dialog5-dev liballegro-acodec5-dev
+
+      - name: Configure (Clang, libFuzzer + ASan + UBSan)
+        run: |
+          cmake -S . -B build-fuzz -G Ninja             -DCMAKE_BUILD_TYPE=Debug             -DCMAKE_C_COMPILER=clang             -DDS1EDIT_ENABLE_FUZZING=ON
+      - name: Build fuzzers
+        run: cmake --build build-fuzz --target fuzzers
+
+      - name: Fuzz (60 s per harness)
+        run: python test/fuzz/run_fuzzers.py --build build-fuzz --seconds 60 --out fuzz-run
+
+      - uses: actions/upload-artifact@v4
+        if: ${{ failure() }}
+        with:
+          name: fuzz-crashes
+          path: fuzz-run/artifacts
+          if-no-files-found: ignore
 
   # Evidence lane, not a candidate: GCC --coverage over the `portable` suites,
   # read with `gcov --json-format` and summarised by coverage_report. Partial

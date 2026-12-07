@@ -378,6 +378,48 @@ static void check_fixture_case(const char *case_id)
    free(json);
 }
 
+/* fuzz_dc6: two frames whose offsets lie far apart made the direction canvas
+ * 0x210001d1de bytes; calloc failed under ASan (and a 32-bit size_t would
+ * have wrapped the size). A union beyond what a sprite can be is refused. */
+void test_frames_far_apart_are_refused_not_allocated(void)
+{
+   static const uint8_t px[] = {0x01, 5, 0x80}; /* 1x1 */
+   AUTHORED_FRAME fr[2] = {{1, 1, 0, 0, px, 3}, {1, 1, 100000, 100000, px, 3}};
+   size_t len, count;
+   uint8_t *dc6 = build_dc6(1, 2, fr, &len);
+   DS1EDIT_INDEX_FRAME *frames;
+   uint8_t **canvases = NULL;
+   int w, h, ox, oy;
+
+   TEST_ASSERT_EQUAL_INT(1, dc6_decode_indices(dc6, len, 0, &frames, &count, NULL, 0));
+   TEST_ASSERT_EQUAL_INT(
+      1, ds1edit_index_frames_to_canvases(frames, count, &canvases, &w, &h, &ox, &oy));
+   TEST_ASSERT_NULL(canvases);
+   ds1edit_index_frames_free(frames, count);
+   free(dc6);
+}
+
+/* The same with offsets at the ends of the int32 range: the union is wider
+ * than an int32 holds, so there is no bounding box to report. */
+void test_union_wider_than_int32_has_no_bounds(void)
+{
+   DS1EDIT_INDEX_FRAME fr[2];
+   uint8_t pix = 1;
+   uint8_t **canvases = NULL;
+   int w, h, ox, oy;
+
+   memset(fr, 0, sizeof(fr));
+   fr[0].width = fr[0].height = fr[0].stride = 1;
+   fr[0].origin_x = fr[0].origin_y = INT32_MIN;
+   fr[0].pixels = &pix;
+   fr[0].pixels_len = 1;
+   fr[1] = fr[0];
+   fr[1].origin_x = fr[1].origin_y = INT32_MAX;
+   TEST_ASSERT_EQUAL_INT(0, ds1edit_index_frames_bounds(fr, 2, NULL, NULL, NULL, NULL));
+   TEST_ASSERT_EQUAL_INT(1, ds1edit_index_frames_to_canvases(fr, 2, &canvases, &w, &h, &ox, &oy));
+   TEST_ASSERT_NULL(canvases);
+}
+
 void test_fixture_dc6_rle_basic(void)        { check_fixture_case("dc6.rle.basic"); }
 void test_fixture_dc6_multi_direction(void)  { check_fixture_case("dc6.multi_direction"); }
 void test_fixture_dc6_clip(void)             { check_fixture_case("dc6.clip_and_zero_copy"); }
@@ -392,6 +434,8 @@ int main(void)
    RUN_TEST(test_direction_layout_places_frames_by_signed_origin_without_overrun);
    RUN_TEST(test_invalid_inputs_are_rejected);
    RUN_TEST(test_null_arguments);
+   RUN_TEST(test_frames_far_apart_are_refused_not_allocated);
+   RUN_TEST(test_union_wider_than_int32_has_no_bounds);
    RUN_TEST(test_fixture_dc6_rle_basic);
    RUN_TEST(test_fixture_dc6_multi_direction);
    RUN_TEST(test_fixture_dc6_clip);

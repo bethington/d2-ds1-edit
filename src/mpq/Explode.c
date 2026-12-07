@@ -10,6 +10,7 @@
 /* DCL Explode */
 
 #include <stdio.h>
+#include <string.h>
 #include "Dclib.h"
 
 static UInt16 __explode_1 (UInt8 *buf);
@@ -27,6 +28,16 @@ static read_data_proc  *explode_read_data  = NULL;
 static write_data_proc *explode_write_data = NULL;
 static void            *explode_param      = NULL;
 static UInt16 __explode_4 (UInt8 *buf, UInt32 flag);
+
+/* Entry i of a 16-bit table inside dcl_table. dcl_table is a byte array, so
+ * its 16-bit entries need not be 2-byte aligned: read them through memcpy
+ * rather than a UInt16 pointer. */
+static UInt16 dcl_table_u16(const UInt8 *table, int i)
+{
+   UInt16 v;
+   memcpy(&v, table + 2 * i, sizeof(v));
+   return v;
+}
 static void   __explode_5 (UInt16 count, UInt8 *buf_1, const UInt8 *table, UInt8 *buf_2);
 static void   __explode_6 (UInt8 *buf, const UInt8 *table);
        void   __explode_7 (UInt8 *buf, const UInt8 *table, UInt32 count);
@@ -320,90 +331,69 @@ void __explode_6(UInt8 *buf, const UInt8 *table)
 		idx_1 = *(buf + i + 0x2FA2);
 		if (idx_1 <= 0x08 )
 		{
-			idx_2 = *((UInt16 *) (table + (i << 0x01)));
-			idx_1 = 0x01 << idx_1;
-			do
-			{
-				*(buf + idx_2 + 0x2C22) =(UInt8) i;
-				idx_2 += idx_1;
-			} while ((UInt16) idx_2 < 0x0100);
-		}
-		else
-		{
-			idx_2 = *((UInt16 *) (table + (i << 0x01)));
-			if ((UInt8) idx_2)
-			{
+           idx_2 = dcl_table_u16(table, i);
+           idx_1 = 0x01 << idx_1;
+           do
+           {
+              *(buf + idx_2 + 0x2C22) = (UInt8)i;
+              idx_2 += idx_1;
+           } while ((UInt16)idx_2 < 0x0100);
+        }
+        else
+        {
+           idx_2 = dcl_table_u16(table, i);
+           if ((UInt8)idx_2)
+           {
 
-				*(buf + (UInt8) idx_2 + 0x2C22) = 0xFF;
-				if (*((UInt16 *) (table + (i << 0x01))) & 0x003F)
-				{
-					*(buf + i + 0x2FA2) -= 0x04;
-					idx_1 = 0x01 << *(buf + i + 0x2FA2);
-					idx_2 = *((UInt16 *) (table + (i << 0x01))) >> 0x04;
-					do
-					{
-						*(buf + idx_2 + 0x2D22) =(UInt8) i;
-						idx_2 += idx_1;
-					} while ((UInt16) idx_2 < 0x0100);
-				}
-				else
-				{
-					*(buf + i + 0x2FA2) -= 0x06;
-					idx_1 = 0x01 << *(buf + i + 0x2FA2);
-					idx_2 = *((UInt16 *) (table + (i << 0x01))) >> 0x06;
-					do
-					{
-						*(buf + idx_2 + 0x2E22) = (UInt8)i;
-						idx_2 += idx_1;
-					} while ((UInt16) idx_2 < 0x0080);
-				}
-			}
-			else
-			{
-				*(buf + i + 0x2FA2) -= 0x08;
-				idx_1 = 0x01 << *(buf + i + 0x2FA2);
-				idx_2 = *((UInt16 *) (table + (i << 0x01))) >> 0x08;
-				do
-				{
-					*(buf + idx_2 + 0x2EA2) = (UInt8)i;
-					idx_2 += idx_1;
-				} while ((UInt16) idx_2 < 0x0100);
-			}
-		}
-	}
+              *(buf + (UInt8)idx_2 + 0x2C22) = 0xFF;
+              if (dcl_table_u16(table, i) & 0x003F)
+              {
+                 *(buf + i + 0x2FA2) -= 0x04;
+                 idx_1 = 0x01 << *(buf + i + 0x2FA2);
+                 idx_2 = dcl_table_u16(table, i) >> 0x04;
+                 do
+                 {
+                    *(buf + idx_2 + 0x2D22) = (UInt8)i;
+                    idx_2 += idx_1;
+                 } while ((UInt16)idx_2 < 0x0100);
+              }
+              else
+              {
+                 *(buf + i + 0x2FA2) -= 0x06;
+                 idx_1 = 0x01 << *(buf + i + 0x2FA2);
+                 idx_2 = dcl_table_u16(table, i) >> 0x06;
+                 do
+                 {
+                    *(buf + idx_2 + 0x2E22) = (UInt8)i;
+                    idx_2 += idx_1;
+                 } while ((UInt16)idx_2 < 0x0080);
+              }
+           }
+           else
+           {
+              *(buf + i + 0x2FA2) -= 0x08;
+              idx_1 = 0x01 << *(buf + i + 0x2FA2);
+              idx_2 = dcl_table_u16(table, i) >> 0x08;
+              do
+              {
+                 *(buf + idx_2 + 0x2EA2) = (UInt8)i;
+                 idx_2 += idx_1;
+              } while ((UInt16)idx_2 < 0x0100);
+           }
+        }
+    }
 }
 
 
 // ==========================================================================
 void __explode_7(UInt8 *buf, const UInt8 *table, UInt32 count)
 {
-	UInt32	half_count = count >> 0x02;
-	UInt8	*buf_end;
-
-	if (half_count)
-	{
-		buf_end = buf + (half_count << 0x02);
-		do
-		{
-			*((UInt32 *) buf) = *((UInt32 *) table);
-			buf += 4;
-			table += 4;
-		} while (buf < buf_end);
-	}
-	switch (count - (half_count << 0x02))
-	{
-		case 3:
-			*(buf++) = *(table++);
-
-		case 2:
-			*(buf++) = *(table++);
-
-		case 1:
-			*buf = *table;
-
-		default:
-			break;
-	}
+   /* A plain copy. It used to move four bytes at a time through UInt32
+	 * pointers, but its callers pass odd offsets (buf + 0x101E, the tables
+	 * inside dcl_table), and an unaligned UInt32 access is undefined. The
+	 * regions overlap in one caller only as source-after-destination
+	 * (buf + 0x001E <- buf + 0x101E), which memmove handles. */
+   memmove(buf, table, count);
 }
 
 #ifdef WIN32
