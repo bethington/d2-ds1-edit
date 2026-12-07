@@ -36,7 +36,20 @@ touched. Don't rewrite working legacy code just to match them.
 3. Use `<stdint.h>` types (`uint8_t`, `int32_t`, `uint32_t`) for every value
    whose width comes from a file format. Use `size_t` for sizes and buffer
    offsets.
-4. A new warning is a bug. Leave `-Wall` clean on GCC and Clang.
+4. A new warning is a bug. The build turns on `-Wall -Wextra -Wshadow` (GCC,
+   Clang) and `/W4` (MSVC). The Warnings workflow builds on all three
+   platforms and fails a pull request that leaves any warning in a file it
+   changes, so fix the old warnings in a file when you touch it. To check
+   locally, see BUILDING.md, "Checks before a pull request".
+
+## Static analysis
+
+1. The clang-tidy workflow runs clang-tidy 23 (`.clang-tidy`: `bugprone-*`,
+   `cert-*`, `clang-analyzer-*`, minus the noisy checks it lists) on each
+   `.c` file a pull request changes, and fails on any finding. Fix the
+   code. If a check is wrong for one line, put
+   `// NOLINT(check-name): reason` on it. Don't turn a check off in
+   `.clang-tidy` without a reason written beside it.
 
 ## Reading game files
 

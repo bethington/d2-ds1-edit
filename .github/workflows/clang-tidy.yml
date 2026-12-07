@@ -1,0 +1,47 @@
+name: clang-tidy
+
+# Runs clang-tidy (.clang-tidy at the repository root) on the .c files this
+# change touches, with the compile_commands.json of a Linux Ninja configure.
+# Any diagnostic fails the check. Files the change doesn't touch aren't
+# checked: the legacy code has findings nobody has triaged yet.
+#
+# Check locally:  python scripts/ci/tidy_changed.py -p build --base origin/main
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  clang-tidy:
+    runs-on: ubuntu-latest
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Pinned so CI and contributors see the same findings. LLVM 23, as
+      # clang-format in format.yml.
+      - name: Install clang-tidy
+        run: pip install clang-tidy==23.1.6
+
+      - name: Install deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build cmake pkg-config zlib1g-dev \
+            liballegro5-dev liballegro-image5-dev liballegro-ttf5-dev \
+            liballegro-dialog5-dev liballegro-acodec5-dev
+
+      - name: Configure (writes build/compile_commands.json)
+        run: cmake --preset linux
+
+      - name: clang-tidy on changed files
+        run: scripts/ci/check_base.sh python scripts/ci/tidy_changed.py -p build
