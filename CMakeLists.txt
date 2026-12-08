@@ -6,11 +6,15 @@ endif()
 
 # C99 everywhere (CODING_STANDARDS.md, Language and portability rule 1).
 # Extensions off, so GCC and Clang build with -std=c99 rather than gnu99 and
-# reject GNU-only syntax that MSVC wouldn't accept either. POSIX functions
-# stay visible through the _GNU_SOURCE define below.
+# reject GNU-only syntax that MSVC wouldn't accept either. -std=c99 hides
+# POSIX functions (popen, setenv, strcasecmp), so every POSIX target --
+# ds1edit, the tests and the fuzzers -- defines _GNU_SOURCE to get them back.
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
+if(NOT WIN32)
+    add_compile_definitions(_GNU_SOURCE)
+endif()
 
 # compile_commands.json for clang-tidy (scripts/ci/tidy_changed.py). Ninja and
 # Makefile generators write it; Visual Studio ignores the setting.
@@ -347,7 +351,7 @@ else()
     # POSIX. The WIN32 define is deliberately absent -- it is what every
     # #ifdef WIN32 in src/ keys off, so leaving it unset selects the POSIX
     # branches throughout.
-    target_compile_definitions(ds1edit PRIVATE USE_CONSOLE _GNU_SOURCE)
+    target_compile_definitions(ds1edit PRIVATE USE_CONSOLE)
 
     if(ALLEGRO5_FOUND)
         # pkg-config gave us full -l / -L sets for each addon.
