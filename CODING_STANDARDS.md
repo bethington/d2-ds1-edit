@@ -36,7 +36,11 @@ touched. Don't rewrite working legacy code just to match them.
 3. Use `<stdint.h>` types (`uint8_t`, `int32_t`, `uint32_t`) for every value
    whose width comes from a file format. Use `size_t` for sizes and buffer
    offsets.
-4. A new warning is a bug. The build turns on `-Wall -Wextra -Wshadow` (GCC,
+4. Don't use `long` for a size, an offset or a file-format value. `long` is
+   32 bits on Windows and 64 bits on Linux and macOS, so code that relies
+   on its width behaves differently between platforms. Existing `long`
+   fields change only with a reason and a test.
+5. A new warning is a bug. The build turns on `-Wall -Wextra -Wshadow` (GCC,
    Clang) and `/W4` (MSVC). The Warnings workflow builds on all three
    platforms and fails a pull request that leaves any warning in a file it
    changes, so fix the old warnings in a file when you touch it. To check
@@ -99,25 +103,32 @@ that comes from mods and other tools, so treat every file as hostile input
 2. A yes/no function (`is_*`, `has_*`, or a step like `ds1_cur_i32()` that
    either reads or doesn't) returns nonzero for yes and `0` for no. Name it
    so the reader can tell which kind it is.
-3. Check the return value of every function that can fail, including
+3. Use `assert()` for something only a bug in DS1Edit could make false, such
+   as an index the caller has already checked. It stops a debug build at
+   the bug; Release builds define `NDEBUG` and drop it. Never `assert` on
+   data from a file, the user or the system; that is an error to report.
+4. Check the return value of every function that can fail, including
    `fopen`, `fread`, `fwrite` and Allegro loaders (CERT ERR33-C).
-4. Use `ds1edit_error()` only for failures the editor can't continue past.
+5. Use `ds1edit_error()` only for failures the editor can't continue past.
    A bad map or tile file is an ordinary error, not a fatal one.
 
 ## Naming and files
 
 1. Functions: `lower_snake_case`, beginning with the module's prefix (`ds1_`,
    `dt1_`, `palette_`, `editobj_`). `static` for anything used in one file.
-2. Types: `UPPER_SNAKE` typedefs. Structs shared across files end in `_S`.
-3. Globals: start with `glb_`. Prefer to pass state to the function that
+2. Pointer parameters that a function only reads are `const`
+   (`const DS1_CURSOR *c`). The compiler then catches an accidental write,
+   and the caller can see what the function leaves alone.
+3. Types: `UPPER_SNAKE` typedefs. Structs shared across files end in `_S`.
+4. Globals: start with `glb_`. Prefer to pass state to the function that
    needs it over adding a global.
-4. Macros and constants: `UPPER_SNAKE`. Prefer an `enum` for integer
+5. Macros and constants: `UPPER_SNAKE`. Prefer an `enum` for integer
    constants (it can size an array; a `static const` can't in C) and a
    `static const` for other values, over a macro.
-5. New header guards are `DS1EDIT_<DIR>_<FILE>_H`. Identifiers that start
+6. New header guards are `DS1EDIT_<DIR>_<FILE>_H`. Identifiers that start
    with an underscore and a capital letter (`_MISC_H_`) are reserved for the
    compiler (CERT DCL37-C). Don't add more of them.
-6. A file derived from win_ds1edit keeps its two-line attribution header
+7. A file derived from win_ds1edit keeps its two-line attribution header
    pointing to `NOTICE`.
 
 ## Functions and comments
@@ -140,3 +151,11 @@ that comes from mods and other tools, so treat every file as hostile input
    A launcher that starts the editor or the game turns off Windows error
    dialogs (`SetErrorMode`, as `scripts/equivalence/adversarial.py` does)
    so a crash fails the run instead of hanging it.
+
+## Commits and changelog
+
+1. A commit subject is one plain sentence saying what changed, in the
+   imperative ("Stop the side panels scrolling past their last row"). The
+   body says why, when it isn't obvious.
+2. A change a user would notice gets a line in `CHANGELOG.md` under the
+   unreleased version, in its Added, Changed or Fixed section.
