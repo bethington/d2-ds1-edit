@@ -404,7 +404,12 @@ void dt1_all_zoom_make(int i)
       w = b_ptr->size_x;
       if ((orientation == 10) || (orientation == 11))
          w = 160; // set it to 160 because we'll draw infos over it later
-      h = -b_ptr->size_y;
+      // a corrupt height is skipped below as an empty block; out of range,
+      // -size_y doesn't fit an int and h -= 32 overflows
+      if ((b_ptr->size_y < -DT1_MAX_BLOCK_DIM) || (b_ptr->size_y > DT1_MAX_BLOCK_DIM))
+         h = 0;
+      else
+         h = (int)-b_ptr->size_y;
 
       // adjustment (which y line in the bitmap is the zero line ?)
 

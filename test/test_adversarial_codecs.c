@@ -255,6 +255,23 @@ void test_dt1_negative_block_width_is_an_empty_block(void)
    dt1_del(idx);
 }
 
+/* fuzz_dt1 (crash-17d1bb70): a wall block whose size_y is INT32_MIN made
+ * h = -size_y wrap to INT_MIN in an int, and h -= 32 then overflowed. The
+ * block is now treated as empty. */
+void test_dt1_wall_height_of_int32_min_is_an_empty_block(void)
+{
+   static uint8_t f[4096];
+   size_t len = build_one_block(f);
+   int idx;
+
+   put32(f + 276 + 20, 1);        /* orientation: upper wall */
+   put32(f + 276 + 8, INT32_MIN); /* size_y */
+   idx = dt1_add_mem("Data\\Global\\Tiles\\Reg\\tall.dt1", f, len);
+   TEST_ASSERT_TRUE(idx >= 0);
+   TEST_ASSERT_NULL(glb_dt1[idx].block_cache[ZM_11][0]);
+   dt1_del(idx);
+}
+
 /* fuzz_dt1: block headers at an odd offset were read through int32_t and
  * WORD pointers, a misaligned load UBSan reports (and a fault on targets that
  * trap on it). Every field is now read byte by byte. The same block, shifted
@@ -291,6 +308,7 @@ int main(void)
    RUN_TEST(test_dt1_sub_tile_data_offset_at_the_top_of_the_range_is_skipped);
    RUN_TEST(test_dt1_absurd_block_width_is_an_empty_block);
    RUN_TEST(test_dt1_negative_block_width_is_an_empty_block);
+   RUN_TEST(test_dt1_wall_height_of_int32_min_is_an_empty_block);
    RUN_TEST(test_dt1_block_headers_at_an_odd_offset_load);
    return UNITY_END();
 }
