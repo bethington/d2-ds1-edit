@@ -597,24 +597,25 @@ void props_panel_draw(int width, int height)
       ALLEGRO_COLOR col_inactive = al_map_rgba(28, 24, 20, 200);
       ALLEGRO_COLOR col_tab_text = al_map_rgb(200, 200, 200);
       ALLEGRO_COLOR col_tab_act  = al_map_rgb(255, 220, 120);
+      /* whole-pixel tab centres: text at a half-pixel position blurs */
+      const int props_mid = (panel_x + tab_mid) / 2;
+      const int tiles_mid = (tab_mid + panel_right) / 2;
 
       /* Properties tab (left half) */
       al_draw_filled_rectangle((float)(panel_x + 2), (float)tab_y0,
                                 (float)(tab_mid - 1), (float)tab_y1,
                                 pp->active_tab == PP_TAB_PROPERTIES
                                    ? col_active : col_inactive);
-      ui_textf(pp->active_tab == PP_TAB_PROPERTIES ? col_tab_act : col_tab_text,
-               (float)((panel_x + tab_mid) / 2), (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE,
-               "Properties");
+      ui_textf(pp->active_tab == PP_TAB_PROPERTIES ? col_tab_act : col_tab_text, (float)props_mid,
+               (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE, "Properties");
 
       /* Tiles tab (right half) */
       al_draw_filled_rectangle((float)(tab_mid + 1), (float)tab_y0,
                                 (float)(panel_right - 2), (float)tab_y1,
                                 pp->active_tab == PP_TAB_TILES
                                    ? col_active : col_inactive);
-      ui_textf(pp->active_tab == PP_TAB_TILES ? col_tab_act : col_tab_text,
-               (float)((tab_mid + panel_right) / 2), (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE,
-               "Tiles");
+      ui_textf(pp->active_tab == PP_TAB_TILES ? col_tab_act : col_tab_text, (float)tiles_mid,
+               (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE, "Tiles");
 
       /* Thin separator below tab bar */
       al_draw_line((float)panel_x, (float)tab_y1 + 0.5f,
@@ -1135,6 +1136,8 @@ draw_footer:
    {
       int footer_h = 22;
       int footer_y = panel_bottom - footer_h;
+      /* whole-pixel centres: text at a half-pixel position blurs */
+      int footer_mid = (panel_x + panel_right) / 2;
       ALLEGRO_COLOR fc_bg, fc_border, fc_text;
 
       /* The wheel can overshoot, and a section can collapse under the offset. */
@@ -1156,6 +1159,7 @@ draw_footer:
          int apply_x = panel_x + 6;
          int discard_x = panel_x + (panel_right - panel_x) / 2 + 4;
          int btn_w = (panel_right - panel_x) / 2 - 10;
+         int half_btn = btn_w / 2;
 
          /* Apply button */
          sprintf(btn_text, "Apply (%d)", pp->pending_count);
@@ -1168,8 +1172,8 @@ draw_footer:
          al_draw_rectangle((float)apply_x + 0.5f, (float)(footer_y + 3) + 0.5f,
                             (float)(apply_x + btn_w) - 0.5f, (float)(footer_y + 18) - 0.5f,
                             fc_border, 1.0f);
-         ui_textf(fc_text, (float)(apply_x + btn_w / 2), (float)(footer_y + 6),
-                  ALLEGRO_ALIGN_CENTRE, "%s", btn_text);
+         ui_textf(fc_text, (float)(apply_x + half_btn), (float)(footer_y + 6), ALLEGRO_ALIGN_CENTRE,
+                  "%s", btn_text);
 
          /* Discard button */
          fc_bg = al_map_rgba(90, 50, 50, 220);
@@ -1181,19 +1185,18 @@ draw_footer:
          al_draw_rectangle((float)discard_x + 0.5f, (float)(footer_y + 3) + 0.5f,
                             (float)(discard_x + btn_w) - 0.5f, (float)(footer_y + 18) - 0.5f,
                             fc_border, 1.0f);
-         ui_textf(fc_text, (float)(discard_x + btn_w / 2), (float)(footer_y + 6),
+         ui_textf(fc_text, (float)(discard_x + half_btn), (float)(footer_y + 6),
                   ALLEGRO_ALIGN_CENTRE, "Discard");
       }
       else if (pp->active_tab == PP_TAB_TILES)
       {
-         ui_textf(al_map_rgb(80, 80, 80), (float)((panel_x + panel_right) / 2),
-                  (float)(footer_y + 6), ALLEGRO_ALIGN_CENTRE,
-                  "Click=brush  Ctrl+wheel=zoom  Ctrl+]=tabs");
+         ui_textf(al_map_rgb(80, 80, 80), (float)footer_mid, (float)(footer_y + 6),
+                  ALLEGRO_ALIGN_CENTRE, "Click=brush  Ctrl+wheel=zoom  Ctrl+]=tabs");
       }
       else
       {
-         ui_textf(al_map_rgb(80, 80, 80), (float)((panel_x + panel_right) / 2),
-                  (float)(footer_y + 6), ALLEGRO_ALIGN_CENTRE, "No changes  Ctrl+Enter=Apply");
+         ui_textf(al_map_rgb(80, 80, 80), (float)footer_mid, (float)(footer_y + 6),
+                  ALLEGRO_ALIGN_CENTRE, "No changes  Ctrl+Enter=Apply");
       }
    }
 }
@@ -1347,7 +1350,9 @@ void props_panel_draw_tab(int height)
    al_draw_line((float)(disp_w - PP_TAB_W) + 0.5f, (float)panel_top,
                 (float)(disp_w - PP_TAB_W) + 0.5f, (float)panel_bottom,
                 al_map_rgb(60, 50, 40), 1.0f);
-   ui_textf(col_text, (float)(disp_w - 12), (float)((panel_top + panel_bottom) / 2 - 4), 0, "<");
+   /* whole-pixel centre: text at a half-pixel position blurs */
+   const int mid_y = (panel_top + panel_bottom) / 2;
+   ui_textf(col_text, (float)(disp_w - 12), (float)(mid_y - 4), 0, "<");
 }
 
 

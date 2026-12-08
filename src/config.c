@@ -26,6 +26,7 @@ void ini_create(char *ininame)
    {
       sprintf(tmp, "can't create %s", ininame);
       ds1edit_error(tmp);
+      return; /* ds1edit_error() exits; this tells the analyzer too */
    }
    fputs("; D2 install directory. When set, the editor resolves the standard\n"
          "; Blizzard MPQs automatically. Leave blank to auto-detect from the\n"

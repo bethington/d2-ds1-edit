@@ -2789,7 +2789,9 @@ void area_browser_draw_sidebar_tab(int height)
    al_draw_line((float)SB_TAB_W - 0.5f, (float)panel_top,
                 (float)SB_TAB_W - 0.5f, (float)panel_bottom,
                 al_map_rgb(60, 50, 40), 1.0f);
-   ui_textf(col_text, 4, (float)((panel_top + panel_bottom) / 2 - 4), 0, ">");
+   /* whole-pixel centre: text at a half-pixel position blurs */
+   const int mid_y = (panel_top + panel_bottom) / 2;
+   ui_textf(col_text, 4, (float)(mid_y - 4), 0, ">");
 }
 
 /* Handle a mouse click in the sidebar.
