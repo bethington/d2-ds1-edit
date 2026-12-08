@@ -1323,8 +1323,7 @@ void interfac_user_handler(int start_ds1_idx)
       }
 
       /* Sidebar: handle click on collapsed tab to expand */
-      if (!glb_ds1edit.sidebar_visible && a5_mouse_b &&
-          ui_mouse_x() < 16) /* collapsed tab width */
+      if (!glb_ds1edit.sidebar_visible && a5_mouse_b && ui_mouse_x() < 16) /* collapsed tab width */
       {
          glb_ds1edit.sidebar_visible = TRUE;
       }
@@ -1332,16 +1331,14 @@ void interfac_user_handler(int start_ds1_idx)
       /* Properties panel: handle click on collapsed tab to expand */
       {
          int pp_disp_w = ui_w();
-         if (!glb_ds1edit.props_panel_visible && a5_mouse_b &&
-             ui_mouse_x() > pp_disp_w - 16)
+         if (!glb_ds1edit.props_panel_visible && a5_mouse_b && ui_mouse_x() > pp_disp_w - 16)
          {
             glb_ds1edit.props_panel_visible = TRUE;
          }
       }
 
       /* Sidebar: handle mouse interactions */
-      if (glb_ds1edit.sidebar_visible &&
-          ui_mouse_x() < glb_ds1edit.sidebar_width)
+      if (glb_ds1edit.sidebar_visible && ui_mouse_x() < glb_ds1edit.sidebar_width)
       {
          /* Mouse wheel scrolls the sidebar (consume delta so zoom doesn't fire) */
          if (cur_mouse_z != old_mouse_z)
@@ -1353,10 +1350,8 @@ void interfac_user_handler(int start_ds1_idx)
          /* Mouse click in sidebar */
          if (mouse_hit(1))
          {
-            int click_result = area_browser_sidebar_click(
-                ui_mouse_x(), ui_mouse_y(),
-                glb_ds1edit.sidebar_width,
-                ui_h());
+            int click_result = area_browser_sidebar_click(ui_mouse_x(), ui_mouse_y(),
+                                                          glb_ds1edit.sidebar_width, ui_h());
 
             if (click_result == -2)
             {
@@ -1468,8 +1463,8 @@ void interfac_user_handler(int start_ds1_idx)
                   if (menu_sel == 0)
                      al_draw_filled_rectangle((float)menu_x, (float)menu_y,
                                               (float)(menu_x + menu_w), (float)(menu_y + 14), mc_hover);
-                  ui_textf(mc_text, (float)(menu_x + 6), (float)(menu_y + 3), 0,
-                           "%s", rc_is_backup ? "Restore" : row_label);
+                  ui_textf(mc_text, (float)(menu_x + 6), (float)(menu_y + 3), 0, "%s",
+                           rc_is_backup ? "Restore" : row_label);
 
                   /* Item 1: Delete permanently */
                   if (rc_is_backup)
@@ -1598,10 +1593,8 @@ void interfac_user_handler(int start_ds1_idx)
             /* Mouse click in panel */
             if (mouse_hit(1))
             {
-               int pp_result = props_panel_click(
-                   ui_mouse_x(), ui_mouse_y(),
-                   glb_ds1edit.props_panel_width,
-                   ui_h());
+               int pp_result = props_panel_click(ui_mouse_x(), ui_mouse_y(),
+                                                 glb_ds1edit.props_panel_width, ui_h());
 
                if (pp_result == -2)
                   glb_ds1edit.props_panel_visible = FALSE;

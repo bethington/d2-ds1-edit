@@ -351,15 +351,21 @@ static inline void a5_vline(ALLEGRO_BITMAP *bmp, int x, int y1, int y2, int colo
 
 
 /* ---- UI scale: see ui/ui_scale.h ---- */
-extern float         a5_ui_scale;
+extern float a5_ui_scale;
 extern ALLEGRO_FONT *a5_ui_font;
 
-#define UI_BAR_H      14   /* logical height of one bar row, line included */
-#define UI_BAR_TEXT_Y 3    /* where an 8-pixel text cell sits in that row */
+#define UI_BAR_H      14 /* logical height of one bar row, line included */
+#define UI_BAR_TEXT_Y 3  /* where an 8-pixel text cell sits in that row */
 #define UI_TOP_BAR_H  (glb_ds1edit.show_2nd_row ? 2 * UI_BAR_H : UI_BAR_H)
 
-static inline int ui_w(void) { return (int)((float)al_get_display_width(a5_display) / a5_ui_scale); }
-static inline int ui_h(void) { return (int)((float)al_get_display_height(a5_display) / a5_ui_scale); }
+static inline int ui_w(void)
+{
+   return (int)((float)al_get_display_width(a5_display) / a5_ui_scale);
+}
+static inline int ui_h(void)
+{
+   return (int)((float)al_get_display_height(a5_display) / a5_ui_scale);
+}
 
 static inline void ui_begin(ALLEGRO_TRANSFORM *saved)
 {

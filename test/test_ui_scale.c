@@ -4,8 +4,12 @@
 #include "unity/unity.h"
 #include "ui/ui_scale.h"
 
-void setUp(void) {}
-void tearDown(void) {}
+void setUp(void)
+{
+}
+void tearDown(void)
+{
+}
 
 void test_auto_is_full_size_at_the_base_height(void)
 {

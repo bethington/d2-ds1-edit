@@ -10,10 +10,10 @@
 #ifndef UI_SCALE_H
 #define UI_SCALE_H
 
-#define UI_SCALE_MIN      1.0f
-#define UI_SCALE_MAX      3.0f
-#define UI_SCALE_BASE_H   1080   /* the screen height that reads as 100% */
-#define UI_FONT_EM        11     /* logical size of the font, in pixels */
+#define UI_SCALE_MIN    1.0f
+#define UI_SCALE_MAX    3.0f
+#define UI_SCALE_BASE_H 1080 /* the screen height that reads as 100% */
+#define UI_FONT_EM      11   /* logical size of the font, in pixels */
 
 /* The scale for a screen: the ui_scale setting as a percentage when it is set,
    else the screen height against UI_SCALE_BASE_H, to the nearest quarter. Pixels

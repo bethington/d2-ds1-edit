@@ -2701,18 +2701,15 @@ void area_browser_draw_sidebar(int width, int height)
 
          /* Arrow */
          if (g->entry_count > 0)
-            ui_textf(text_col, (float)(SB_MARGIN_X + 4), (float)y, 0,
-                           "%s", arrow);
+            ui_textf(text_col, (float)(SB_MARGIN_X + 4), (float)y, 0, "%s", arrow);
 
          /* Name */
-         ui_textf(text_col, (float)(SB_MARGIN_X + 16), (float)y, 0,
-                        "%s", g->name);
+         ui_textf(text_col, (float)(SB_MARGIN_X + 16), (float)y, 0, "%s", g->name);
 
          /* Count */
          sprintf(count_str, "%d", g->entry_count);
-         ui_textf(is_selected ? col_sel_text : col_count,
-                        (float)(width - 32), (float)y, 0,
-                        "%s", count_str);
+         ui_textf(is_selected ? col_sel_text : col_count, (float)(width - 32), (float)y, 0, "%s",
+                  count_str);
 
          y += SB_LINE_H;
       }
@@ -2748,12 +2745,11 @@ void area_browser_draw_sidebar(int width, int height)
 
                if (g->entries[j].slot_cleared)
                   fc = al_map_rgb(110, 110, 110);
-               ui_textf(fc, (float)(SB_MARGIN_X + 22), (float)y, 0,
-                              "%s", fname);
+               ui_textf(fc, (float)(SB_MARGIN_X + 22), (float)y, 0, "%s", fname);
                if (g->entries[j].slot_cleared)
                   al_draw_line((float)(SB_MARGIN_X + 22), (float)y + 4.5f,
-                               (float)(SB_MARGIN_X + 22 + ui_text_width(fname)),
-                               (float)y + 4.5f, fc, 1.0f);
+                               (float)(SB_MARGIN_X + 22 + ui_text_width(fname)), (float)y + 4.5f,
+                               fc, 1.0f);
                {
                   /* State letter, then * if an open copy has unsaved edits. */
                   int k, entry_dirty = 0;
@@ -2763,7 +2759,7 @@ void area_browser_draw_sidebar(int width, int height)
                         map_state_path_matches(glb_ds1[k].name, g->entries[j].ds1_path);
 
                   ui_textf(fc, (float)(width - 28), (float)y, 0, "%s%s",
-                           map_state_mark((MAP_STATE_E) g->entries[j].state),
+                           map_state_mark((MAP_STATE_E)g->entries[j].state),
                            entry_dirty ? "*" : "");
                }
 

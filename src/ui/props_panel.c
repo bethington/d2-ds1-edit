@@ -212,8 +212,7 @@ static int pp_draw_button(int x, int y, int w, int panel_bottom,
    al_draw_rectangle((float)x + 0.5f, (float)y + 0.5f,
                       (float)(x + w) - 0.5f, (float)(y + PP_LINE_H - 2) - 0.5f,
                       al_map_rgb(80, 110, 160), 1.0f);
-   ui_textf(al_map_rgb(200, 220, 255),
-                  (float)(x + 4), (float)(y + 1), 0, "%s", text);
+   ui_textf(al_map_rgb(200, 220, 255), (float)(x + 4), (float)(y + 1), 0, "%s", text);
    return 1;
 }
 
@@ -270,15 +269,11 @@ static int pp_draw_section(int panel_x, int panel_right, int y,
                             al_map_rgb(80, 100, 160), 1.0f);
       }
 
-      ui_textf(col_section,
-                     (float)(panel_x + PP_MARGIN_X), (float)y, 0,
-                     "%s %s", arrow, title);
+      ui_textf(col_section, (float)(panel_x + PP_MARGIN_X), (float)y, 0, "%s %s", arrow, title);
       if (scope != NULL)
       {
          ALLEGRO_COLOR col_scope = al_map_rgb(200, 160, 60);
-         ui_textf(col_scope,
-                        (float)(panel_right - 80 - PP_MARGIN_X), (float)y, 0,
-                        "%s", scope);
+         ui_textf(col_scope, (float)(panel_right - 80 - PP_MARGIN_X), (float)y, 0, "%s", scope);
       }
    }
    pp_row_idx++;
@@ -381,12 +376,8 @@ static int pp_draw_field(int panel_x, int panel_right, int y,
                             (float)(panel_right - 4) - 0.5f,
                             (float)(y + PP_LINE_H - 1) - 0.5f,
                             al_map_rgb(100, 120, 180), 1.0f);
-         ui_textf(col_label,
-                        (float)(panel_x + PP_MARGIN_X + 8), (float)text_y, 0,
-                        "%s", label);
-         ui_textf(al_map_rgb(255, 255, 255),
-                        (float)text_x, (float)text_y, 0,
-                        "%s", pp->edit_buf);
+         ui_textf(col_label, (float)(panel_x + PP_MARGIN_X + 8), (float)text_y, 0, "%s", label);
+         ui_textf(al_map_rgb(255, 255, 255), (float)text_x, (float)text_y, 0, "%s", pp->edit_buf);
          /* Blinking cursor */
          {
             double t = al_get_time();
@@ -394,8 +385,8 @@ static int pp_draw_field(int panel_x, int panel_right, int y,
             {
                char before_cursor[PP_EDIT_BUF_MAX];
                int cx;
-               snprintf(before_cursor, sizeof(before_cursor), "%.*s",
-                        pp->edit_cursor, pp->edit_buf);
+               snprintf(before_cursor, sizeof(before_cursor), "%.*s", pp->edit_cursor,
+                        pp->edit_buf);
                cx = text_x + ui_text_width(before_cursor);
                al_draw_line((float)cx, (float)text_y,
                             (float)cx, (float)(text_y + PP_FONT_H + 1),
@@ -407,9 +398,7 @@ static int pp_draw_field(int panel_x, int panel_right, int y,
       }
 
       /* Draw label */
-      ui_textf(col_label,
-                     (float)(panel_x + PP_MARGIN_X + 8), (float)y, 0,
-                     "%s", label);
+      ui_textf(col_label, (float)(panel_x + PP_MARGIN_X + 8), (float)y, 0, "%s", label);
 
       /* Draw value with truncation */
       {
@@ -422,13 +411,11 @@ static int pp_draw_field(int panel_x, int panel_right, int y,
             strncpy(trunc, value, max_chars - 3);
             trunc[max_chars - 3] = '\0';
             strcat(trunc, "...");
-            ui_textf(col_value, (float)val_x, (float)y, 0,
-                           "%s", trunc);
+            ui_textf(col_value, (float)val_x, (float)y, 0, "%s", trunc);
          }
          else
          {
-            ui_textf(col_value, (float)val_x, (float)y, 0,
-                           "%s", value);
+            ui_textf(col_value, (float)val_x, (float)y, 0, "%s", value);
          }
       }
    }
@@ -598,12 +585,8 @@ void props_panel_draw(int width, int height)
                              (float)(panel_top + PP_TITLE_H),
                              focused ? al_map_rgba(28, 32, 48, 230)
                                      : al_map_rgba(36, 30, 24, 220));
-   ui_textf(col_title,
-                  (float)(panel_x + PP_MARGIN_X), (float)(panel_top + 7),
-                  0, "Properties");
-   ui_textf(col_close,
-                  (float)(panel_right - 16), (float)(panel_top + 7),
-                  0, "X");
+   ui_textf(col_title, (float)(panel_x + PP_MARGIN_X), (float)(panel_top + 7), 0, "Properties");
+   ui_textf(col_close, (float)(panel_right - 16), (float)(panel_top + 7), 0, "X");
 
    /* Tab bar below title */
    {
@@ -620,20 +603,18 @@ void props_panel_draw(int width, int height)
                                 (float)(tab_mid - 1), (float)tab_y1,
                                 pp->active_tab == PP_TAB_PROPERTIES
                                    ? col_active : col_inactive);
-      ui_textf(pp->active_tab == PP_TAB_PROPERTIES
-                        ? col_tab_act : col_tab_text,
-                     (float)((panel_x + tab_mid) / 2), (float)(tab_y0 + 3),
-                     ALLEGRO_ALIGN_CENTRE, "Properties");
+      ui_textf(pp->active_tab == PP_TAB_PROPERTIES ? col_tab_act : col_tab_text,
+               (float)((panel_x + tab_mid) / 2), (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE,
+               "Properties");
 
       /* Tiles tab (right half) */
       al_draw_filled_rectangle((float)(tab_mid + 1), (float)tab_y0,
                                 (float)(panel_right - 2), (float)tab_y1,
                                 pp->active_tab == PP_TAB_TILES
                                    ? col_active : col_inactive);
-      ui_textf(pp->active_tab == PP_TAB_TILES
-                        ? col_tab_act : col_tab_text,
-                     (float)((tab_mid + panel_right) / 2), (float)(tab_y0 + 3),
-                     ALLEGRO_ALIGN_CENTRE, "Tiles");
+      ui_textf(pp->active_tab == PP_TAB_TILES ? col_tab_act : col_tab_text,
+               (float)((tab_mid + panel_right) / 2), (float)(tab_y0 + 3), ALLEGRO_ALIGN_CENTRE,
+               "Tiles");
 
       /* Thin separator below tab bar */
       al_draw_line((float)panel_x, (float)tab_y1 + 0.5f,
@@ -654,18 +635,14 @@ void props_panel_draw(int width, int height)
 
    if (!glb_ds1edit.has_loaded_ds1)
    {
-      ui_textf(col_none,
-                     (float)(panel_x + PP_MARGIN_X), (float)y,
-                     0, "No DS1 loaded");
+      ui_textf(col_none, (float)(panel_x + PP_MARGIN_X), (float)y, 0, "No DS1 loaded");
       return;
    }
 
    idx = pp->ds1_idx;
    if (idx < 0 || idx >= DS1_MAX || glb_ds1[idx].name[0] == '\0')
    {
-      ui_textf(col_none,
-                     (float)(panel_x + PP_MARGIN_X), (float)y,
-                     0, "No DS1 selected");
+      ui_textf(col_none, (float)(panel_x + PP_MARGIN_X), (float)y, 0, "No DS1 selected");
       return;
    }
 
@@ -1125,12 +1102,10 @@ void props_panel_draw(int width, int height)
                {
                   char idx_str[8];
                   sprintf(idx_str, "[%d]", fi + 1);
-                  ui_textf(al_map_rgb(100, 100, 100),
-                                 (float)(panel_x + PP_MARGIN_X + 8), (float)y, 0,
-                                 "%s", idx_str);
-                  ui_textf(al_map_rgb(160, 180, 200),
-                                 (float)(panel_x + PP_MARGIN_X + 36), (float)y, 0,
-                                 "%s", fname);
+                  ui_textf(al_map_rgb(100, 100, 100), (float)(panel_x + PP_MARGIN_X + 8), (float)y,
+                           0, "%s", idx_str);
+                  ui_textf(al_map_rgb(160, 180, 200), (float)(panel_x + PP_MARGIN_X + 36), (float)y,
+                           0, "%s", fname);
                }
                y += PP_LINE_H;
                draw_row++;
@@ -1142,9 +1117,7 @@ void props_panel_draw(int width, int height)
          {
             if (draw_row >= pp->scroll_offset && y + PP_LINE_H < panel_bottom)
             {
-               ui_textf(col_none,
-                              (float)(panel_x + PP_MARGIN_X + 8), (float)y, 0,
-                              "(none)");
+               ui_textf(col_none, (float)(panel_x + PP_MARGIN_X + 8), (float)y, 0, "(none)");
             }
             y += PP_LINE_H;
             draw_row++;
@@ -1195,9 +1168,8 @@ draw_footer:
          al_draw_rectangle((float)apply_x + 0.5f, (float)(footer_y + 3) + 0.5f,
                             (float)(apply_x + btn_w) - 0.5f, (float)(footer_y + 18) - 0.5f,
                             fc_border, 1.0f);
-         ui_textf(fc_text,
-                        (float)(apply_x + btn_w / 2), (float)(footer_y + 6),
-                        ALLEGRO_ALIGN_CENTRE, "%s", btn_text);
+         ui_textf(fc_text, (float)(apply_x + btn_w / 2), (float)(footer_y + 6),
+                  ALLEGRO_ALIGN_CENTRE, "%s", btn_text);
 
          /* Discard button */
          fc_bg = al_map_rgba(90, 50, 50, 220);
@@ -1209,22 +1181,19 @@ draw_footer:
          al_draw_rectangle((float)discard_x + 0.5f, (float)(footer_y + 3) + 0.5f,
                             (float)(discard_x + btn_w) - 0.5f, (float)(footer_y + 18) - 0.5f,
                             fc_border, 1.0f);
-         ui_textf(fc_text,
-                        (float)(discard_x + btn_w / 2), (float)(footer_y + 6),
-                        ALLEGRO_ALIGN_CENTRE, "Discard");
+         ui_textf(fc_text, (float)(discard_x + btn_w / 2), (float)(footer_y + 6),
+                  ALLEGRO_ALIGN_CENTRE, "Discard");
       }
       else if (pp->active_tab == PP_TAB_TILES)
       {
-         ui_textf(al_map_rgb(80, 80, 80),
-                        (float)((panel_x + panel_right) / 2), (float)(footer_y + 6),
-                        ALLEGRO_ALIGN_CENTRE,
-                        "Click=brush  Ctrl+wheel=zoom  Ctrl+]=tabs");
+         ui_textf(al_map_rgb(80, 80, 80), (float)((panel_x + panel_right) / 2),
+                  (float)(footer_y + 6), ALLEGRO_ALIGN_CENTRE,
+                  "Click=brush  Ctrl+wheel=zoom  Ctrl+]=tabs");
       }
       else
       {
-         ui_textf(al_map_rgb(80, 80, 80),
-                        (float)((panel_x + panel_right) / 2), (float)(footer_y + 6),
-                        ALLEGRO_ALIGN_CENTRE, "No changes  Ctrl+Enter=Apply");
+         ui_textf(al_map_rgb(80, 80, 80), (float)((panel_x + panel_right) / 2),
+                  (float)(footer_y + 6), ALLEGRO_ALIGN_CENTRE, "No changes  Ctrl+Enter=Apply");
       }
    }
 }
@@ -1378,10 +1347,7 @@ void props_panel_draw_tab(int height)
    al_draw_line((float)(disp_w - PP_TAB_W) + 0.5f, (float)panel_top,
                 (float)(disp_w - PP_TAB_W) + 0.5f, (float)panel_bottom,
                 al_map_rgb(60, 50, 40), 1.0f);
-   ui_textf(col_text,
-                  (float)(disp_w - 12),
-                  (float)((panel_top + panel_bottom) / 2 - 4),
-                  0, "<");
+   ui_textf(col_text, (float)(disp_w - 12), (float)((panel_top + panel_bottom) / 2 - 4), 0, "<");
 }
 
 

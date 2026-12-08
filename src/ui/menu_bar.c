@@ -43,9 +43,9 @@ static void draw_dropdown(int bar_h)
       if (i == s_state.item)
          al_draw_filled_rectangle((float) x + 1, (float) y, (float) (x + MENU_DROP_W) - 1,
                                   (float) (y + MENU_ITEM_H), col_hover);
-      ui_text(col, (float) (x + 6), (float) (y + 3), 0, def->label);
-      ui_text(col, (float) (x + MENU_DROP_W - 6), (float) (y + 3),
-              ALLEGRO_ALIGN_RIGHT, def->shortcut);
+      ui_text(col, (float)(x + 6), (float)(y + 3), 0, def->label);
+      ui_text(col, (float)(x + MENU_DROP_W - 6), (float)(y + 3), ALLEGRO_ALIGN_RIGHT,
+              def->shortcut);
    }
 }
 
@@ -69,7 +69,7 @@ void menu_bar_draw(void)
          al_draw_filled_rectangle((float) (x - 4), 0,
                                   (float) (x + (int) strlen(menu_title(i)) * 8 + 4),
                                   (float) (h - 1), al_map_rgb(60, 80, 130));
-      ui_text(al_map_rgb(235, 225, 200), (float) x, UI_BAR_TEXT_Y, 0, menu_title(i));
+      ui_text(al_map_rgb(235, 225, 200), (float)x, UI_BAR_TEXT_Y, 0, menu_title(i));
    }
 
    if (s_state.menu >= 0)

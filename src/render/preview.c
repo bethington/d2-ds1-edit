@@ -415,7 +415,7 @@ static void wpreview_draw_rectfill(int x1, int y1, int x2, int y2, int color)
 #define wpreview_draw_vline(x, y1, y2, color) wpreview_draw_line((x), (y1), (x), (y2), (color))
 #define wpreview_textprintf(x, y, color, ...) \
    al_draw_textf(a5_font, pal_color(color), (float)(x), (float)(y), 0, __VA_ARGS__)
-#define hud_text(x, y, color, ...) \
+#define hud_text(x, y, color, ...)                                                                 \
    ui_textf(pal_color(color), (float)(x), (float)(y), 0, __VA_ARGS__)
 
 #ifdef WIN32
@@ -3209,7 +3209,8 @@ void wpreview_draw_tiles(int ds1_idx)
    }
 
    // bottom row background
-   al_draw_filled_rectangle(0, (float)(hud_h - UI_BAR_H), (float)hud_w, (float)hud_h, al_map_rgb(0, 0, 0));
+   al_draw_filled_rectangle(0, (float)(hud_h - UI_BAR_H), (float)hud_w, (float)hud_h,
+                            al_map_rgb(0, 0, 0));
    wpreview_draw_hline(0, hud_h - UI_BAR_H, hud_w, 255);
 
    // layers toggle
@@ -3312,55 +3313,43 @@ void wpreview_draw_tiles(int ds1_idx)
    // other infos
 
    // zoom (+, -)
-   hud_text(390, hud_y + UI_BAR_TEXT_Y, 255, "zoom=%i:%i",
-                       glb_ds1[ds1_idx].height_mul, glb_ds1[ds1_idx].height_div);
+   hud_text(390, hud_y + UI_BAR_TEXT_Y, 255, "zoom=%i:%i", glb_ds1[ds1_idx].height_mul,
+            glb_ds1[ds1_idx].height_div);
 
    // gamma (F12)
-   hud_text(490, hud_y + UI_BAR_TEXT_Y, 255, "gamma=%s",
-                       glb_gamma_str[glb_ds1edit.cur_gamma].str);
+   hud_text(490, hud_y + UI_BAR_TEXT_Y, 255, "gamma=%s", glb_gamma_str[glb_ds1edit.cur_gamma].str);
 
    // ds1 file name
-   hud_text(606, hud_y + UI_BAR_TEXT_Y, 109, "%s",
-                       glb_ds1[ds1_idx].filename);
+   hud_text(606, hud_y + UI_BAR_TEXT_Y, 109, "%s", glb_ds1[ds1_idx].filename);
 
    // cell coordinates
    if (glb_ds1edit.mode == MOD_T)
    {
       // mode Tiles, 1 cell = 1 Tile
-      hud_text(0, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 255,
-          "Cell (%3i, %3i)",
-          cx, cy);
+      hud_text(0, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 255, "Cell (%3i, %3i)", cx, cy);
    }
    else
    {
       // mode Objects or Paths, 1 cell = 1 sub-Tile
-      hud_text(0, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 255,
-          "Sub-Cell (%3i, %3i)",
-          cx, cy);
+      hud_text(0, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 255, "Sub-Cell (%3i, %3i)", cx, cy);
    }
 
    // frames per second
-   hud_text(hud_w - 80, hud_y + UI_BAR_TEXT_Y, 255,
-       "  fps=%i",
-       glb_ds1edit.old_fps);
+   hud_text(hud_w - 80, hud_y + UI_BAR_TEXT_Y, 255, "  fps=%i", glb_ds1edit.old_fps);
 
    // refresh rate
-   hud_text(hud_w - 168, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 92,
-       "%iHz",
-       glb_ds1edit.current_refresh_rate);
+   hud_text(hud_w - 168, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 92, "%iHz",
+            glb_ds1edit.current_refresh_rate);
 
    // current number of objects / max number of objects
-   hud_text(200, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 92,
-       "[Objects : %ld / %ld]",
-       glb_ds1[ds1_idx].obj_num,
-       glb_ds1[ds1_idx].current_obj_max);
+   hud_text(200, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 92, "[Objects : %ld / %ld]",
+            glb_ds1[ds1_idx].obj_num, glb_ds1[ds1_idx].current_obj_max);
 
    // active project (when one is open); sits between [Objects] and Mode
    if (glb_project.is_open)
    {
-      hud_text(420, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 109,
-          "Proj:%.40s",
-          glb_project.name[0] ? glb_project.name : "<unnamed>");
+      hud_text(420, hud_h - UI_BAR_H + UI_BAR_TEXT_Y, 109, "Proj:%.40s",
+               glb_project.name[0] ? glb_project.name : "<unnamed>");
    }
 
    // editing mode
