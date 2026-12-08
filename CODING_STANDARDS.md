@@ -42,16 +42,17 @@ touched. Don't rewrite working legacy code just to match them.
    fields change only with a reason and a test.
 5. A new warning is a bug. The build turns on `-Wall -Wextra -Wshadow` (GCC,
    Clang) and `/W4` (MSVC). The Warnings workflow builds on all three
-   platforms and fails a pull request that leaves any warning in a file it
-   changes, so fix the old warnings in a file when you touch it. To check
-   locally, see BUILDING.md, "Checks before a pull request".
+   platforms and fails a pull request that has a warning on a line it adds
+   or changes. Old warnings on lines you don't touch don't fail it; fix
+   them when it's cheap, but don't rewrite legacy code just for that. To
+   check locally, see BUILDING.md, "Checks before a pull request".
 
 ## Static analysis
 
 1. The clang-tidy workflow runs clang-tidy 23 (`.clang-tidy`: `bugprone-*`,
    `cert-*`, `clang-analyzer-*`, minus the noisy checks it lists) on each
-   `.c` file a pull request changes, and fails on any finding. Fix the
-   code. If a check is wrong for one line, put
+   `.c` file a pull request changes, and fails on any finding on a line
+   the pull request adds or changes. Fix the code. If a check is wrong for one line, put
    `// NOLINT(check-name): reason` on it. Don't turn a check off in
    `.clang-tidy` without a reason written beside it.
 

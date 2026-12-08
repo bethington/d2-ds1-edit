@@ -415,7 +415,7 @@ endif()
 
 # MSVC's counterpart of -Wall -Wextra -Wshadow (C4456-C4459 are its shadowing
 # warnings). Old code still warns; the Warnings workflow fails a pull request
-# only on warnings in the files it changes (scripts/ci/changed_warnings.py).
+# only on warnings on the lines it changes (scripts/ci/changed_warnings.py).
 #
 # C4996 asks for fopen_s/strncpy_s, which glibc and macOS don't have. Unsafe
 # string calls are clang-tidy's job (.clang-tidy, insecureAPI checks).

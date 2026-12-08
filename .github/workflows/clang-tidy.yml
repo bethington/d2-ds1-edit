@@ -2,8 +2,9 @@ name: clang-tidy
 
 # Runs clang-tidy (.clang-tidy at the repository root) on the .c files this
 # change touches, with the compile_commands.json of a Linux Ninja configure.
-# Any diagnostic fails the check. Files the change doesn't touch aren't
-# checked: the legacy code has findings nobody has triaged yet.
+# A finding on a line the change adds or changes fails the check; findings on
+# other lines are counted and ignored, since the legacy code has findings
+# nobody has triaged yet. A compiler error fails wherever it is.
 #
 # Check locally:  python scripts/ci/tidy_changed.py -p build --base origin/main
 
@@ -43,5 +44,5 @@ jobs:
       - name: Configure (writes build/compile_commands.json)
         run: cmake --preset linux
 
-      - name: clang-tidy on changed files
+      - name: clang-tidy on changed lines
         run: scripts/ci/check_base.sh python scripts/ci/tidy_changed.py -p build
