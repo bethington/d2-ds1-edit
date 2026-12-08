@@ -4,6 +4,14 @@ if(APPLE)
     enable_language(OBJC)  # src/mac_pointer.m
 endif()
 
+# C99 everywhere (CODING_STANDARDS.md, Language and portability rule 1).
+# Extensions off, so GCC and Clang build with -std=c99 rather than gnu99 and
+# reject GNU-only syntax that MSVC wouldn't accept either. POSIX functions
+# stay visible through the _GNU_SOURCE define below.
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+
 # compile_commands.json for clang-tidy (scripts/ci/tidy_changed.py). Ninja and
 # Makefile generators write it; Visual Studio ignores the setting.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
