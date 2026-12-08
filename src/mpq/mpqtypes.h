@@ -57,6 +57,7 @@ typedef struct GLB_MPQ_S
    char	prnbuf[MPQTYPES_MAX_PATH+100];	// Buffer
    char	default_list[MPQTYPES_MAX_PATH];// Path to list file
    FILE	*fpMpq;
+   DWORD archive_len; // Size of the archive file, every offset is checked against it
 
    // This is used to decompress DCL-compressed and WAVE files
    DWORD	 avail_metods[4];//={0x08,0x01,0x40,0x80};

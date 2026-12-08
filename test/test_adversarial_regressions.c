@@ -174,6 +174,58 @@ void test_rejected_map_leaves_no_allocation_and_an_empty_slot(void)
    TEST_ASSERT_EQUAL_INT(0, s_live_n);
 }
 
+/* ---- fuzz_ds1 ------------------------------------------------------------ */
+
+static void put_le32(unsigned char *p, uint32_t v)
+{
+   p[0] = (unsigned char)v;
+   p[1] = (unsigned char)(v >> 8);
+   p[2] = (unsigned char)(v >> 16);
+   p[3] = (unsigned char)(v >> 24);
+}
+
+/* Default v18 map with one header dword replaced, read from memory. */
+static int read_patched_v18(size_t offset, uint32_t value, char *err, size_t cap)
+{
+   FX_SPEC s;
+   size_t len;
+   unsigned char *buf;
+   int rc;
+
+   fx_default(&s, 18);
+   buf = fx_encode(&s, &len, NULL);
+   TEST_ASSERT_NOT_NULL(buf);
+   put_le32(buf + offset, value);
+   rc = ds1_read_checked_mem("fuzz.ds1", buf, len, 0, 0, 0, err, cap);
+   free(buf);
+   return rc;
+}
+
+/* A width and height near INT32_MAX made width * height * layers * 4
+ * overflow int64_t in the layer-size check (UBSan). The check now divides
+ * what is left of the file instead of multiplying the header's sizes. */
+void test_ds1_layer_size_check_does_not_overflow(void)
+{
+   char err[256];
+
+   TEST_ASSERT_EQUAL_INT(-1, read_patched_v18(4, 0x7ffffffeu, err, sizeof(err)));
+   TEST_ASSERT_EQUAL_INT(-1, read_patched_v18(8, 0x7ffffffeu, err, sizeof(err)));
+   TEST_ASSERT_EQUAL_INT(0, s_live_n);
+   TEST_ASSERT_EQUAL_CHAR(0, glb_ds1[0].name[0]);
+}
+
+/* An act field of 0x7fffffff overflowed `act + 1` in a 32-bit long. Any act
+ * past 4 already meant act 5. */
+void test_ds1_act_at_the_top_of_the_range_is_act_5(void)
+{
+   char err[256];
+
+   TEST_ASSERT_EQUAL_INT_MESSAGE(0, read_patched_v18(12, 0x7fffffffu, err, sizeof(err)), err);
+   TEST_ASSERT_EQUAL_INT(5, glb_ds1[0].act);
+   ds1_free(0);
+   TEST_ASSERT_EQUAL_INT(0, s_live_n);
+}
+
 int main(int argc, char **argv)
 {
    pkgc_test_filter = argc > 1 ? argv[1] : NULL;
@@ -182,5 +234,7 @@ int main(int argc, char **argv)
    PKGC_RUN(test_ds1_free_can_be_repeated_across_map_switches);
    PKGC_RUN(test_ds1_free_releases_only_tilesets_the_map_took);
    PKGC_RUN(test_rejected_map_leaves_no_allocation_and_an_empty_slot);
+   PKGC_RUN(test_ds1_layer_size_check_does_not_overflow);
+   PKGC_RUN(test_ds1_act_at_the_top_of_the_range_is_act_5);
    return UNITY_END();
 }

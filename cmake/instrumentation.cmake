@@ -21,6 +21,8 @@ option(DS1EDIT_ENABLE_SANITIZERS
     "Build every target with AddressSanitizer/UBSan (instrumented lane only)" OFF)
 option(DS1EDIT_ENABLE_COVERAGE
     "Build every target with coverage instrumentation (instrumented lane only)" OFF)
+option(DS1EDIT_ENABLE_FUZZING
+    "Also build the libFuzzer harnesses in test/fuzz (Clang only; see BUILDING.md)" OFF)
 
 if(DS1EDIT_ENABLE_SANITIZERS AND DS1EDIT_ENABLE_COVERAGE)
     message(FATAL_ERROR
@@ -89,5 +91,16 @@ if(DS1EDIT_ENABLE_COVERAGE)
             "(MSVC and clang-cl have no supported machine-readable coverage "
             "format here). Use GCC (gcov) or Clang (llvm-cov) on Linux/macOS.")
     endif()
+endif()
+if(DS1EDIT_ENABLE_FUZZING AND (NOT _ds1_cc STREQUAL "Clang" OR MSVC))
+    message(FATAL_ERROR
+        "DS1EDIT_ENABLE_FUZZING needs Clang with its GNU-style driver (libFuzzer, "
+        "-fsanitize=fuzzer); found '${CMAKE_C_COMPILER_ID}'. Configure with "
+        "-DCMAKE_C_COMPILER=clang.")
+endif()
+if(DS1EDIT_ENABLE_FUZZING AND DS1EDIT_ENABLE_COVERAGE)
+    message(FATAL_ERROR
+        "DS1EDIT_ENABLE_FUZZING and DS1EDIT_ENABLE_COVERAGE are mutually exclusive. "
+        "Use two build trees.")
 endif()
 unset(_ds1_cc)

@@ -4,6 +4,22 @@ if(APPLE)
     enable_language(OBJC)  # src/mac_pointer.m
 endif()
 
+# C99 everywhere (CODING_STANDARDS.md, Language and portability rule 1).
+# Extensions off, so GCC and Clang build with -std=c99 rather than gnu99 and
+# reject GNU-only syntax that MSVC wouldn't accept either. -std=c99 hides
+# POSIX functions (popen, setenv, strcasecmp), so every POSIX target --
+# ds1edit, the tests and the fuzzers -- defines _GNU_SOURCE to get them back.
+set(CMAKE_C_STANDARD 99)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+set(CMAKE_C_EXTENSIONS OFF)
+if(NOT WIN32)
+    add_compile_definitions(_GNU_SOURCE)
+endif()
+
+# compile_commands.json for clang-tidy (scripts/ci/tidy_changed.py). Ninja and
+# Makefile generators write it; Visual Studio ignores the setting.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Pass version to source code
 add_compile_definitions(
     DS1EDIT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
@@ -343,7 +359,7 @@ else()
     # POSIX. The WIN32 define is deliberately absent -- it is what every
     # #ifdef WIN32 in src/ keys off, so leaving it unset selects the POSIX
     # branches throughout.
-    target_compile_definitions(ds1edit PRIVATE USE_CONSOLE _GNU_SOURCE)
+    target_compile_definitions(ds1edit PRIVATE USE_CONSOLE)
 
     if(ALLEGRO5_FOUND)
         # pkg-config gave us full -l / -L sets for each addon.
@@ -399,12 +415,25 @@ else()
 
     target_compile_options(ds1edit PRIVATE
         -Wall
+        -Wextra
+        -Wshadow
         # The codebase predates a lot of -W pedantry; keep the build readable
         # rather than drowning the real errors.
         -Wno-unused-but-set-variable
         -Wno-unused-result
         -Wno-format-truncation
     )
+endif()
+
+# MSVC's counterpart of -Wall -Wextra -Wshadow (C4456-C4459 are its shadowing
+# warnings). Old code still warns; the Warnings workflow fails a pull request
+# only on warnings on the lines it changes (scripts/ci/changed_warnings.py).
+#
+# C4996 asks for fopen_s/strncpy_s, which glibc and macOS don't have. Unsafe
+# string calls are clang-tidy's job (.clang-tidy, insecureAPI checks).
+if(MSVC)
+    target_compile_options(ds1edit PRIVATE /W4)
+    target_compile_definitions(ds1edit PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
 # Debug/Release definitions

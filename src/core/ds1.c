@@ -537,6 +537,47 @@ static int ds1_read_load_image(const char * ds1name, void ** out_buff,
    return 0;
 }
 
+/* The checks ds1_read_checked() and ds1_read_checked_mem() make before they
+ * touch the slot: a name that fits, and a slot that exists and is free.
+ * 0 when the read may go ahead. */
+static int ds1_read_check_slot(const char *ds1name, int ds1_idx, char *error, size_t error_cap)
+{
+   size_t name_len;
+
+   if (error != NULL && error_cap > 0)
+      error[0] = 0;
+
+   if (ds1name == NULL)
+   {
+      if (error != NULL && error_cap > 0)
+         snprintf(error, error_cap, "ds1_read: no file name");
+      return -1;
+   }
+   if ((ds1_idx < 0) || (ds1_idx >= DS1_MAX))
+   {
+      ds1_read_set_error(error, error_cap, "not enough free ds1 slot (slot %li, max is %li)",
+                         ds1name, ds1_idx, DS1_MAX);
+      return -1;
+   }
+   if (strlen(glb_ds1[ds1_idx].name))
+   {
+      ds1_read_set_error(error, error_cap, "ds1 slot %li is already used%.0ld", ds1name, ds1_idx,
+                         0);
+      return -1;
+   }
+   name_len = strlen(ds1name);
+   if (name_len == 0 || name_len >= sizeof(glb_ds1[ds1_idx].name))
+   {
+      ds1_read_set_error(error, error_cap, "path length %li is not in 1..%li", ds1name,
+                         (long)name_len, (long)sizeof(glb_ds1[ds1_idx].name) - 1);
+      return -1;
+   }
+   return 0;
+}
+
+static int ds1_read_image(const char *ds1name, void *ds1_buff, size_t ds1_len, int ds1_idx,
+                          int new_width, int new_height, char *error, size_t error_cap);
+
 // ==========================================================================
 // read a ds1
 //    load the file into memory, then copy the datas into the right structures
@@ -549,6 +590,52 @@ static int ds1_read_load_image(const char * ds1name, void ** out_buff,
 // nothing is allocated from a count the file cannot back.
 int ds1_read_checked(const char * ds1name, int ds1_idx, int new_width, int new_height,
                      char * error, size_t error_cap)
+{
+   void *ds1_buff = NULL;
+   size_t ds1_len = 0;
+
+   if (ds1_read_check_slot(ds1name, ds1_idx, error, error_cap) != 0)
+      return -1;
+   if (ds1_read_load_image(ds1name, &ds1_buff, &ds1_len, error, error_cap) != 0)
+      return -1;
+   return ds1_read_image(ds1name, ds1_buff, ds1_len, ds1_idx, new_width, new_height, error,
+                         error_cap);
+}
+
+// ==========================================================================
+// Like ds1_read_checked(), but the file's bytes come from the caller instead
+// of the archives or the disk. `ds1name` only names the map. The bytes are
+// copied; the caller keeps `bytes`.
+int ds1_read_checked_mem(const char *ds1name, const void *bytes, size_t len, int ds1_idx,
+                         int new_width, int new_height, char *error, size_t error_cap)
+{
+   void *copy;
+
+   if (ds1_read_check_slot(ds1name, ds1_idx, error, error_cap) != 0)
+      return -1;
+   if (bytes == NULL && len > 0)
+   {
+      ds1_read_set_error(error, error_cap, "no data%.0ld%.0ld", ds1name, 0, 0);
+      return -1;
+   }
+   copy = malloc(len > 0 ? len : 1);
+   if (copy == NULL)
+   {
+      ds1_read_set_error(error, error_cap, "not enough mem (%li bytes)%.0ld", ds1name, (long)len,
+                         0);
+      return -1;
+   }
+   if (len > 0)
+      memcpy(copy, bytes, len);
+   return ds1_read_image(ds1name, copy, len, ds1_idx, new_width, new_height, error, error_cap);
+}
+
+// ==========================================================================
+// The body of both readers: decode `ds1_buff` (`ds1_len` bytes, malloc'd,
+// freed here on every path) into slot `ds1_idx`, which
+// ds1_read_check_slot() has already accepted.
+static int ds1_read_image(const char *ds1name, void *ds1_buff, size_t ds1_len, int ds1_idx,
+                          int new_width, int new_height, char *error, size_t error_cap)
 {
    CELL_F_S    * f_ptr[FLOOR_MAX_LAYER];
    CELL_S_S    * s_ptr[SHADOW_MAX_LAYER];
@@ -570,8 +657,6 @@ int ds1_read_checked(const char * ds1name, int ds1_idx, int new_width, int new_h
                   0x0F, 0x10, 0x11, 0x12, 0x14
                };
    const UBYTE * bptr;
-   void        * ds1_buff = NULL;
-   size_t      ds1_len = 0;
    int         obj_path_warn_wrote = FALSE, last_o, nb;
    char        * cptr;
    const char  * base;
@@ -584,38 +669,8 @@ int ds1_read_checked(const char * ds1name, int ds1_idx, int new_width, int new_h
    do { ds1_read_set_error(error, error_cap, fmt, ds1name, (long) (a), (long) (b)); \
         goto fail; } while (0)
 
-   if (error != NULL && error_cap > 0)
-      error[0] = 0;
-
-   if (ds1name == NULL)
-   {
-      if (error != NULL && error_cap > 0)
-         snprintf(error, error_cap, "ds1_read: no file name");
-      return -1;
-   }
-   if ((ds1_idx < 0) || (ds1_idx >= DS1_MAX))
-   {
-      ds1_read_set_error(error, error_cap, "not enough free ds1 slot (slot %li, max is %li)",
-                         ds1name, ds1_idx, DS1_MAX);
-      return -1;
-   }
    d = & glb_ds1[ds1_idx];
-   if (strlen(d->name))
-   {
-      ds1_read_set_error(error, error_cap, "ds1 slot %li is already used%.0ld",
-                         ds1name, ds1_idx, 0);
-      return -1;
-   }
    name_len = strlen(ds1name);
-   if (name_len == 0 || name_len >= sizeof(d->name))
-   {
-      ds1_read_set_error(error, error_cap, "path length %li is not in 1..%li",
-                         ds1name, (long) name_len, (long) sizeof(d->name) - 1);
-      return -1;
-   }
-
-   if (ds1_read_load_image(ds1name, &ds1_buff, &ds1_len, error, error_cap) != 0)
-      return -1;
 
    // take file name without path (the short name is for display; truncate it
    // to its field rather than writing past it into the undo state)
@@ -693,9 +748,8 @@ int ds1_read_checked(const char * ds1name, int ds1_idx, int new_width, int new_h
    {
       if (! ds1_cur_i32(&cur, &v32))
          DS1_FAIL("header ends before the act field%.0ld%.0ld", 0, 0);
-      d->act = (long) v32 + 1;
-      if (d->act > 5)
-         d->act = 5;
+      // (clamped before the + 1: v32 + 1 overflows a 32-bit long at INT32_MAX)
+      d->act = v32 >= 4 ? 5 : (long)v32 + 1;
    }
 
    // tag_type
@@ -820,8 +874,10 @@ int ds1_read_checked(const char * ds1name, int ds1_idx, int new_width, int new_h
    " + %li tag\n", w_num, f_num, s_num, t_num);
 
    // the layers must all be in the file before anything is sized from them
-   need = (int64_t) nb_layer * (int64_t) d->width * (int64_t) d->height * 4;
-   if (need > (int64_t) ds1_cur_left(&cur))
+   // (nb_layer * width * height * 4 bytes; divided down, since a width and a
+   // height near 2^31 overflow the product even in 64 bits)
+   need = (int64_t)(ds1_cur_left(&cur) / ((size_t)nb_layer * 4)); // cells the file holds
+   if (d->width > need || d->height > need / d->width)
       DS1_FAIL("%li x %li cells need more layer data than the file holds%.0ld",
                d->width, d->height);
 

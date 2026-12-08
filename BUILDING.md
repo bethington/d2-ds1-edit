@@ -52,6 +52,7 @@ The executable is output to `bin/ds1edit.exe`. Allegro 5 DLLs are automatically 
 | `DS1EDIT_PERF_LOG` | OFF | Enable per-frame perf logging to stderr and perf_log.csv |
 | `DS1EDIT_ENABLE_SANITIZERS` | OFF | AddressSanitizer + UndefinedBehaviorSanitizer (GCC/Clang; AddressSanitizer only on MSVC 19.28+). Instrumented lane only, never a Release/perf build |
 | `DS1EDIT_ENABLE_COVERAGE` | OFF | GCC `--coverage` (read with `gcov --json-format`) or Clang source-based coverage (`llvm-cov export`). Needs `-DCMAKE_BUILD_TYPE=Debug`; mutually exclusive with sanitizers |
+| `DS1EDIT_ENABLE_FUZZING` | OFF | Builds the libFuzzer harnesses in `test/fuzz` (target `fuzzers`) with `-fsanitize=fuzzer,address,undefined`. Clang only (not clang-cl); mutually exclusive with coverage. See [Fuzzing](#fuzzing) |
 
 Example: `cmake --preset default -DDS1EDIT_PERF_LOG=ON`
 
@@ -72,6 +73,55 @@ cmake -S . -B build-cov -G Ninja -DCMAKE_BUILD_TYPE=Debug       -DCMAKE_C_COMPIL
 production files are listed and make the result `partial`, never counted as
 covered. Unsupported compiler combinations stop CMake at configure time. No local
 coverage numbers exist yet; `.github/workflows/build.yml` runs both lanes.
+
+## Checks before a pull request
+
+Three CI workflows check only the lines a pull request adds or changes, so the
+legacy code's existing problems don't fail it. Lines whose only change is
+whitespace don't count. Run the same checks locally against
+`origin/main` (`git fetch` first).
+
+**Format** (`format.yml`): `git clang-format origin/main` formats the lines you
+changed. Install the pinned version with `pip install clang-format==23.1.5`.
+
+**Warnings** (`warnings.yml`): builds `ds1edit` on Windows, Linux and macOS with
+`-Wall -Wextra -Wshadow` or `/W4`, and fails on any warning on a line you changed.
+Only files the build compiles show their warnings, so rebuild from clean into a log:
+
+```bash
+# Windows (Visual Studio preset)
+cmake --build --preset release --target ds1edit --clean-first > tmp/build.log 2>&1
+python scripts/ci/changed_warnings.py --log tmp/build.log
+
+# Linux / macOS
+cmake --build --preset linux --target ds1edit --clean-first 2>&1 | tee build/build.log
+python3 scripts/ci/changed_warnings.py --log build/build.log
+```
+
+A warning that shows up on one compiler only still fails that platform's job.
+
+**clang-tidy** (`clang-tidy.yml`): runs clang-tidy 23 with `.clang-tidy` on the
+`.c` files you changed and fails on findings on the lines you changed (or on a
+compiler error anywhere). Install the pinned version with
+`pip install clang-tidy==23.1.6` (or use LLVM 23's `clang-tidy`). It needs the
+`compile_commands.json` that a Ninja configure writes:
+
+```bash
+# Linux / macOS (the CI configuration)
+cmake --preset linux
+python3 scripts/ci/tidy_changed.py -p build
+
+# Windows: from an "x86 Native Tools Command Prompt for VS 2022", which has
+# cl and ninja on PATH
+cmake -S . -B tmp/build-tidy -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+      -DCMAKE_PREFIX_PATH=%CD%/build/vcpkg_installed/x86-windows
+python scripts/ci/tidy_changed.py -p tmp/build-tidy --clang-tidy "C:/Program Files/LLVM/bin/clang-tidy.exe"
+```
+
+Pass file names to check every line of those files instead of the changed
+lines. On Windows, a file that includes both `<windows.h>` and `src/types.h`
+fails with `typedef redefinition` (`WORD`): CI checks on Linux, so use the
+Linux result for those files.
 
 ## Running
 
@@ -275,6 +325,39 @@ python -m unittest discover -s test/python -t . -p "test_*.py"   # Python suites
 `py_*` suites are registered automatically from `test/python/test_*.py` by
 `test/cmake/python.cmake`, run from the repository root, and carry the
 `portable` label. They use authored fixtures and mocked subprocesses only.
+
+### Fuzzing
+
+`test/fuzz` holds one libFuzzer harness per game-file reader: `fuzz_ds1`,
+`fuzz_dt1`, `fuzz_dcc`, `fuzz_dc6` and `fuzz_mpq`. Each feeds a byte buffer to
+the reader's in-memory entry point (`ds1_read_checked_mem`, `dt1_add_mem`,
+`dcc_decode_indices`, `dc6_decode_indices`, `mpq_batch_open_stream`) and opens
+no window. They need Clang with its libFuzzer runtime; on Windows use WSL or a
+Linux machine.
+
+```bash
+cmake -S . -B build-fuzz -G Ninja -DCMAKE_BUILD_TYPE=Debug       -DCMAKE_C_COMPILER=clang -DDS1EDIT_ENABLE_FUZZING=ON
+cmake --build build-fuzz --target fuzzers
+
+# Generate the seeds and run every harness for 60 s (what CI runs)
+python3 test/fuzz/run_fuzzers.py --build build-fuzz --seconds 60
+# One harness, longer
+python3 test/fuzz/run_fuzzers.py --build build-fuzz --only fuzz_dt1 --seconds 600
+# Replay one crashing input
+build-fuzz/test/fuzz/fuzz_dt1 build-fuzz/fuzz-run/artifacts/fuzz_dt1/crash-<sha1>
+```
+
+`run_fuzzers.py` writes crafted seeds (`test/fuzz/make_seeds.py`) plus the DS1
+fixtures and the DCC/DC6 decoder fixtures into `<out>/seeds`, keeps the growing
+corpus in `<out>/corpus/<name>`, and saves crashing inputs in
+`<out>/artifacts/<name>`. It fails if any harness exits non-zero or leaves an
+artifact. The `fuzz` job in `.github/workflows/build.yml` runs it on every pull
+request and uploads `fuzz-run/artifacts` when it fails. No seed comes from a
+retail MPQ.
+
+When a harness finds a crash, fix the reader and add the input as a
+`portable` regression case (`test/test_adversarial_regressions.c` or that
+format's test).
 
 ### Golden screenshot comparison
 

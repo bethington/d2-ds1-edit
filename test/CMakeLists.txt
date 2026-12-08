@@ -440,6 +440,13 @@ foreach(_pkg map_integrity visuals equivalence robustness release python perf pd
     include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/${_pkg}.cmake OPTIONAL)
 endforeach()
 
+# libFuzzer harnesses for the game-file readers (DS1EDIT_ENABLE_FUZZING, Clang
+# only). After the packages above: the DS1 harness reuses map_integrity's
+# source lists.
+if(DS1EDIT_ENABLE_FUZZING)
+    add_subdirectory(fuzz)
+endif()
+
 # Copy the Allegro DLLs next to the test executables so they run from the
 # build tree.
 #

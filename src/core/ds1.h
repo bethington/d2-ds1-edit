@@ -21,6 +21,11 @@ int  ds1_read              (const char * ds1name, int ds1_idx, int new_width, in
  * that vanilla maps rely on are still accepted. */
 int  ds1_read_checked      (const char * ds1name, int ds1_idx, int new_width, int new_height,
                             char * error, size_t error_cap);
+/* Like ds1_read_checked(), but reads the file from `bytes` (`len` bytes,
+ * copied; the caller keeps them) instead of the archives or the disk.
+ * `ds1name` only names the map in the slot and in messages. */
+int ds1_read_checked_mem(const char *ds1name, const void *bytes, size_t len, int ds1_idx,
+                         int new_width, int new_height, char *error, size_t error_cap);
 /* Save a map (see core/ds1_save_io.h for the checked version and the
  * backup policy). Returns 0 on success, -1 if nothing was saved. */
 int  ds1_save              (int ds1_idx, int is_tmp_file);

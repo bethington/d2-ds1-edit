@@ -81,6 +81,10 @@ int ds1edit_index_frames_bounds(const DS1EDIT_INDEX_FRAME *frames, size_t count,
    }
    if (!found)
       return 0;
+   /* Origins come from the file: frames far apart can span more than an
+    * int32_t holds, and the truncated size would describe a different box. */
+   if (x2 - x1 + 1 > INT32_MAX || y2 - y1 + 1 > INT32_MAX)
+      return 0;
 
    if (x_min)  *x_min  = (int32_t) x1;
    if (y_min)  *y_min  = (int32_t) y1;
@@ -117,6 +121,11 @@ void ds1edit_index_frame_place(const DS1EDIT_INDEX_FRAME *frame,
    }
 }
 
+/* Largest canvas ds1edit_index_frames_to_canvases() lays out, and the most it
+ * allocates for one call. */
+#define INDEX_CANVAS_MAX_PIXELS  ((size_t)16 * 1024 * 1024)
+#define INDEX_CANVASES_MAX_BYTES ((size_t)256 * 1024 * 1024)
+
 /* ======================================================================== */
 int ds1edit_index_frames_to_canvases(const DS1EDIT_INDEX_FRAME * frames, size_t count,
                            uint8_t *** canvases, int * w, int * h,
@@ -131,6 +140,12 @@ int ds1edit_index_frames_to_canvases(const DS1EDIT_INDEX_FRAME * frames, size_t 
       return 1;
    *canvases = NULL;
    if (! ds1edit_index_frames_bounds(frames, count, & x1, & y1, & cw, & ch))
+      return 1;
+   /* A D2 sprite direction is a few hundred pixels across. Frame offsets come
+    * from the file, so a union far beyond that is a corrupt file: refuse it
+    * rather than allocate (or, with a 32-bit size_t, wrap) its size. */
+   if ((size_t)ch > INDEX_CANVAS_MAX_PIXELS / (size_t)cw ||
+       count > INDEX_CANVASES_MAX_BYTES / ((size_t)cw * (size_t)ch))
       return 1;
 
    out = (uint8_t **) calloc(count, sizeof(uint8_t *));

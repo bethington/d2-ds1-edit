@@ -1,0 +1,49 @@
+name: Format
+
+# Fails when lines a change touches don't match .clang-format. Only changed
+# lines are checked until the one-time full-tree reformat lands; after that,
+# this can check every file.
+#
+# Fix locally with:  git clang-format origin/main
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  clang-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # Pinned so CI and contributors format identically.
+      - name: Install clang-format
+        run: pip install clang-format==23.1.5
+
+      - name: Check changed lines
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [ -z "$BASE" ] || [ "$BASE" = "0000000000000000000000000000000000000000" ]; then
+            echo "No base commit to compare against; skipping."
+            exit 0
+          fi
+          out=$(git clang-format --binary clang-format --extensions c,h,m \
+                  --diff "$BASE" HEAD 2>&1) || true
+          case "$out" in
+            ""|*"no modified files to format"*|*"did not modify any files"*)
+              echo "Changed lines are formatted." ;;
+            *)
+              echo "$out"
+              echo
+              echo "::error::Changed lines don't match .clang-format. Run: git clang-format origin/main"
+              exit 1 ;;
+          esac

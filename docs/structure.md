@@ -82,7 +82,8 @@ d2-ds1-edit/
 │   ├── run_golden_tests.py    # Golden screenshot comparison tests
 │   ├── capture_golden.py      # Generate golden reference images
 │   ├── compare_golden.py      # Compare two screenshots
-│   └── convert_golden_to_png.py
+│   ├── convert_golden_to_png.py
+│   └── ci/                    # Changed-file checks: compiler warnings, clang-tidy
 │
 ├── bin/                        # Build output (gitignored)
 │   ├── ds1edit.exe            # Built executable

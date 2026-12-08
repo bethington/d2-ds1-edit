@@ -16,6 +16,10 @@ void dt1_all_zoom_make(int i);
 int dt1_struct_update(int i);
 int dt1_add(char *dt1name);
 int dt1_add_special(char *dt1name);
+/* Like dt1_add(), but decodes `bytes` (`len` bytes, copied) instead of
+ * loading the file from the archives. Returns the slot, or -1 when the bytes
+ * are not a usable DT1 or every slot is taken. */
+int dt1_add_mem(const char *dt1name, const void *bytes, size_t len);
 void dt1_rebuild_bitmaps_from_cache(const RGBA_PALETTE *pal);
 
 /* Hold every loaded DT1 across a map switch so a shared tileset is not
