@@ -1,8 +1,8 @@
 name: Warnings
 
 # Builds ds1edit with -Wall -Wextra -Wshadow (GCC, Clang) or /W4 (MSVC) and
-# fails when a warning is reported in a file this change touches. Code
-# inherited from win_ds1edit still warns, so warnings in other files are
+# fails when a warning is reported on a line this change adds or changes.
+# Code inherited from win_ds1edit still warns, so warnings on other lines are
 # counted and ignored (scripts/ci/changed_warnings.py).
 #
 # Separate from build.yml on purpose: release.yml takes its candidate from a
@@ -43,7 +43,7 @@ jobs:
         run: cmake --preset ci
       - name: Build
         run: cmake --build --preset ci-release --target ds1edit 2>&1 | tee build.log
-      - name: Warnings in changed files
+      - name: Warnings on changed lines
         run: scripts/ci/check_base.sh python scripts/ci/changed_warnings.py --log build.log
 
   linux:
@@ -63,7 +63,7 @@ jobs:
         run: cmake --preset linux
       - name: Build
         run: cmake --build --preset linux --target ds1edit 2>&1 | tee build.log
-      - name: Warnings in changed files
+      - name: Warnings on changed lines
         run: scripts/ci/check_base.sh python3 scripts/ci/changed_warnings.py --log build.log
 
   macos:
@@ -78,5 +78,5 @@ jobs:
         run: cmake --preset macos
       - name: Build
         run: cmake --build --preset macos --target ds1edit 2>&1 | tee build.log
-      - name: Warnings in changed files
+      - name: Warnings on changed lines
         run: scripts/ci/check_base.sh python3 scripts/ci/changed_warnings.py --log build.log

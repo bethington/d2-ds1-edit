@@ -76,15 +76,16 @@ coverage numbers exist yet; `.github/workflows/build.yml` runs both lanes.
 
 ## Checks before a pull request
 
-Three CI workflows check only what a pull request changes, so the legacy code's
-existing problems don't fail it. Run the same checks locally against
+Three CI workflows check only the lines a pull request adds or changes, so the
+legacy code's existing problems don't fail it. Lines whose only change is
+whitespace don't count. Run the same checks locally against
 `origin/main` (`git fetch` first).
 
 **Format** (`format.yml`): `git clang-format origin/main` formats the lines you
 changed. Install the pinned version with `pip install clang-format==23.1.5`.
 
 **Warnings** (`warnings.yml`): builds `ds1edit` on Windows, Linux and macOS with
-`-Wall -Wextra -Wshadow` or `/W4`, and fails on any warning in a file you changed.
+`-Wall -Wextra -Wshadow` or `/W4`, and fails on any warning on a line you changed.
 Only files the build compiles show their warnings, so rebuild from clean into a log:
 
 ```bash
@@ -100,7 +101,8 @@ python3 scripts/ci/changed_warnings.py --log build/build.log
 A warning that shows up on one compiler only still fails that platform's job.
 
 **clang-tidy** (`clang-tidy.yml`): runs clang-tidy 23 with `.clang-tidy` on the
-`.c` files you changed. Install the pinned version with
+`.c` files you changed and fails on findings on the lines you changed (or on a
+compiler error anywhere). Install the pinned version with
 `pip install clang-tidy==23.1.6` (or use LLVM 23's `clang-tidy`). It needs the
 `compile_commands.json` that a Ninja configure writes:
 
@@ -116,10 +118,10 @@ cmake -S . -B tmp/build-tidy -G Ninja -DCMAKE_BUILD_TYPE=Release ^
 python scripts/ci/tidy_changed.py -p tmp/build-tidy --clang-tidy "C:/Program Files/LLVM/bin/clang-tidy.exe"
 ```
 
-Pass file names to check those files instead of the changed ones. On Windows, a
-file that includes both `<windows.h>` and `src/types.h` fails with
-`typedef redefinition` (`WORD`): CI checks on Linux, so use the Linux result
-for those files.
+Pass file names to check every line of those files instead of the changed
+lines. On Windows, a file that includes both `<windows.h>` and `src/types.h`
+fails with `typedef redefinition` (`WORD`): CI checks on Linux, so use the
+Linux result for those files.
 
 ## Running
 

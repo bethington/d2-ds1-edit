@@ -1,17 +1,20 @@
-"""Fail on compiler warnings in the files a change touches.
+"""Fail on compiler warnings on the lines a change touches.
 
 The build turns on -Wall -Wextra -Wshadow (GCC, Clang) and /W4 (MSVC). Code
 inherited from win_ds1edit still produces many of those warnings, so CI cannot
-fail on every one. This reads a build log, keeps the warnings reported in
-files changed since BASE, and exits 1 if there are any.
+fail on every one. This reads a build log, keeps the warnings reported on
+lines added or changed since BASE, and exits 1 if there are any.
 
 Usage:
     cmake --build --preset ci-release 2>&1 | tee build.log
     python scripts/ci/changed_warnings.py --log build.log --base origin/main
 
-Changed files are everything that differs between the merge base of BASE and
-HEAD and the working tree, plus untracked files, so it also works on
-uncommitted local edits. Only warnings from files the build compiled appear in
+Changed lines come from `git diff -U0 -w` between the merge base of BASE and
+HEAD and the working tree, plus every line of an untracked file, so it also
+works on uncommitted local edits. -w leaves out lines whose only change is
+whitespace, so re-indenting old code doesn't make its warnings yours. A
+warning that a change causes on a line it didn't touch (a variable left
+unused by a deleted line, say) isn't caught; review still should. Only warnings from files the build compiled appear in
 the log, so build from clean (or with --clean-first) before checking.
 """
 
@@ -32,6 +35,8 @@ MSVC_RE = re.compile(
 # Ninja's progress prefix, e.g. "[12/80] " (a warning line never has one, but
 # a line can be glued to it when output is interleaved).
 NINJA_PREFIX_RE = re.compile(r"^\[\d+/\d+\]\s+")
+# @@ -12,3 +14,5 @@  (the new side's first line and line count)
+HUNK_RE = re.compile(r"^@@ -\d+(?:,\d+)? \+(?P<start>\d+)(?:,(?P<count>\d+))? @@")
 
 
 def parse_warnings(lines):
@@ -78,22 +83,78 @@ def changed_files(repo_root, base):
     return sorted(set(files))
 
 
+def parse_diff_lines(diff):
+    """Map each file in `git diff -U0` output to the set of its new-side line numbers.
+
+    A file whose hunks only delete lines maps to an empty set; a deleted file
+    is left out.
+    """
+    out, cur = {}, None
+    for text in diff:
+        if text.startswith("+++ "):
+            path = text[4:].rstrip("\r\n")
+            cur = path[2:] if path.startswith("b/") else None  # "+++ /dev/null": deleted
+            if cur is not None:
+                out.setdefault(cur, set())
+            continue
+        if cur is None:
+            continue
+        m = HUNK_RE.match(text)
+        if m:
+            start = int(m.group("start"))
+            count = 1 if m.group("count") is None else int(m.group("count"))
+            out[cur].update(range(start, start + count))
+    return out
+
+
+def changed_lines(repo_root, base):
+    """Map changed files to their added or changed lines; None means every line."""
+    merge_base = git_lines(repo_root, "merge-base", base, "HEAD")[0]
+    diff = git_lines(repo_root, "-c", "core.quotePath=false", "diff", "-U0", "-w",
+                     "--no-color", "--no-ext-diff", merge_base)
+    lines = parse_diff_lines(diff)
+    for f in git_lines(repo_root, "ls-files", "--others", "--exclude-standard"):
+        lines[f] = None
+    return lines
+
+
+def in_changed_lines(rel, line, wanted):
+    """wanted maps normalize_key(file) -> (git name, line set or None)."""
+    entry = wanted.get(normalize_key(rel))
+    if entry is None:
+        return None
+    name, lines = entry
+    return name if lines is None or line in lines else None
+
+
+def wanted_map(changed):
+    """Accept {file: lines-or-None} or a plain list of files (every line)."""
+    if not isinstance(changed, dict):
+        changed = {f: None for f in changed}
+    return {normalize_key(f): (f, lines) for f, lines in changed.items()}
+
+
 def select_warnings(warnings, changed, repo_root, search_dirs):
-    """Split warnings into (in changed files, count elsewhere), deduplicated."""
+    """Split warnings into (on changed lines, count elsewhere), deduplicated.
+
+    changed maps a repo-relative file to its changed line numbers (None for
+    every line), or is a list of files whose every line counts.
+    """
     # Report each hit under the file's name as git spells it: MSVC can print
     # a path in lower case, and annotations need the real name.
-    wanted = {normalize_key(f): f for f in changed}
+    wanted = wanted_map(changed)
     hits, seen, other = [], set(), 0
     for path, line, msg in warnings:
         rel = repo_relative(path, repo_root, search_dirs)
-        if rel is None or normalize_key(rel) not in wanted:
+        name = in_changed_lines(rel, line, wanted) if rel is not None else None
+        if name is None:
             other += 1
             continue
         key = (normalize_key(rel), line, msg)
         if key in seen:
             continue  # a header's warning repeats once per file that includes it
         seen.add(key)
-        hits.append((wanted[normalize_key(rel)], line, msg))
+        hits.append((name, line, msg))
     return hits, other
 
 
@@ -108,7 +169,7 @@ def main(argv=None):
 
     repo_root = os.path.abspath(args.repo)
     search_dirs = [os.path.join(repo_root, args.build_dir), repo_root]
-    changed = changed_files(repo_root, args.base)
+    changed = changed_lines(repo_root, args.base)
     if args.log == "-":
         lines = sys.stdin.readlines()
     else:
@@ -121,11 +182,11 @@ def main(argv=None):
         if on_ci:
             print("::error file=%s,line=%d::%s" % (rel, line, msg.replace("%", "%25")))
         print("%s:%d: warning: %s" % (rel, line, msg))
-    print("%d warning(s) in %d changed file(s); %d warning line(s) in files this change "
-          "doesn't touch were ignored." % (len(hits), len(changed), other))
+    print("%d warning(s) on lines changed in %d file(s); %d warning line(s) on lines this "
+          "change doesn't touch were ignored." % (len(hits), len(changed), other))
     if hits:
         print("A new warning is a bug (CODING_STANDARDS.md, Language and portability, rule 5). "
-              "Fix every warning in the files you changed.")
+              "Fix every warning on the lines you changed.")
         return 1
     return 0
 

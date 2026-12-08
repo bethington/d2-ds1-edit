@@ -44,6 +44,37 @@ class ParseTests(unittest.TestCase):
         ])
 
 
+class DiffTests(unittest.TestCase):
+    def test_hunks_map_to_new_side_lines(self):
+        diff = [
+            "diff --git a/src/misc.c b/src/misc.c",
+            "--- a/src/misc.c",
+            "+++ b/src/misc.c",
+            "@@ -10,2 +10,3 @@ static int f(void)",   # lines 10-12 changed
+            "+a", "+b", "+c",
+            "@@ -40 +41 @@",                           # one line, count omitted
+            "+d",
+            "@@ -50,4 +52,0 @@",                       # pure deletion adds nothing
+            "diff --git a/src/new file.c b/src/new file.c",
+            "--- /dev/null",
+            "+++ b/src/new file.c",
+            "@@ -0,0 +1,2 @@",
+            "+x", "+y",
+            "diff --git a/src/gone.c b/src/gone.c",
+            "--- a/src/gone.c",
+            "+++ /dev/null",
+            "@@ -1,3 +0,0 @@",
+        ]
+        self.assertEqual(cw.parse_diff_lines(diff), {
+            "src/misc.c": {10, 11, 12, 41},
+            "src/new file.c": {1, 2},
+        })
+
+    def test_deletion_only_file_maps_to_empty_set(self):
+        diff = ["+++ b/src/misc.c", "@@ -5,2 +4,0 @@"]
+        self.assertEqual(cw.parse_diff_lines(diff), {"src/misc.c": set()})
+
+
 class SelectTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -75,6 +106,23 @@ class SelectTests(unittest.TestCase):
         upper = os.path.join(self.root, "SRC", "MISC.C")
         hits, _ = cw.select_warnings([(upper, 1, "w")], ["src/misc.c"], self.root, self.dirs)
         self.assertEqual(hits, [("src/misc.c", 1, "w")])
+
+    def test_line_sets_keep_only_changed_lines(self):
+        warnings = [
+            ("../src/misc.c", 4, "on a changed line"),
+            ("../src/misc.c", 5, "on an old line"),
+            ("../src/misc.h", 99, "whole file counts"),
+        ]
+        changed = {"src/misc.c": {3, 4}, "src/misc.h": None}
+        hits, other = cw.select_warnings(warnings, changed, self.root, self.dirs)
+        self.assertEqual(hits, [("src/misc.c", 4, "on a changed line"),
+                                ("src/misc.h", 99, "whole file counts")])
+        self.assertEqual(other, 1)
+
+    def test_deletion_only_file_has_no_changed_lines(self):
+        hits, other = cw.select_warnings([("../src/misc.c", 1, "w")], {"src/misc.c": set()},
+                                         self.root, self.dirs)
+        self.assertEqual((hits, other), ([], 1))
 
     def test_no_changed_files_means_no_hits(self):
         hits, other = cw.select_warnings([("../src/misc.c", 1, "w")], [], self.root, self.dirs)
