@@ -4,6 +4,10 @@ if(APPLE)
     enable_language(OBJC)  # src/mac_pointer.m
 endif()
 
+# compile_commands.json for clang-tidy (scripts/ci/tidy_changed.py). Ninja and
+# Makefile generators write it; Visual Studio ignores the setting.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 # Pass version to source code
 add_compile_definitions(
     DS1EDIT_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
@@ -387,12 +391,25 @@ else()
 
     target_compile_options(ds1edit PRIVATE
         -Wall
+        -Wextra
+        -Wshadow
         # The codebase predates a lot of -W pedantry; keep the build readable
         # rather than drowning the real errors.
         -Wno-unused-but-set-variable
         -Wno-unused-result
         -Wno-format-truncation
     )
+endif()
+
+# MSVC's counterpart of -Wall -Wextra -Wshadow (C4456-C4459 are its shadowing
+# warnings). Old code still warns; the Warnings workflow fails a pull request
+# only on warnings in the files it changes (scripts/ci/changed_warnings.py).
+#
+# C4996 asks for fopen_s/strncpy_s, which glibc and macOS don't have. Unsafe
+# string calls are clang-tidy's job (.clang-tidy, insecureAPI checks).
+if(MSVC)
+    target_compile_options(ds1edit PRIVATE /W4)
+    target_compile_definitions(ds1edit PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
 # Debug/Release definitions

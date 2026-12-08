@@ -1,0 +1,67 @@
+# clang-tidy for DS1Edit (LLVM 23; pip install clang-tidy==23.1.6 matches CI).
+#
+# CI runs this on the .c files a pull request changes
+# (.github/workflows/clang-tidy.yml, scripts/ci/tidy_changed.py); any finding
+# fails the check. The set is kept small so a finding is worth fixing: bug
+# patterns, SEI CERT C (which CODING_STANDARDS.md already cites) and the
+# static analyzer.
+#
+# Disabled, and why:
+#   bugprone-easily-swappable-parameters
+#       Flags nearly every function taking two ints (x, y). Design advice,
+#       not a bug.
+#   bugprone-narrowing-conversions
+#       Fires on every int/long/short assignment in code that predates
+#       <stdint.h>. The compiler's own warnings are the gate (Warnings
+#       workflow).
+#   bugprone-implicit-widening-of-multiplication-result
+#       Fires on every `w * h` offset. Overflow checks on file data are
+#       CODING_STANDARDS.md, Reading game files, rule 2.
+#   bugprone-assignment-in-if-condition
+#       `if ((f = fopen(...)) == NULL)` is idiomatic C and used throughout.
+#   bugprone-branch-clone
+#       Switches over game-table columns repeat bodies on purpose.
+#   bugprone-multi-level-implicit-pointer-conversion
+#       Fires on memset, free and qsort of pointer arrays, which is correct C.
+#   bugprone-signed-bitwise
+#       Fires on every `flags & (1 << i)` with an int i, the codebase's bit
+#       idiom (600 findings in src/ at the time of writing).
+#   bugprone-switch-missing-default-case, bugprone-unhandled-code-paths
+#       Ask for a default label on every switch over an int; a switch that
+#       handles a few values and ignores the rest is intended here.
+#   clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+#       Asks for C11 Annex K (memcpy_s, ...) on every memcpy and memset.
+#       glibc and macOS don't provide Annex K. sprintf, strcpy and strcat are
+#       caught by bugprone-unsafe-functions below instead.
+#
+# Tuned:
+#   cert-err33-c checks only calls that can fail and whose failure matters:
+#       file I/O, allocation, number parsing, time conversion. Unchecked
+#       printf, snprintf, fflush and fclose are not reported.
+#   bugprone-unsafe-functions adds sprintf, strcpy and strcat
+#       (CODING_STANDARDS.md, Memory and strings, rule 4).
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-narrowing-conversions,
+  -bugprone-implicit-widening-of-multiplication-result,
+  -bugprone-assignment-in-if-condition,
+  -bugprone-branch-clone,
+  -bugprone-multi-level-implicit-pointer-conversion,
+  -bugprone-signed-bitwise,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unhandled-code-paths,
+  -clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling
+
+CheckOptions:
+  cert-err33-c.CheckedFunctions: '^::aligned_alloc$;^::calloc$;^::fgetc$;^::fgetpos$;^::fgets$;^::fopen$;^::fread$;^::freopen$;^::fscanf$;^::fseek$;^::fsetpos$;^::ftell$;^::fwrite$;^::getc$;^::gmtime$;^::localtime$;^::malloc$;^::mktime$;^::realloc$;^::remove$;^::rename$;^::setvbuf$;^::sscanf$;^::strtod$;^::strtof$;^::strtol$;^::strtold$;^::strtoll$;^::strtoul$;^::strtoull$;^::tmpfile$;^::ungetc$'
+  bugprone-unsafe-functions.CustomFunctions: '^::sprintf$,snprintf,is unbounded;^::strcpy$,snprintf,is unbounded;^::strcat$,snprintf,is unbounded'
+
+# Report only findings in the .c file being checked, not in the headers it
+# includes: a header's legacy findings would fail every file that includes it.
+HeaderFilterRegex: ''
+WarningsAsErrors: '*'
+FormatStyle: none
