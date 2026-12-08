@@ -72,7 +72,8 @@ def normalize_key(rel):
 
 
 def git_lines(repo_root, *args):
-    out = subprocess.run(["git", "-C", repo_root, *args], capture_output=True, text=True, check=True)
+    out = subprocess.run(["git", "-C", repo_root, *args], capture_output=True, text=True,
+                         encoding="utf-8", errors="replace", check=True)
     return [l for l in out.stdout.splitlines() if l]
 
 
