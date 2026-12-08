@@ -77,9 +77,10 @@ void tearDown(void)
    snprintf(wrapper, sizeof(wrapper), "%s/wrapper.exe", abs_root);
    for (i = 0; started && i < 400; i++)
    {
-      remove(exe);
-      remove(wrapper);
-      if (!tt_file_exists(exe) && !tt_file_exists(wrapper))
+      int exe_gone = remove(exe) == 0 || !tt_file_exists(exe);
+      int wrapper_gone = remove(wrapper) == 0 || !tt_file_exists(wrapper);
+
+      if (exe_gone && wrapper_gone)
          break;
       al_rest(0.05);
    }
