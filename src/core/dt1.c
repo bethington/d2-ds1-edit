@@ -1,6 +1,8 @@
 /* Derived from win_ds1edit by Paul Siramy (originally dt1misc.c).
  * See NOTICE at the repository root for attribution and license status. */
 
+#include <limits.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -15,6 +17,20 @@
 #define DT1_FIXED_HEADER_SIZE 276
 #define DT1_MAX_BLOCK_DIM     2048  /* far above any real tile (<= ~160 x 512) */
 #define DT1_BLOCK_HEADER_SIZE 96
+
+/* Little-endian fields of the file buffer, read byte by byte: the buffer
+ * has no alignment guarantee (CODING_STANDARDS.md, "Reading game files",
+ * rule 3). */
+static int32_t dt1_le_i32(const UBYTE *p)
+{
+   return (int32_t)((uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
+                    ((uint32_t)p[3] << 24));
+}
+
+static uint16_t dt1_le_u16(const UBYTE *p)
+{
+   return (uint16_t)(p[0] | (p[1] << 8));
+}
 
 // ==========================================================================
 // check if this dt1 is already loaded (multiple ds1 can use the same dt1)
@@ -175,25 +191,25 @@ void dt1_bh_update(int i)
    ptr = (UBYTE *)glb_dt1[i].buffer + glb_dt1[i].bh_start;
    for (b = 0; b < glb_dt1[i].block_num; b++)
    {
-      bh_ptr->direction = *(const int32_t *)ptr;
+      bh_ptr->direction = dt1_le_i32(ptr);
       /* D2Client zero-extends this roof offset from the DT1's 16-bit word. */
-      bh_ptr->roof_y = *(const uint16_t *)(ptr + 4);
+      bh_ptr->roof_y = dt1_le_u16(ptr + 4);
       bh_ptr->sound = *(UBYTE *)(ptr + 6);
       bh_ptr->animated = *(UBYTE *)(ptr + 7);
-      bh_ptr->size_y = *(const int32_t *)(ptr + 8);
-      bh_ptr->size_x = *(const int32_t *)(ptr + 12);
+      bh_ptr->size_y = dt1_le_i32(ptr + 8);
+      bh_ptr->size_x = dt1_le_i32(ptr + 12);
       // skip 4 bytes : zeros1
-      bh_ptr->orientation = *(const int32_t *)(ptr + 20);
-      bh_ptr->main_index = *(const int32_t *)(ptr + 24);
-      bh_ptr->sub_index = *(const int32_t *)(ptr + 28);
-      bh_ptr->rarity = *(const int32_t *)(ptr + 32);
+      bh_ptr->orientation = dt1_le_i32(ptr + 20);
+      bh_ptr->main_index = dt1_le_i32(ptr + 24);
+      bh_ptr->sub_index = dt1_le_i32(ptr + 28);
+      bh_ptr->rarity = dt1_le_i32(ptr + 32);
       // skip 4 bytes : unknown_a thru unknown_d
       for (t = 0; t < 25; t++)
          bh_ptr->sub_tiles_flags[idxtable[t]] = *(UBYTE *)(ptr + 40 + t);
       // skip 7 bytes : zeros2
-      bh_ptr->tiles_ptr = *(const int32_t *)(ptr + 72);
-      bh_ptr->tiles_length = *(const int32_t *)(ptr + 76);
-      bh_ptr->tiles_number = *(const int32_t *)(ptr + 80);
+      bh_ptr->tiles_ptr = dt1_le_i32(ptr + 72);
+      bh_ptr->tiles_length = dt1_le_i32(ptr + 76);
+      bh_ptr->tiles_number = dt1_le_i32(ptr + 80);
       // skip 12 bytes : zeros3
 
       // next block header
@@ -241,17 +257,17 @@ void dt1_fill_subt(SUB_TILE_S *ptr, int i, long tiles_ptr, int s)
    UBYTE *st_ptr;
 
    st_ptr = (UBYTE *)glb_dt1[i].buffer + tiles_ptr + (20 * s);
-   ptr->x_pos = *(WORD *)st_ptr;
-   ptr->y_pos = *(WORD *)(st_ptr + 2);
+   ptr->x_pos = (WORD)dt1_le_u16(st_ptr);
+   ptr->y_pos = (WORD)dt1_le_u16(st_ptr + 2);
    // skip 2 bytes : unknown1
    ptr->x_grid = *(UBYTE *)(st_ptr + 6);
    ptr->y_grid = *(UBYTE *)(st_ptr + 7);
-   ptr->format = *(WORD *)(st_ptr + 8);
+   ptr->format = (WORD)dt1_le_u16(st_ptr + 8);
    /* The RLE length is a 16-bit field. Bytes 12-15 are reserved, and may
     * contain data in a modded DT1 without extending this payload. */
-   ptr->length = *(const uint16_t *)(st_ptr + 10);
+   ptr->length = dt1_le_u16(st_ptr + 10);
    // skip 2 bytes : unknown2
-   ptr->data_offset = *(const int32_t *)((UBYTE *)st_ptr + 16);
+   ptr->data_offset = dt1_le_i32(st_ptr + 16);
 }
 
 // ==========================================================================
@@ -593,10 +609,10 @@ int dt1_struct_update(int i)
       return FALSE;
    }
 
-   glb_dt1[i].x1 = *(const int32_t *)ptr;
-   glb_dt1[i].x2 = *(const int32_t *)((UBYTE *)ptr + 4);
-   glb_dt1[i].block_num = *(const int32_t *)((UBYTE *)ptr + 268);
-   glb_dt1[i].bh_start = *(const int32_t *)((UBYTE *)ptr + 272);
+   glb_dt1[i].x1 = dt1_le_i32((const UBYTE *)ptr);
+   glb_dt1[i].x2 = dt1_le_i32((const UBYTE *)ptr + 4);
+   glb_dt1[i].block_num = dt1_le_i32((const UBYTE *)ptr + 268);
+   glb_dt1[i].bh_start = dt1_le_i32((const UBYTE *)ptr + 272);
 
    if (!dt1_headers_are_valid(i))
    {
@@ -695,6 +711,48 @@ int dt1_add(char *dt1name)
       ds1edit_error(tmp);
       return -1; // useless, just for not having a vc6 warning
    }
+}
+
+// ==========================================================================
+// Like dt1_add(), but the file's bytes come from the caller (`len` bytes,
+// copied; the caller keeps `bytes`) instead of the archives. `dt1name` names
+// the slot, so a later dt1_add() of the same name shares it. Returns the slot,
+// or -1 when the bytes are not a DT1 the editor can use or no slot is free.
+int dt1_add_mem(const char *dt1name, const void *bytes, size_t len)
+{
+   int i, idx;
+
+   if (dt1name == NULL || strlen(dt1name) >= sizeof(glb_dt1[0].name) ||
+       (bytes == NULL && len > 0) || len > (size_t)LONG_MAX)
+      return -1;
+   if (dt1_already_loaded((char *)dt1name, &idx) == TRUE)
+   {
+      glb_dt1[idx].ds1_usage++;
+      return idx;
+   }
+   for (i = 0; i < DT1_MAX; i++)
+   {
+      if (glb_dt1[i].ds1_usage != 0)
+         continue;
+      glb_dt1[i].buffer = malloc(len > 0 ? len : 1);
+      if (glb_dt1[i].buffer == NULL)
+         return -1;
+      if (len > 0)
+         memcpy(glb_dt1[i].buffer, bytes, len);
+      glb_dt1[i].buff_len = (long)len;
+      snprintf(glb_dt1[i].name, sizeof(glb_dt1[i].name), "%s", dt1name);
+      glb_dt1[i].ds1_usage = 1;
+      if (!dt1_struct_update(i))
+      {
+         dt1_reset_failed_load(i);
+         return -1;
+      }
+      free(glb_dt1[i].buffer);
+      glb_dt1[i].buffer = NULL;
+      glb_dt1[i].buff_len = 0;
+      return i;
+   }
+   return -1;
 }
 
 // ==========================================================================

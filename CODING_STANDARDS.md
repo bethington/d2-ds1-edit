@@ -74,7 +74,9 @@ that comes from mods and other tools, so treat every file as hostile input
    the bytes remaining. Never loop until a terminator that may not exist.
 6. Add a case under `test/` (`test_adversarial_*.c` or that format's
    test file) for each new parser path, including at least one truncated
-   or oversized input.
+   or oversized input. A new reader also gets fuzz seeds in
+   `test/fuzz/make_seeds.py`, or its own harness in `test/fuzz` if no
+   existing one reaches it (BUILDING.md, "Fuzzing").
 
 ## Memory and strings
 

@@ -84,6 +84,63 @@ void test_dcc_sequence_u8_at_111_sub_bitstream_sizes_beyond_the_direction(void)
    assert_dcc_rejected(s_dcc_sub_bitstreams_overrun_b, sizeof(s_dcc_sub_bitstreams_overrun_b));
 }
 
+/* fuzz_dcc: a frame header announcing 0xffffffff optional bytes was passed
+ * straight to malloc, before anything checked that the bitstream held them
+ * (an out-of-memory abort under ASan). The count is now checked against what
+ * is left of the direction first. */
+typedef struct
+{
+   uint8_t *buf;
+   size_t bit;
+} BITW;
+
+static void bitw_put(BITW *w, uint32_t v, int n)
+{
+   int i;
+
+   for (i = 0; i < n; i++, w->bit++)
+      if ((v >> i) & 1u)
+         w->buf[w->bit / 8] |= (uint8_t)(1u << (w->bit % 8));
+}
+
+void test_dcc_optional_bytes_beyond_the_direction_are_rejected(void)
+{
+   static uint8_t f[64];
+   BITW w;
+
+   memset(f, 0, sizeof(f));
+   f[0] = 0x74; /* signature */
+   f[1] = 6;    /* version */
+   f[2] = 1;    /* directions */
+   f[3] = 1;    /* frames per direction (u32) */
+   f[7] = 1;    /* tag (u32) */
+   f[15] = 19;  /* direction 0 offset (u32) */
+   w.buf = f + 19;
+   w.bit = 0;
+   bitw_put(&w, 0, 32);           /* outsize_coded */
+   bitw_put(&w, 0, 2);            /* compression flags */
+   bitw_put(&w, 0, 4);            /* variable0: 0 bits */
+   bitw_put(&w, 1, 4);            /* width: 1 bit */
+   bitw_put(&w, 1, 4);            /* height: 1 bit */
+   bitw_put(&w, 0, 4);            /* x offset: 0 bits */
+   bitw_put(&w, 0, 4);            /* y offset: 0 bits */
+   bitw_put(&w, 15, 4);           /* optional bytes: 32 bits */
+   bitw_put(&w, 0, 4);            /* coded bytes: 0 bits */
+   bitw_put(&w, 1, 1);            /* frame: width 1 */
+   bitw_put(&w, 1, 1);            /* frame: height 1 */
+   bitw_put(&w, 0xffffffffu, 32); /* frame: optional bytes */
+   bitw_put(&w, 1, 1);            /* frame: bottom-up */
+   assert_dcc_rejected(f, sizeof(f));
+   {
+      DS1EDIT_INDEX_FRAME *frames = NULL;
+      size_t count = 0;
+      char err[256] = "";
+
+      TEST_ASSERT_FALSE(dcc_decode_indices(f, sizeof(f), -1, &frames, &count, err, sizeof(err)));
+      TEST_ASSERT_NOT_NULL_MESSAGE(strstr(err, "optional bytes run past"), err);
+   }
+}
+
 /* ---- DT1 ------------------------------------------------------------------ */
 
 static void put32(uint8_t *p, int32_t v)
@@ -198,15 +255,42 @@ void test_dt1_negative_block_width_is_an_empty_block(void)
    dt1_del(idx);
 }
 
+/* fuzz_dt1: block headers at an odd offset were read through int32_t and
+ * WORD pointers, a misaligned load UBSan reports (and a fault on targets that
+ * trap on it). Every field is now read byte by byte. The same block, shifted
+ * one byte, loads through the buffer entry point exactly like the aligned
+ * one. */
+void test_dt1_block_headers_at_an_odd_offset_load(void)
+{
+   static uint8_t f[4096];
+   size_t len = build_one_block(f);
+   CACHED_TILE *ct;
+   int idx;
+
+   memmove(f + 277, f + 276, len - 276);
+   f[276] = 0;
+   put32(f + 272, 277);               /* bh_start */
+   put32(f + 277 + 72, 276 + 96 + 1); /* tiles_ptr */
+   idx = dt1_add_mem("Data\\Global\\Tiles\\Reg\\odd.dt1", f, len + 1);
+   TEST_ASSERT_TRUE(idx >= 0);
+   ct = glb_dt1[idx].block_cache[ZM_11][0];
+   TEST_ASSERT_NOT_NULL(ct);
+   TEST_ASSERT_EQUAL_INT(160, ct->width);
+   TEST_ASSERT_EQUAL_INT(80, ct->height);
+   dt1_del(idx);
+}
+
 int main(void)
 {
    UNITY_BEGIN();
    RUN_TEST(test_dcc_sequence_u8_at_29_sub_bitstream_sizes_beyond_the_direction);
    RUN_TEST(test_dcc_sequence_u8_at_111_sub_bitstream_sizes_beyond_the_direction);
+   RUN_TEST(test_dcc_optional_bytes_beyond_the_direction_are_rejected);
    RUN_TEST(test_the_unpatched_block_loads_and_draws);
    RUN_TEST(test_dt1_tiles_ptr_at_the_top_of_the_address_range_is_skipped);
    RUN_TEST(test_dt1_sub_tile_data_offset_at_the_top_of_the_range_is_skipped);
    RUN_TEST(test_dt1_absurd_block_width_is_an_empty_block);
    RUN_TEST(test_dt1_negative_block_width_is_an_empty_block);
+   RUN_TEST(test_dt1_block_headers_at_an_odd_offset_load);
    return UNITY_END();
 }

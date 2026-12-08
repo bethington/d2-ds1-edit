@@ -440,6 +440,17 @@ int dcc_optional_datas(DCC_S * dcc, DCC_BITSTREAM_S * bs, int d)
       size = dcc->frame[d][f].optional_bytes;
       if (size)
       {
+         /* The count comes from the frame header: it must fit in what is
+          * left of the bitstream before anything is allocated from it. */
+         if ((bs->cur_bit_num > bs->size) || (size > (bs->size - bs->cur_bit_num) / 8))
+         {
+            sprintf(dcc_error,
+                    "dcc_optional_datas() : %lu optional bytes run past the end of "
+                    "the bitstream\ndirection %i, frame %i\n",
+                    (unsigned long)size, d, f);
+            return 1;
+         }
+
          // malloc
          dcc->frame[d][f].optional_bytes_data = (UBYTE *) malloc (size);
          if (dcc->frame[d][f].optional_bytes_data == NULL)
