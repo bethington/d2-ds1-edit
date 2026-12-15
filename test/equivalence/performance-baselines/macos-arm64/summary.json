@@ -1,0 +1,125 @@
+{
+ "build": {
+  "compiler": "AppleClang 17.0.0.17000604",
+  "config": "Release",
+  "coverage": false,
+  "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+  "exe_bytes": 935240,
+  "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+  "generator": "Ninja",
+  "git_head": "b0895dcc267a2f069e2db508b50a59363a4f82fe",
+  "sanitizers": false,
+  "worktree_diff_sha256": "2a5a77e66d7bbd4380755e8b259713d8923b4d5a1796b08ca328d06e5d35d820",
+  "worktree_dirty": true
+ },
+ "host": {
+  "cpu": "arm",
+  "cpu_logical_cores": 10,
+  "gpu": null,
+  "host_class": "macOS|arm64|arm",
+  "machine": "arm64",
+  "node": "Bens-Mac-mini.localdomain",
+  "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+  "python": "3.14.3"
+ },
+ "not_run": [
+  {
+   "id": "map-switch-shared-and-different-tilesets",
+   "reason": "Switching between a declared pair of maps inside one editor session needs an in-process repeat mode; the headless CLI opens one map per process. Until one exists, in-session growth across map switches is not observed and must not be inferred from the per-process runs above.",
+   "status": "not_run"
+  }
+ ],
+ "profile": "performance-core",
+ "results": [
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act1_town",
+   "median_s": 0.3973385,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act1_cave",
+   "median_s": 0.18375350000000001,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act2_desert",
+   "median_s": 0.228869,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act3_jungle",
+   "median_s": 0.376765,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act4_fortress",
+   "median_s": 0.374189,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "map-open-headless:act5_town",
+   "median_s": 0.7327185,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "decode-dcc-probe",
+   "median_s": 0.0098205,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "decode-dc6-probe",
+   "median_s": 0.009878,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "export-raw-dt1-floor",
+   "median_s": 0.264567,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "export-raw-dcc-necromancer",
+   "median_s": 0.1076445,
+   "status": "partial"
+  },
+  {
+   "flags": [
+    "resource_observer_unavailable"
+   ],
+   "id": "export-compose-ne-wl-hth",
+   "median_s": 0.0913685,
+   "status": "partial"
+  }
+ ],
+ "schema": "ds1edit.benchmark-run/1",
+ "source_state_note": "git_head/worktree_diff_sha256 describe the tree at capture time; the measured binary is pinned by exe_sha256"
+}

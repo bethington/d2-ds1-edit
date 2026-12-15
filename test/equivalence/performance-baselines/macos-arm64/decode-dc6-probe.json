@@ -1,0 +1,207 @@
+{
+ "classification": {
+  "cold": "first launch, OS cache not flushed",
+  "measured": "warm"
+ },
+ "cleanup": {
+  "child_terminated": true,
+  "ran": false
+ },
+ "cold_samples": [],
+ "cold_stats": null,
+ "command": [
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/build/test/test_visual_reference_probe",
+  "decode",
+  "--kind",
+  "dc6",
+  "--input",
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/test/equivalence/fixtures/decoders/dc6_rle_basic.dc6",
+  "--direction",
+  "-1",
+  "--out-dir",
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-run2/work/decode-dc6-probe"
+ ],
+ "comparison": {
+  "reason": "unreviewed: no maintainer-reviewed performance budget exists for this workload; the distributions are evidence for review, not a pass",
+  "status": "unreviewed"
+ },
+ "cwd": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64",
+ "failures": [],
+ "flags": [
+  "resource_observer_unavailable"
+ ],
+ "identity": {
+  "after": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "before": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "changed": false
+ },
+ "inputs": {
+  "command_template": [
+   "{probe}",
+   "decode",
+   "--kind",
+   "dc6",
+   "--input",
+   "/Users/ben/source/cpp/d2-ds1-edit-perf/test/equivalence/fixtures/decoders/dc6_rle_basic.dc6",
+   "--direction",
+   "-1",
+   "--out-dir",
+   "{out}"
+  ],
+  "game_data": null,
+  "output_reference_digest": "49948a4f3c81b929bab58ca58d10c6e756e4d29656a065537381b12f4b28478a"
+ },
+ "outputs": {
+  "checked_runs": 13,
+  "details": [],
+  "mismatches": 0
+ },
+ "repetitions": 10,
+ "resources": {
+  "observed": false,
+  "reason": "WindowsObserver only works on Windows",
+  "series": null,
+  "trend": null
+ },
+ "samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.00961
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009888
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009903
+  },
+  {
+   "index": 3,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009227
+  },
+  {
+   "index": 4,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009838
+  },
+  {
+   "index": 5,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009868
+  },
+  {
+   "index": 6,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.010019
+  },
+  {
+   "index": 7,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.010441
+  },
+  {
+   "index": 8,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009789
+  },
+  {
+   "index": 9,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009899
+  }
+ ],
+ "schema": "ds1edit.benchmark/1",
+ "stats": {
+  "max": 0.010441,
+  "mean": 0.0098482,
+  "median": 0.009878,
+  "min": 0.009227,
+  "n": 10,
+  "p90": 0.010061200000000001,
+  "stdev": 0.000304481636008917
+ },
+ "status": "partial",
+ "timeout_s": 120.0,
+ "tool": "benchmarks/1",
+ "warmup_samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.00983
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009876
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.009855
+  }
+ ],
+ "warmups": 3,
+ "workload_id": "decode-dc6-probe"
+}

@@ -1,0 +1,222 @@
+{
+ "classification": {
+  "cold": "first launch, OS cache not flushed",
+  "measured": "warm"
+ },
+ "cleanup": {
+  "child_terminated": true,
+  "ran": false
+ },
+ "cold_samples": [],
+ "cold_stats": null,
+ "command": [
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+  "export",
+  "--target=NE/WL/HTH",
+  "--direction=0",
+  "--out=/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-run2/work/export-compose-ne-wl-hth"
+ ],
+ "comparison": {
+  "reason": "unreviewed: no maintainer-reviewed performance budget exists for this workload; the distributions are evidence for review, not a pass",
+  "status": "unreviewed"
+ },
+ "cwd": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64",
+ "failures": [],
+ "flags": [
+  "resource_observer_unavailable"
+ ],
+ "identity": {
+  "after": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "before": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "changed": false
+ },
+ "inputs": {
+  "command_template": [
+   "{exe}",
+   "export",
+   "--target=NE/WL/HTH",
+   "--direction=0",
+   "--out={out}"
+  ],
+  "game_data": {
+   "d2char": {
+    "bytes": 266908965,
+    "hashed": false,
+    "mtime": 1636000190,
+    "path": "/Users/ben/D2-113c/d2char.mpq"
+   },
+   "d2data": {
+    "bytes": 256225123,
+    "hashed": false,
+    "mtime": 1636000036,
+    "path": "/Users/ben/D2-113c/d2data.mpq"
+   },
+   "d2exp": {
+    "bytes": 250156780,
+    "hashed": false,
+    "mtime": 1636000188,
+    "path": "/Users/ben/D2-113c/d2exp.mpq"
+   },
+   "patch_d2": {
+    "bytes": 9221115,
+    "hashed": false,
+    "mtime": 1636003424,
+    "path": "/Users/ben/D2-113c/Patch_D2.mpq"
+   }
+  },
+  "output_reference_digest": "84e7664cbf418ef9f58295d57c051ca5620d09d69944a5b1390d85514e600297"
+ },
+ "outputs": {
+  "checked_runs": 13,
+  "details": [],
+  "mismatches": 0
+ },
+ "repetitions": 10,
+ "resources": {
+  "observed": false,
+  "reason": "WindowsObserver only works on Windows",
+  "series": null,
+  "trend": null
+ },
+ "samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.08617
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.091342
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.101455
+  },
+  {
+   "index": 3,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.086996
+  },
+  {
+   "index": 4,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.092252
+  },
+  {
+   "index": 5,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.100087
+  },
+  {
+   "index": 6,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.091395
+  },
+  {
+   "index": 7,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.091153
+  },
+  {
+   "index": 8,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.086044
+  },
+  {
+   "index": 9,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.101343
+  }
+ ],
+ "schema": "ds1edit.benchmark/1",
+ "stats": {
+  "max": 0.101455,
+  "mean": 0.0928237,
+  "median": 0.0913685,
+  "min": 0.086044,
+  "n": 10,
+  "p90": 0.10135419999999999,
+  "stdev": 0.006068005164613638
+ },
+ "status": "partial",
+ "timeout_s": 120.0,
+ "tool": "benchmarks/1",
+ "warmup_samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.101409
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.082538
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.091814
+  }
+ ],
+ "warmups": 3,
+ "workload_id": "export-compose-ne-wl-hth"
+}

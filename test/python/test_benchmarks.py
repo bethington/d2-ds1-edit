@@ -400,5 +400,60 @@ class ProfileFile(unittest.TestCase):
         self.assertTrue(any(s.get("status") == "not_run" for s in specs))
 
 
+
+class GameDataIdentity(unittest.TestCase):
+    def _env(self, d, ini_text):
+        env = Path(d) / "env"
+        env.mkdir()
+        (env / "ds1edit.ini").write_text(ini_text)
+        return env
+
+    def test_archives_are_found_in_d2_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            game = Path(d) / "game"
+            game.mkdir()
+            for name in ("d2data.mpq", "d2exp.mpq", "d2char.mpq", "Patch_D2.mpq"):
+                (game / name).write_bytes(b"x" * 3)
+            env = self._env(d, f"d2_install = {game}\nfull_screen = NO\n")
+            ident = bm._game_data_identity(env)
+            self.assertEqual(set(ident), {"d2data", "d2exp", "d2char", "patch_d2"})
+            self.assertEqual(ident["patch_d2"]["path"], str(game / "Patch_D2.mpq"))
+            self.assertEqual(ident["d2data"]["bytes"], 3)
+
+    def test_a_named_archive_wins_over_d2_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            game = Path(d) / "game"
+            game.mkdir()
+            (game / "d2data.mpq").write_bytes(b"x")
+            other = Path(d) / "other.mpq"
+            other.write_bytes(b"yy")
+            env = self._env(d, f"d2_install = {game}\nd2data = {other}\n")
+            self.assertEqual(bm._game_data_identity(env)["d2data"]["path"], str(other))
+
+    def test_no_archives_is_none(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = self._env(d, f"d2_install = {Path(d) / 'missing'}\n")
+            self.assertIsNone(bm._game_data_identity(env))
+
+
+class CommandNormalisation(unittest.TestCase):
+    def test_run_and_checkout_locations_do_not_matter(self):
+        a = ["/a/ds1edit", "assets/x.ds1", "--headless", "/run1/work/w/map.png",
+             "--out=/run1/work/w", "--input", "/repo1/test/fixtures/d.dcc"]
+        b = ["/b/ds1edit", "assets/x.ds1", "--headless", "/run2/work/w/map.png",
+             "--out=/run2/work/w", "--input", "/repo2/test/fixtures/d.dcc"]
+        self.assertEqual(bm._norm_cmd(a), bm._norm_cmd(b))
+
+    def test_a_different_input_still_differs(self):
+        a = ["ds1edit", "assets/x.ds1", "--input", "/r/fixtures/one.dcc"]
+        b = ["ds1edit", "assets/y.ds1", "--input", "/r/fixtures/two.dcc"]
+        self.assertNotEqual(bm._norm_cmd(a)[1], bm._norm_cmd(b)[1])
+        self.assertNotEqual(bm._norm_cmd(a)[3], bm._norm_cmd(b)[3])
+
+    def test_relative_game_paths_are_kept_whole(self):
+        arg = "--target=data\\global\\tiles\\ACT1\\TOWN\\floor.dt1"
+        self.assertEqual(bm._norm_arg(arg), arg)
+        self.assertEqual(bm._norm_arg("C:\\run\\out"), "out")
+
 if __name__ == "__main__":
     unittest.main()

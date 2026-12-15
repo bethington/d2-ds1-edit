@@ -68,7 +68,10 @@ CORE_MAPS = ["act1_town", "act1_cave", "act2_desert", "act3_jungle",
 DEFAULT_SIZES = ["1280x720", "1920x1080"]
 BUDGET_MS_1080P = 16.7
 REGRESSION_LIMIT = 0.25
-DEFAULT_BASELINE = ROOT / "test" / "equivalence" / "profiles" / "fps-baseline.json"
+# One baseline per platform: a comparison only counts on the host it was taken
+# on, and a single file would make each platform's run overwrite the other's.
+DEFAULT_BASELINE = ROOT / "test" / "equivalence" / "profiles" / (
+    "fps-baseline-macos-arm64.json" if sys.platform == "darwin" else "fps-baseline.json")
 
 WPT_DIR = r"C:\Program Files (x86)\Windows Kits\10\Windows Performance Toolkit"
 

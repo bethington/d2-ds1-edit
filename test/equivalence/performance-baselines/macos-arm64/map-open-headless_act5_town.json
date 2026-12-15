@@ -1,0 +1,240 @@
+{
+ "classification": {
+  "cold": "first launch, OS cache not flushed",
+  "measured": "warm"
+ },
+ "cleanup": {
+  "child_terminated": true,
+  "ran": false
+ },
+ "cold_samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.722335
+  }
+ ],
+ "cold_stats": {
+  "max": 0.722335,
+  "mean": 0.722335,
+  "median": 0.722335,
+  "min": 0.722335,
+  "n": 1,
+  "stdev": null
+ },
+ "command": [
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+  "assets/tiles/expansion/Town/townWest.ds1",
+  "29",
+  "863",
+  "--zoom=1:4",
+  "--headless",
+  "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-run2/work/map-open-headless_act5_town/map.png"
+ ],
+ "comparison": {
+  "reason": "unreviewed: no maintainer-reviewed performance budget exists for this workload; the distributions are evidence for review, not a pass",
+  "status": "unreviewed"
+ },
+ "cwd": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64",
+ "failures": [],
+ "flags": [
+  "resource_observer_unavailable"
+ ],
+ "identity": {
+  "after": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "before": {
+   "build": {
+    "compiler": "AppleClang 17.0.0.17000604",
+    "config": "Release",
+    "coverage": false,
+    "exe": "/Users/ben/source/cpp/d2-ds1-edit-perf/tmp/perf-env/DS1Edit-2.2.1-macos-arm64/ds1edit",
+    "exe_bytes": 935240,
+    "exe_sha256": "c0c5cf71207f40f64808280393f0086999af945626230e8ee6589d2472df84fd",
+    "generator": "Ninja",
+    "sanitizers": false
+   },
+   "host": {
+    "cpu": "arm",
+    "cpu_logical_cores": 10,
+    "gpu": null,
+    "host_class": "macOS|arm64|arm",
+    "machine": "arm64",
+    "node": "Bens-Mac-mini.localdomain",
+    "os": "macOS-26.6.2-arm64-arm-64bit-Mach-O",
+    "python": "3.14.3"
+   },
+   "host_class": "macOS|arm64|arm"
+  },
+  "changed": false
+ },
+ "inputs": {
+  "command_template": [
+   "{exe}",
+   "assets/tiles/expansion/Town/townWest.ds1",
+   "29",
+   "863",
+   "--zoom=1:4",
+   "--headless",
+   "{out}/map.png"
+  ],
+  "game_data": {
+   "d2char": {
+    "bytes": 266908965,
+    "hashed": false,
+    "mtime": 1636000190,
+    "path": "/Users/ben/D2-113c/d2char.mpq"
+   },
+   "d2data": {
+    "bytes": 256225123,
+    "hashed": false,
+    "mtime": 1636000036,
+    "path": "/Users/ben/D2-113c/d2data.mpq"
+   },
+   "d2exp": {
+    "bytes": 250156780,
+    "hashed": false,
+    "mtime": 1636000188,
+    "path": "/Users/ben/D2-113c/d2exp.mpq"
+   },
+   "patch_d2": {
+    "bytes": 9221115,
+    "hashed": false,
+    "mtime": 1636003424,
+    "path": "/Users/ben/D2-113c/Patch_D2.mpq"
+   }
+  },
+  "output_reference_digest": "a2a34f04162814b1c51ce4e4188dc10cf659173e11a9f462db32f54d17533e7a"
+ },
+ "outputs": {
+  "checked_runs": 14,
+  "details": [],
+  "mismatches": 0
+ },
+ "repetitions": 10,
+ "resources": {
+  "observed": false,
+  "reason": "WindowsObserver only works on Windows",
+  "series": null,
+  "trend": null
+ },
+ "samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.734309
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.730897
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.732981
+  },
+  {
+   "index": 3,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.732456
+  },
+  {
+   "index": 4,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.734398
+  },
+  {
+   "index": 5,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.742685
+  },
+  {
+   "index": 6,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.731802
+  },
+  {
+   "index": 7,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.714936
+  },
+  {
+   "index": 8,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.714138
+  },
+  {
+   "index": 9,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.733687
+  }
+ ],
+ "schema": "ds1edit.benchmark/1",
+ "stats": {
+  "max": 0.742685,
+  "mean": 0.7302289,
+  "median": 0.7327185,
+  "min": 0.714138,
+  "n": 10,
+  "p90": 0.7352266999999999,
+  "stdev": 0.008878102755907046
+ },
+ "status": "partial",
+ "timeout_s": 120.0,
+ "tool": "benchmarks/1",
+ "warmup_samples": [
+  {
+   "index": 0,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.712778
+  },
+  {
+   "index": 1,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.732473
+  },
+  {
+   "index": 2,
+   "resource": null,
+   "returncode": 0,
+   "wall_s": 0.717884
+  }
+ ],
+ "warmups": 3,
+ "workload_id": "map-open-headless:act5_town"
+}

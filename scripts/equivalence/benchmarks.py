@@ -595,7 +595,7 @@ def compare_records(baseline: dict, candidate: dict) -> dict:
             reasons.append(f"{name} has no measured samples")
     differ("workload_id", baseline.get("workload_id"), candidate.get("workload_id"))
     differ("command", _norm_cmd(baseline.get("command")), _norm_cmd(candidate.get("command")))
-    differ("inputs", baseline.get("inputs"), candidate.get("inputs"))
+    differ("inputs", _norm_inputs(baseline.get("inputs")), _norm_inputs(candidate.get("inputs")))
     differ("repetitions", baseline.get("repetitions"), candidate.get("repetitions"))
     differ("warmups", baseline.get("warmups"), candidate.get("warmups"))
     bi = (baseline.get("identity") or {}).get("before") or {}
@@ -615,9 +615,32 @@ def compare_records(baseline: dict, candidate: dict) -> dict:
             "baseline": b, "candidate": c}
 
 
+def _norm_arg(arg):
+    """An absolute path (alone, or after ``--flag=``) reduced to its last part.
+
+    Output, fixture and executable locations depend on the checkout and the run
+    directory, not on the workload; relative arguments such as a DS1 path inside
+    the game data are kept whole.
+    """
+    if not isinstance(arg, str):
+        return arg
+    flag, sep, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
+    if os.path.isabs(value) or re.match(r"^[A-Za-z]:[\\/]", value):
+        value = re.split(r"[\\/]", value.rstrip("\\/"))[-1]
+    return flag + sep + value
+
+
 def _norm_cmd(cmd):
-    # executable and output paths legitimately differ between environments
-    return [Path(cmd[0]).name] + list(cmd[1:]) if cmd else cmd
+    # executable, output and fixture paths legitimately differ between environments
+    return [Path(cmd[0]).name] + [_norm_arg(a) for a in cmd[1:]] if cmd else cmd
+
+
+def _norm_inputs(inputs):
+    if not isinstance(inputs, dict) or "command_template" not in inputs:
+        return inputs
+    out = dict(inputs)
+    out["command_template"] = [_norm_arg(a) for a in inputs["command_template"] or []]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -870,19 +893,35 @@ def run_profile(profile: dict, env_dir: Path, exe: Path, probe: Optional[Path],
 
 
 def _game_data_identity(env_dir: Path) -> Optional[dict]:
-    """Size and mtime of the configured MPQs (not hashed: multi-hundred-MB)."""
+    """Size and mtime of the configured MPQs (not hashed: multi-hundred-MB).
+
+    An archive named on its own line (``d2data = ...``) wins. Otherwise it is
+    looked for in ``d2_install``, matching the name without regard to case as the
+    editor does (1.13c ships ``Patch_D2.mpq``).
+    """
     ini = env_dir / "ds1edit.ini"
     if not ini.is_file():
         return None
-    out = {}
+    named, install = {}, None
     for line in ini.read_text(errors="replace").splitlines():
-        m = re.match(r"\s*(d2data|d2exp|d2char|patch_d2)\s*=\s*(.+?)\s*$", line, re.I)
+        m = re.match(r"\s*(d2data|d2exp|d2char|patch_d2|d2_install)\s*=\s*(.+?)\s*$", line, re.I)
         if m:
-            p = Path(m.group(2))
-            if p.is_file():
-                st = p.stat()
-                out[m.group(1).lower()] = {"path": str(p), "bytes": st.st_size,
-                                           "mtime": int(st.st_mtime), "hashed": False}
+            key = m.group(1).lower()
+            if key == "d2_install":
+                install = Path(m.group(2))
+            else:
+                named[key] = Path(m.group(2))
+    if install is not None and install.is_dir():
+        found = {f.name.lower(): f for f in install.iterdir() if f.is_file()}
+        for key in ("d2data", "d2exp", "d2char", "patch_d2"):
+            if key not in named and key + ".mpq" in found:
+                named[key] = found[key + ".mpq"]
+    out = {}
+    for key, p in named.items():
+        if p.is_file():
+            st = p.stat()
+            out[key] = {"path": str(p), "bytes": st.st_size,
+                        "mtime": int(st.st_mtime), "hashed": False}
     return out or None
 
 
