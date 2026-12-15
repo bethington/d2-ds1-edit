@@ -1,0 +1,101 @@
+{
+  "schema": "ds1edit.fps-baseline/1",
+  "reviewed": false,
+  "note": "Recorded by fps_test.py --write-baseline. Set reviewed to true only after a maintainer has checked these numbers; until then comparisons report 'unreviewed' and never fail.",
+  "created": "2026-12-14T22:02:22",
+  "host": {
+    "host_class": "macOS|arm64|arm",
+    "gpu": null,
+    "cpu": "arm",
+    "os_build": null,
+    "node": "Bens-Mac-mini.localdomain"
+  },
+  "frames": 120,
+  "runs": 3,
+  "cases": {
+    "act1_town|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 1.9998,
+      "render_p95_ms": 2.904,
+      "wall_fps": 24.19,
+      "present_avg_ms": 39.3328
+    },
+    "act1_town|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 3.169,
+      "render_p95_ms": 4.416,
+      "wall_fps": 24.2,
+      "present_avg_ms": 38.1137
+    },
+    "act1_cave|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 1.4478,
+      "render_p95_ms": 2.034,
+      "wall_fps": 24.2,
+      "present_avg_ms": 39.6924
+    },
+    "act1_cave|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 1.8461,
+      "render_p95_ms": 2.332,
+      "wall_fps": 24.2,
+      "present_avg_ms": 39.4127
+    },
+    "act2_desert|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 1.6036,
+      "render_p95_ms": 2.219,
+      "wall_fps": 24.19,
+      "present_avg_ms": 39.6684
+    },
+    "act2_desert|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 2.1363,
+      "render_p95_ms": 2.683,
+      "wall_fps": 24.2,
+      "present_avg_ms": 38.9829
+    },
+    "act3_jungle|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 2.2315,
+      "render_p95_ms": 2.975,
+      "wall_fps": 24.2,
+      "present_avg_ms": 39.0371
+    },
+    "act3_jungle|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 3.4456,
+      "render_p95_ms": 4.832,
+      "wall_fps": 24.2,
+      "present_avg_ms": 37.6763
+    },
+    "act4_fortress|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 2.0249,
+      "render_p95_ms": 2.619,
+      "wall_fps": 24.19,
+      "present_avg_ms": 39.0889
+    },
+    "act4_fortress|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 3.0619,
+      "render_p95_ms": 3.819,
+      "wall_fps": 24.19,
+      "present_avg_ms": 38.287
+    },
+    "act5_town|opengl|1280x720": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 2.5876,
+      "render_p95_ms": 3.332,
+      "wall_fps": 24.2,
+      "present_avg_ms": 38.6456
+    },
+    "act5_town|opengl|1920x1080": {
+      "build": "2.2.1 (Release)",
+      "render_avg_ms": 4.4665,
+      "render_p95_ms": 5.675,
+      "wall_fps": 24.19,
+      "present_avg_ms": 37.2211
+    }
+  }
+}
