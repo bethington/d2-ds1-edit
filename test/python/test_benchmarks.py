@@ -465,7 +465,7 @@ class CommandNormalisation(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"),
-                     "PosixObserver runs on macOS and Linux")
+                     "applies-to=macos-arm64,linux-x86_64: PosixObserver runs on macOS and Linux")
 class PosixObserverOnThisHost(unittest.TestCase):
     def test_it_sees_a_child_allocate_and_open_files(self):
         obs = bm.PosixObserver()
