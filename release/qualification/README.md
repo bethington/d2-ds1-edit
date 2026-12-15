@@ -155,6 +155,58 @@ way to release with a required entry unqualified, and it is deliberately narrow.
   **Waived checks** section (case ID, platform, status, reason, reviewer) into
   the draft release notes.
 
+## Performance lane (`perf.*`)
+
+Five entries per platform: `perf.first-open`, `perf.map-switch`,
+`perf.decode-repeat`, `perf.export-repeat` and `perf.shutdown`. They come from
+measurements of the **candidate's own package**, on a host for that platform:
+
+1. Download `candidate-<platform>` from the candidate run and extract the
+   package into a directory you own. Add a `Ds1edit.ini` there that names the
+   vanilla 1.13c install with `d2_install`.
+2. Run the benchmarks and the frame-rate test against the extracted `ds1edit`:
+
+   ```
+   python -m scripts.equivalence.benchmarks run \
+       --profile test/equivalence/profiles/performance-core.json \
+       --env-dir <extracted> --exe <extracted>/ds1edit --out-dir tmp/perf-run
+   python scripts/perf/fps_test.py --exe <extracted>/ds1edit \
+       --game-dir <1.13c install> --offscreen --out-dir tmp/fps-run
+   ```
+
+3. Turn them into cases:
+
+   ```
+   python -m scripts.equivalence.perf_cases \
+       --manifest candidate-<platform>.json --records tmp/perf-run \
+       --fps-summary tmp/fps-run/summary.json --out <LOCAL_LANES_DIR>
+   ```
+
+`perf_cases` refuses (exit 2, nothing written) any record of an executable the
+manifest does not name. It writes `perf.first-open` from the
+`map-open-headless:*` workloads, `perf.decode-repeat` from `export-raw-*` (the
+packaged editor decoding real DT1 and DCC), `perf.export-repeat` from
+`export-compose-*`, and `perf.shutdown` from the shutdown time every windowed
+selftest prints. The probe decode workloads run a test binary that is not in
+the package, so they are not counted. **`perf.map-switch` gets no case**:
+nothing measures map switching inside one session yet. The entry stays
+`missing`, and a waiver can excuse that.
+
+A benchmark record is `pass` only when memory was observed. Windows reads peak
+working set and handles; macOS reads the lifetime peak physical footprint and
+open descriptors (`proc_pid_rusage`, `proc_pidinfo`); Linux reads `VmHWM` and
+`/proc/<pid>/fd`. A record without them is `partial`, and so is its case.
+
+**Review.** `coverage.comparison` is `baseline` when the platform has no
+baseline yet (`test/equivalence/performance-baselines/<platform>/`, and for
+shutdown, `profiles/fps-baseline-<platform>.json` with `shutdown_ms`). Then the
+case qualifies as it is. When a baseline exists the comparison is
+`unreviewed` (or `incomparable`), with the median ratio per workload in
+`coverage.comparison_detail`. A maintainer then records a `performance`
+disposition for that exact case and platform, with the rationale, the reviewer
+and the evidence looked at. `within_budget` is never produced: no reviewed
+budgets exist yet.
+
 ## What CI proves
 
 `build.yml` turns each job's `ctest --output-junit` into `ds1edit.case/1`
@@ -240,8 +292,12 @@ Per platform job (`windows-x86`, `linux-x86_64`, `macos-arm64`), after CPack,
   `{commit, source_state_digest, dirty, dirty_sha256}` computed in that job
   before building, `build` names the configuration and compiler, and
   `executables` maps names to every binary whose results the record will cite
-  (the packaged `ds1edit` and every `test_*` executable, which the evidence
-  binds to);
+  (`bin/ds1edit`, the bundle's binary and every `test_*` executable, which the
+  evidence binds to). `platform_manifest` also adds the executables inside the
+  package as `package:<path>` (`package:ds1edit`,
+  `package:ds1edit.app/Contents/MacOS/ds1edit`, `package:ds1edit.exe`):
+  packaging drops the build-tree RPATH on macOS and Linux, so the shipped CLI
+  binary is not byte-identical to `bin/ds1edit`;
 - `package-inspection.json` from `package_check` (optional but recommended);
 - `evidence/*.json` from `ci_evidence` (optional; `ds1edit.case-set/1`).
 

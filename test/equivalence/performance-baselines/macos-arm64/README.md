@@ -41,14 +41,16 @@ the median.
 
 Not covered:
 
-- **Memory and handle counts.** The resource observer exists only on Windows,
-  so these records are `partial`, flagged `resource_observer_unavailable`.
+- **Memory and descriptor counts.** These records were taken before the macOS
+  observer existed, so they are `partial`, flagged
+  `resource_observer_unavailable`. Runs from now on record the peak physical
+  footprint and open descriptors.
 - **Map switching inside one session.** `map-switch-shared-and-different-tilesets`
   is `not_implemented` in the profile.
-- **The gate's `perf.*` entries.** Nothing yet turns these records into the
-  `ds1edit.case/1` files `release-core.json` asks for (`perf.first-open`,
-  `perf.map-switch`, `perf.decode-repeat`, `perf.export-repeat`, `perf.shutdown`)
-  on any platform. Until something does, those entries need a waiver.
+- **Gate cases.** These records come from a local build, not a CI candidate,
+  so they cannot become the gate's `perf.*` cases. They serve as the reference
+  that the candidate's cases are compared with. See "Performance lane" in
+  `release/qualification/README.md`.
 
 The interactive frame rate is recorded separately, in
 `test/equivalence/profiles/fps-baseline-macos-arm64.json`, which
