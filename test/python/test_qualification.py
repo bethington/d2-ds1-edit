@@ -1318,5 +1318,63 @@ class Cli(Base):
         self.assertEqual(code, 2)
 
 
+class PackagedExecutables(unittest.TestCase):
+    """The shipped binaries are hashed from inside the package, not from bin/."""
+
+    def _files(self):
+        return {"DS1Edit-9.9.9-x/ds1edit": b"cli", "DS1Edit-9.9.9-x/README.md": b"doc",
+                "DS1Edit-9.9.9-x/ds1edit.app/Contents/MacOS/ds1edit": b"app",
+                "DS1Edit-9.9.9-x/assets/ds1edit": b"not an executable path"}
+
+    def _want(self):
+        return {"package:ds1edit": hashlib.sha256(b"cli").hexdigest(),
+                "package:ds1edit.app/Contents/MacOS/ds1edit": hashlib.sha256(b"app").hexdigest()}
+
+    def test_tar_gz(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "p.tar.gz"
+            with tarfile.open(pkg, "w:gz") as t:
+                for name, data in self._files().items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    t.addfile(info, io.BytesIO(data))
+            self.assertEqual(Q.packaged_executables(pkg), self._want())
+
+    def test_zip(self):
+        import zipfile
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "p.zip"
+            with zipfile.ZipFile(pkg, "w") as z:
+                z.writestr("DS1Edit-9.9.9-win32/ds1edit.exe", b"exe")
+                z.writestr("DS1Edit-9.9.9-win32/allegro.dll", b"dll")
+            self.assertEqual(Q.packaged_executables(pkg),
+                             {"package:ds1edit.exe": hashlib.sha256(b"exe").hexdigest()})
+
+    def test_not_an_archive_yields_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "p.bin"
+            pkg.write_bytes(b"package windows-x86")
+            self.assertEqual(Q.packaged_executables(pkg), {})
+
+    def test_the_manifest_carries_both(self):
+        import tarfile
+        with tempfile.TemporaryDirectory() as d:
+            pkg = Path(d) / "p.tar.gz"
+            with tarfile.open(pkg, "w:gz") as t:
+                info = tarfile.TarInfo("top/ds1edit")
+                info.size = 3
+                t.addfile(info, io.BytesIO(b"cli"))
+            exe = Path(d) / "bin-ds1edit"
+            exe.write_bytes(b"bin")
+            src = {"commit": "c" * 40, "source_state_digest": "a" * 64, "dirty": False,
+                   "dirty_sha256": None}
+            m = Q.platform_manifest("macos-arm64", pkg, {"ds1edit": exe}, "1", src,
+                                    {"config": "Release"})
+            self.assertEqual(m["executables"]["ds1edit"], hashlib.sha256(b"bin").hexdigest())
+            self.assertEqual(m["executables"]["package:ds1edit"],
+                             hashlib.sha256(b"cli").hexdigest())
+
+
 if __name__ == "__main__":
     unittest.main()
