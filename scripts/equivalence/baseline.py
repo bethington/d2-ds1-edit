@@ -241,6 +241,31 @@ def _close(reader):
 # Build
 # ---------------------------------------------------------------------------
 
+def identity_baseline(baseline: dict) -> dict:
+    """The sealed identity-scope manifest of *baseline*.
+
+    Keeps the binaries, archives and render policy and drops every asset, so
+    a corpus manifest and the identity manifest of the same installation
+    have the same identity digest. That digest is the one the release gate
+    approves; a corpus-scope consumer reports it to name the installation.
+    """
+    return C.seal({
+        "schema": baseline["schema"],
+        "build": baseline["build"],
+        "binaries": baseline["binaries"],
+        "archives": baseline["archives"],
+        "render": baseline["render"],
+        "enumeration": {
+            "scope": "identity",
+            "sources": [],
+            "limits": ["identity-only baseline: binaries and archives are hashed, "
+                       "no archive member is enumerated or hashed"],
+            "complete": False,
+        },
+        "assets": [],
+    })
+
+
 def build_baseline(game_dir: Path, extra_names: list[str], reader_factory=None, *,
                    scope: str = "corpus", include=DEFAULT_INCLUDE,
                    require_complete: bool = False) -> dict:
@@ -269,15 +294,7 @@ def build_baseline(game_dir: Path, extra_names: list[str], reader_factory=None, 
     }
 
     if scope == "identity":
-        baseline["enumeration"] = {
-            "scope": "identity",
-            "sources": [],
-            "limits": ["identity-only baseline: binaries and archives are hashed, "
-                       "no archive member is enumerated or hashed"],
-            "complete": False,
-        }
-        baseline["assets"] = []
-        return C.seal(baseline)
+        return identity_baseline(baseline)
 
     factory = reader_factory or default_reader_factory
     extras = sorted({n for n in extra_names if n.strip()}, key=str.lower)

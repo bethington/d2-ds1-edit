@@ -175,6 +175,15 @@ class BaselineTests(unittest.TestCase):
         self.assertEqual(C.baseline_binary(b, "d2cmp.dll")["sha256"],
                          hashlib.sha256(b"binary D2CMP.dll").hexdigest())
 
+    def test_identity_of_a_corpus_baseline_is_the_identity_baseline(self):
+        corpus = self.build()
+        identity = B.build_baseline(self.game, [], reader_factory=lambda p: self.fail("opened"),
+                                    scope="identity")
+        derived = B.identity_baseline(corpus)
+        C.validate_baseline(derived)
+        self.assertNotEqual(corpus["digest"], identity["digest"])
+        self.assertEqual(derived["digest"], identity["digest"])
+
     def test_invalid_member_names_cannot_escape_scratch(self):
         root = Path(self.tmp.name) / "scratch"
         root.mkdir()
