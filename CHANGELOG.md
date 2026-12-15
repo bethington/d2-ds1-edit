@@ -85,6 +85,13 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 
 ### Fixed
 
+- **A macOS package built on a Mac no longer carries a `._` twin of every file.**
+  macOS gives every file a `com.apple.provenance` attribute that cannot be
+  removed, and CPack stored each file's attributes as an AppleDouble `._` entry,
+  including inside the signed `ds1edit.app`. `package_check` rejected such a
+  package. The `.tar.gz` is now written again with the system `tar`, leaving that
+  metadata out. CI-built packages were never affected.
+
 - **The map browser files maps where they belong.** Maps that `LvlPrest` names
   under a different word than their area, such as Burbs, Slums and Fortress, no
   longer land in "Unlisted", so Act 3 Kurast and Act 4 Town are no longer empty.

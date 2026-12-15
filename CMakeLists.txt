@@ -654,6 +654,8 @@ if(APPLE)
     install(DIRECTORY "${DS1EDIT_BUNDLE}"
         DESTINATION .
         USE_SOURCE_PERMISSIONS)
+    # Leave the "._" AppleDouble twins of every file out of the .tar.gz.
+    set(CPACK_POST_BUILD_SCRIPTS "${CMAKE_SOURCE_DIR}/cmake/mac_package_no_appledouble.cmake")
 endif()
 
 include(CPack)
