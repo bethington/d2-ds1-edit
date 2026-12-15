@@ -205,6 +205,9 @@ class MatrixTests(unittest.TestCase):
             self.assertIn("use_pd2 = no", ini)   # never auto-detect PD2 into a baseline
             cfg = (out / "runs" / "act1_town-opengl-1920x1080-r1" / "rt" / "allegro5.cfg").read_text()
             self.assertIn("driver=opengl", cfg)
+            # the summary names the exact binary it measured
+            import hashlib
+            self.assertEqual(data["exe_sha256"], hashlib.sha256(b"MZ").hexdigest())
 
     def test_profile_on_fail_only_profiles_failures(self):
         calls = []

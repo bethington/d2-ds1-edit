@@ -135,7 +135,8 @@ class ObserverHandling(unittest.TestCase):
         self.assertEqual(rec["status"], "partial")
         self.assertFalse(rec["resources"]["observed"])
         self.assertIn("resource_observation_missing", rec["flags"])
-        self.assertEqual(rec["resources"]["series"]["peak_working_set_bytes"], [])
+        # No value was recorded under any name: no zeros stand in for missing data.
+        self.assertEqual(rec["resources"]["series"], {})
 
     def test_monotonically_increasing_series_is_flagged(self):
         with tempfile.TemporaryDirectory() as d:
@@ -461,6 +462,38 @@ class CommandNormalisation(unittest.TestCase):
             self.assertEqual(bm._norm_arg("/run/work/map.png"), "map.png")
             self.assertEqual(bm._norm_arg("\\\\server\\share\\out"), "out")
             self.assertEqual(bm._norm_arg("--out=/run/work/w"), "--out=w")
+
+
+@unittest.skipUnless(sys.platform == "darwin" or sys.platform.startswith("linux"),
+                     "applies-to=macos-arm64,linux-x86_64: PosixObserver runs on macOS and Linux")
+class PosixObserverOnThisHost(unittest.TestCase):
+    def test_it_sees_a_child_allocate_and_open_files(self):
+        obs = bm.PosixObserver()
+        self.assertEqual(obs.available(), (True, ""))
+        code = ("import time; b = bytearray(64 << 20); b[::4096] = b'x' * len(b[::4096]);"
+                "f = [open(%r) for _ in range(30)]; time.sleep(0.3)" % sys.executable)
+        import subprocess
+        p = subprocess.Popen([sys.executable, "-c", code])
+        session = obs.start(p)
+        p.wait()
+        got = session.stop()
+        mem = got.get("peak_phys_footprint_bytes", got.get("peak_rss_bytes"))
+        self.assertGreater(mem, 64 << 20)
+        self.assertGreaterEqual(got["peak_fd_count"], 30)
+
+    def test_a_reaped_process_is_not_read(self):
+        import subprocess
+        p = subprocess.Popen([sys.executable, "-c", "pass"])
+        p.wait()
+        session = bm.PosixObserver().start(p)
+        self.assertIsNone(session.stop())
+
+    def test_measure_workload_records_a_series_and_passes(self):
+        with tempfile.TemporaryDirectory() as d:
+            rec = bm.measure_workload(FAST, d, 3, 0, bm.PosixObserver())
+        self.assertTrue(rec["resources"]["observed"], rec["resources"])
+        self.assertNotIn("resource_observer_unavailable", rec["flags"])
+        self.assertEqual(len(rec["resources"]["series"]["peak_fd_count"]), 3)
 
 if __name__ == "__main__":
     unittest.main()

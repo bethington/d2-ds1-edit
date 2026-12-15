@@ -119,6 +119,163 @@ class WindowsObserver:
         return _WindowsSession(proc, self.interval)
 
 
+class PosixObserver:
+    """Peak memory and peak open-file count of one process, on macOS or Linux.
+
+    macOS: ``proc_pid_rusage`` (``RUSAGE_INFO_V4``), whose lifetime maximum
+    physical footprint the kernel keeps itself, and ``proc_pidinfo``
+    (``PROC_PIDLISTFDS``) for descriptors. Linux: ``VmHWM`` from
+    ``/proc/<pid>/status`` and the entries of ``/proc/<pid>/fd``.
+
+    The process is polled every ``interval`` seconds while it runs; a reaped
+    process can no longer be read, so growth in the last interval before exit
+    can be missed. Each reading is checked against the process start time, so a
+    reused process ID is never read as ours. Scope: that single process, not
+    its children.
+    """
+
+    def __init__(self, interval: float = 0.005):
+        self.interval = interval
+        self.scope = ("per-process peak, sampled every %g s (%s)"
+                      % (interval, "proc_pid_rusage lifetime max phys footprint, "
+                         "proc_pidinfo PROC_PIDLISTFDS" if sys.platform == "darwin"
+                         else "/proc/<pid>/status VmHWM, /proc/<pid>/fd"))
+
+    def available(self) -> tuple:
+        if sys.platform == "darwin":
+            try:
+                _darwin_libproc()
+            except Exception as exc:
+                return False, f"libproc unavailable: {exc}"
+            return True, ""
+        if sys.platform.startswith("linux"):
+            if Path("/proc/self/status").is_file():
+                return True, ""
+            return False, "/proc is not mounted"
+        return False, f"PosixObserver does not support {sys.platform}"
+
+    def start(self, proc):
+        return _PosixSession(proc, self.interval)
+
+
+_LIBPROC = None
+
+
+def _darwin_libproc():
+    """libproc with ``proc_pid_rusage`` and ``proc_pidinfo`` declared."""
+    global _LIBPROC
+    if _LIBPROC is None:
+        import ctypes
+
+        class RusageInfoV4(ctypes.Structure):  # <sys/resource.h> struct rusage_info_v4
+            _fields_ = [("ri_uuid", ctypes.c_uint8 * 16)] + [
+                (n, ctypes.c_uint64) for n in (
+                    "ri_user_time", "ri_system_time", "ri_pkg_idle_wkups",
+                    "ri_interrupt_wkups", "ri_pageins", "ri_wired_size",
+                    "ri_resident_size", "ri_phys_footprint", "ri_proc_start_abstime",
+                    "ri_proc_exit_abstime", "ri_child_user_time", "ri_child_system_time",
+                    "ri_child_pkg_idle_wkups", "ri_child_interrupt_wkups",
+                    "ri_child_pageins", "ri_child_elapsed_abstime", "ri_diskio_bytesread",
+                    "ri_diskio_byteswritten", "ri_cpu_time_qos_default",
+                    "ri_cpu_time_qos_maintenance", "ri_cpu_time_qos_background",
+                    "ri_cpu_time_qos_utility", "ri_cpu_time_qos_legacy",
+                    "ri_cpu_time_qos_user_initiated", "ri_cpu_time_qos_user_interactive",
+                    "ri_billed_system_time", "ri_serviced_system_time", "ri_logical_writes",
+                    "ri_lifetime_max_phys_footprint", "ri_instructions", "ri_cycles",
+                    "ri_billed_energy", "ri_serviced_energy",
+                    "ri_interval_max_phys_footprint", "ri_runnable_time")]
+
+        lib = ctypes.CDLL("/usr/lib/libproc.dylib", use_errno=True)
+        lib.proc_pid_rusage.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_void_p]
+        lib.proc_pid_rusage.restype = ctypes.c_int
+        lib.proc_pidinfo.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_uint64,
+                                     ctypes.c_void_p, ctypes.c_int]
+        lib.proc_pidinfo.restype = ctypes.c_int
+        lib.RusageInfoV4 = RusageInfoV4
+        _LIBPROC = lib
+    return _LIBPROC
+
+
+_RUSAGE_INFO_V4 = 4
+_PROC_PIDLISTFDS = 1
+_PROC_FDINFO_SIZE = 8  # struct proc_fdinfo: int32 fd, uint32 type
+
+
+class _PosixSession:
+    def __init__(self, proc, interval):
+        self._proc = proc
+        self._pid = proc.pid
+        self._interval = interval
+        self._started = None   # the process's start time, to refuse a reused pid
+        self.peak_mem = None
+        self.peak_fds = None
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._loop, daemon=True)
+        self._thread.start()
+
+    def _read(self):
+        """(start time, peak memory bytes, open fds) or None once unreadable."""
+        if sys.platform == "darwin":
+            import ctypes
+            lib = _darwin_libproc()
+            info = lib.RusageInfoV4()
+            if lib.proc_pid_rusage(self._pid, _RUSAGE_INFO_V4, ctypes.byref(info)) != 0:
+                return None
+            size = lib.proc_pidinfo(self._pid, _PROC_PIDLISTFDS, 0, None, 0)
+            fds = size // _PROC_FDINFO_SIZE if size > 0 else None
+            return (info.ri_proc_start_abstime, int(info.ri_lifetime_max_phys_footprint), fds)
+        base = Path("/proc") / str(self._pid)
+        try:
+            # Field 22 of /proc/<pid>/stat, counted after the ")" that ends the name.
+            start = (base / "stat").read_text().rsplit(")", 1)[1].split()[19]
+            hwm = None
+            for line in (base / "status").read_text().splitlines():
+                if line.startswith("VmHWM:"):
+                    hwm = int(line.split()[1]) * 1024
+            fds = len(os.listdir(base / "fd"))
+        except (OSError, IndexError, ValueError):
+            return None
+        return (start, hwm, fds)
+
+    def _query(self):
+        if self._proc.returncode is not None:
+            return  # reaped: the pid may already belong to someone else
+        got = self._read()
+        if got is None:
+            return
+        start, mem, fds = got
+        if self._started is None:
+            self._started = start
+        elif start != self._started:
+            return
+        if mem is not None:
+            self.peak_mem = max(self.peak_mem or 0, mem)
+        if fds is not None:
+            self.peak_fds = max(self.peak_fds or 0, fds)
+
+    def _loop(self):
+        while not self._stop.is_set():
+            self._query()
+            self._stop.wait(self._interval)
+
+    def stop(self) -> Optional[dict]:
+        self._stop.set()
+        self._thread.join(timeout=2)
+        if self.peak_mem is None:
+            return None
+        key = "peak_phys_footprint_bytes" if sys.platform == "darwin" else "peak_rss_bytes"
+        return {key: self.peak_mem, "peak_fd_count": self.peak_fds}
+
+
+def default_observer():
+    """The resource observer for this host, or an explicitly unavailable one."""
+    for obs in (WindowsObserver(), PosixObserver()):
+        ok, _ = obs.available()
+        if ok:
+            return obs
+    return NullObserver("no resource observer for %s" % sys.platform)
+
+
 class _WindowsSession:
     def __init__(self, proc, interval):
         import ctypes
@@ -430,8 +587,9 @@ def measure_workload(command: list, cwd, repetitions: int, warmups: int, observe
         plan = ([("cold", 0)] if cold_first else []) \
             + [("warmup", i) for i in range(warmups)] \
             + [("measured", i) for i in range(repetitions)]
-        series = {"peak_working_set_bytes": [], "peak_pagefile_bytes": [],
-                  "peak_handle_count": []}
+        # Keyed by whatever the observer reports (Windows: working set, pagefile,
+        # handles; macOS/Linux: footprint or RSS, descriptors).
+        series = {}
         observed_runs = 0
 
         for phase, idx in plan:
@@ -506,10 +664,9 @@ def measure_workload(command: list, cwd, repetitions: int, warmups: int, observe
                 res = oc.resource
                 if res:
                     observed_runs += 1
-                    for k in series:
-                        v = res.get(k)
+                    for k, v in res.items():
                         if v is not None:
-                            series[k].append(v)
+                            series.setdefault(k, []).append(v)
     finally:
         if cleanup is not None:
             try:
@@ -949,9 +1106,7 @@ def main(argv: Optional[list] = None) -> int:
         print(json.dumps(res, indent=1))
         return 0 if res["status"] != "incomparable" else 1
     profile = json.loads(args.profile.read_text())
-    obs = WindowsObserver()
-    if not obs.available()[0]:
-        obs = NullObserver(obs.available()[1])
+    obs = default_observer()
     try:
         summary = run_profile(profile, args.env_dir, args.exe, args.probe, args.out_dir, obs,
                               build_dir=args.build_dir, repo=args.repo, only=args.only)

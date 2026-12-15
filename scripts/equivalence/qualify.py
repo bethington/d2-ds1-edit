@@ -997,6 +997,42 @@ def source_state_digest(root: Path) -> str:
 # Candidate manifests and release verification
 # ---------------------------------------------------------------------------
 
+#: Executables a package ships, by their path under the package's top folder.
+PACKAGED_EXECUTABLES = ("ds1edit", "ds1edit.exe", "ds1edit.app/Contents/MacOS/ds1edit")
+
+
+def packaged_executables(package: Path) -> dict:
+    """``{"package:<path>": sha256}`` of the executables inside ``package``.
+
+    Packaging is allowed to change a binary (CMake's install step drops the
+    build-tree RPATH on macOS and Linux), so what ships is not always the file
+    in ``bin/``. Evidence measured on the shipped binary binds to these.
+    Reads ``.tar.gz`` and ``.zip``; anything else yields nothing.
+    """
+    import tarfile
+    import zipfile
+
+    def rel(name):
+        parts = name.replace("\\", "/").lstrip("./").split("/", 1)
+        return parts[1] if len(parts) == 2 else None
+
+    out = {}
+    package = Path(package)
+    if zipfile.is_zipfile(package):
+        with zipfile.ZipFile(package) as z:
+            for info in z.infolist():
+                r = rel(info.filename)
+                if r in PACKAGED_EXECUTABLES and not info.is_dir():
+                    out["package:" + r] = hashlib.sha256(z.read(info)).hexdigest()
+    elif tarfile.is_tarfile(package):
+        with tarfile.open(package) as t:
+            for m in t.getmembers():
+                r = rel(m.name)
+                if r in PACKAGED_EXECUTABLES and m.isfile():
+                    out["package:" + r] = hashlib.sha256(t.extractfile(m).read()).hexdigest()
+    return out
+
+
 def platform_manifest(platform: str, package: Path, executables: dict,
                       run_id: str, source: dict, build: dict) -> dict:
     """Per-platform candidate manifest a build job uploads beside its package.
@@ -1011,7 +1047,9 @@ def platform_manifest(platform: str, package: Path, executables: dict,
         "build": dict(build),
         "package": {"name": package.name, "sha256": sha256_file(package),
                     "size": package.stat().st_size},
-        "executables": {n: sha256_file(Path(p)) for n, p in sorted(executables.items())},
+        "executables": dict(sorted(
+            [(n, sha256_file(Path(p))) for n, p in executables.items()]
+            + list(packaged_executables(package).items()))),
     })
 
 

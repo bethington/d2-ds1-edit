@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -471,6 +472,14 @@ def profile_case(command: list, cwd: Path, run_dir: Path, env: dict,
 # Orchestration
 # ---------------------------------------------------------------------------
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def run_matrix(args, runner: Runner = default_runner, profiler=profile_case,
                host: Optional[dict] = None) -> tuple:
     global WINDOW_OFFSCREEN
@@ -478,6 +487,7 @@ def run_matrix(args, runner: Runner = default_runner, profiler=profile_case,
     exe = Path(args.exe).resolve()
     if not exe.is_file():
         raise SystemExit(f"fps_test: --exe {exe} does not exist")
+    exe_sha_before = _sha256_file(exe)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = Path(args.out_dir) if args.out_dir else ROOT / "tmp" / "perf" / f"fps-{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -534,7 +544,10 @@ def run_matrix(args, runner: Runner = default_runner, profiler=profile_case,
         verdict = "FAIL"
     summary = {"schema": SUMMARY_SCHEMA, "verdict": verdict,
                "created": datetime.datetime.now().isoformat(timespec="seconds"),
-               "exe": str(exe), "window_mode": "offscreen" if WINDOW_OFFSCREEN else "visible",
+               "exe": str(exe),
+               # Hashed before and after: a binary replaced mid-run has no identity.
+               "exe_sha256": exe_sha_before if _sha256_file(exe) == exe_sha_before else None,
+               "window_mode": "offscreen" if WINDOW_OFFSCREEN else "visible",
                "frames": args.frames, "runs": args.runs,
                "budget_ms_1080p": BUDGET_MS_1080P, "host": host_summary(host),
                "baseline": base_head, "cases": cases}
@@ -556,7 +569,7 @@ def write_baseline(path: Path, summary: dict) -> None:
         data["cases"][c["key"]] = {
             "build": s.get("build"), "render_avg_ms": s["render_avg_ms"],
             "render_p95_ms": s["render_p95_ms"], "wall_fps": s["wall_fps"],
-            "present_avg_ms": s["present_avg_ms"]}
+            "present_avg_ms": s["present_avg_ms"], "shutdown_ms": s.get("shutdown_ms")}
     path.write_text(json.dumps(data, indent=2) + "\n")
 
 
