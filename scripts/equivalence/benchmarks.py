@@ -625,7 +625,9 @@ def _norm_arg(arg):
     if not isinstance(arg, str):
         return arg
     flag, sep, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
-    if os.path.isabs(value) or re.match(r"^[A-Za-z]:[\\/]", value):
+    # Spelled out rather than os.path.isabs, which on Windows (Python 3.13+) says
+    # a "/..." path is not absolute and on POSIX says the same of "C:\\...".
+    if value[:1] in ("/", "\\") or re.match(r"^[A-Za-z]:[\\/]", value):
         value = re.split(r"[\\/]", value.rstrip("\\/"))[-1]
     return flag + sep + value
 
