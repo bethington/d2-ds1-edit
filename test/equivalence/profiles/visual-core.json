@@ -82,6 +82,10 @@
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
     },
     {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
+    },
+    {
      "path": "data\\global\\excel\\levels.txt",
      "sha256": "34add892965a7b38f08c7346ffe7a41ede6668b9d5b28277493ddf157e55da0b"
     },
@@ -186,6 +190,10 @@
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
     },
     {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
+    },
+    {
      "path": "data\\global\\excel\\levels.txt",
      "sha256": "34add892965a7b38f08c7346ffe7a41ede6668b9d5b28277493ddf157e55da0b"
     },
@@ -256,6 +264,10 @@
     {
      "path": "data\\global\\excel\\lvltypes.txt",
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
+    },
+    {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
     },
     {
      "path": "data\\global\\excel\\levels.txt",
@@ -341,6 +353,10 @@
     {
      "path": "data\\global\\excel\\lvltypes.txt",
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
+    },
+    {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
     },
     {
      "path": "data\\global\\excel\\levels.txt",
@@ -443,6 +459,10 @@
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
     },
     {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
+    },
+    {
      "path": "data\\global\\excel\\levels.txt",
      "sha256": "34add892965a7b38f08c7346ffe7a41ede6668b9d5b28277493ddf157e55da0b"
     },
@@ -537,6 +557,10 @@
     {
      "path": "data\\global\\excel\\lvltypes.txt",
      "sha256": "4d8a6cc08afd6c66a493b677b1601182695a437dcc0ab5fedecc379537e5c84c"
+    },
+    {
+     "path": "data\\global\\excel\\lvlsub.txt",
+     "sha256": "d3dc9dc70066f819ff9e0c1b433b327952789ed7ad3e5eadccf7160280ddc64f"
     },
     {
      "path": "data\\global\\excel\\levels.txt",
