@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -454,6 +455,12 @@ class CommandNormalisation(unittest.TestCase):
         arg = "--target=data\\global\\tiles\\ACT1\\TOWN\\floor.dt1"
         self.assertEqual(bm._norm_arg(arg), arg)
         self.assertEqual(bm._norm_arg("C:\\run\\out"), "out")
+
+    def test_absolute_paths_of_either_kind_are_reduced_on_any_host(self):
+        with mock.patch.object(bm.os.path, "isabs", lambda p: False):
+            self.assertEqual(bm._norm_arg("/run/work/map.png"), "map.png")
+            self.assertEqual(bm._norm_arg("\\\\server\\share\\out"), "out")
+            self.assertEqual(bm._norm_arg("--out=/run/work/w"), "--out=w")
 
 if __name__ == "__main__":
     unittest.main()
