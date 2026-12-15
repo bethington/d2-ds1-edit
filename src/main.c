@@ -1695,7 +1695,7 @@ int main(int argc, char *argv[])
    if (glb_ds1edit.cmd_line.headless_mode == TRUE)
    {
       ALLEGRO_BITMAP *old_screen_buff;
-      int pal_idx;
+      int pal_idx, result = DS1ERR_OTHER;
 
       printf("headless mode : rendering to \"%s\"...\n", glb_ds1edit.cmd_line.headless_output);
       fflush(stdout);
@@ -1714,11 +1714,16 @@ int main(int argc, char *argv[])
       old_screen_buff = glb_ds1edit.screen_buff;
       if (wpreview_draw_tiles_big_screenshot(ds1_idx) == 0)
       {
-         al_save_bitmap(glb_ds1edit.cmd_line.headless_output,
-                        glb_ds1edit.screen_buff);
-         printf("headless mode : saved %i x %i screenshot\n",
-                al_get_bitmap_width(glb_ds1edit.screen_buff),
-                al_get_bitmap_height(glb_ds1edit.screen_buff));
+         if (al_save_bitmap(glb_ds1edit.cmd_line.headless_output,
+                            glb_ds1edit.screen_buff))
+         {
+            printf("headless mode : saved %i x %i screenshot\n",
+                   al_get_bitmap_width(glb_ds1edit.screen_buff),
+                   al_get_bitmap_height(glb_ds1edit.screen_buff));
+            result = DS1ERR_OK;
+         }
+         else
+            fprintf(stderr, "headless mode : could not save screenshot\n");
          al_destroy_bitmap(glb_ds1edit.screen_buff);
       }
       else
@@ -1729,7 +1734,7 @@ int main(int argc, char *argv[])
 
       fflush(stdout);
       fflush(stderr);
-      return DS1ERR_OK;
+      return result;
    }
 
    // start

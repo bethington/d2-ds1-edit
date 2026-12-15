@@ -1,0 +1,81 @@
+{
+  "schema": "ds1edit.adversarial/1",
+  "seed": 113,
+  "timeout_s": 10,
+  "max_payload": 1048576,
+  "case_budget": null,
+  "fixtures": [
+    {
+      "id": "ds1-v18",
+      "kind": "ds1",
+      "input": "test/fixtures/ds1/v18.ds1",
+      "sha256": "71169b10a7675716cf9a2f9bc12c3d1dc2e51a83897636b58bcacd451cb3c8a3",
+      "expected_path": "test/fixtures/ds1/v18.json"
+    },
+    {
+      "id": "ds1-compatible-short-group",
+      "kind": "ds1",
+      "input": "test/fixtures/ds1/v12-short-group-tail.ds1",
+      "sha256": "1d93a39f6177e1bad9d2f2cd71c354b73cd0c470c1352bb4bd791a50fbb3beb2",
+      "expected_path": "test/fixtures/ds1/v12-short-group-tail.json"
+    },
+    {
+      "id": "dt1-variants",
+      "kind": "dt1",
+      "input": "test/fixtures/visual/dt1-variants.dt1",
+      "sha256": "7f0e40fcb1cb1b3c07e4f73eab4597be09817afe72d22b98b4541355e26f9723",
+      "expected_path": "test/fixtures/visual/authored-cases.json",
+      "expected_case": "dt1-variants"
+    },
+    {
+      "id": "dcc-moving",
+      "kind": "dcc",
+      "input": "test/fixtures/visual/dcc-moving-equal.dcc",
+      "sha256": "d0ca4b768b2b07daec17191a3ebf4b1a5a8d615b94712a82484a6798752c8726",
+      "expected_path": "test/fixtures/visual/authored-cases.json",
+      "expected_case": "dcc-moving-equal"
+    },
+    {
+      "id": "dcc-raw",
+      "kind": "dcc",
+      "input": "test/fixtures/visual/dcc-raw-pixels.dcc",
+      "sha256": "0e4084b9f6466a0f5b68c53a39c13a171ef1367211b6281cdb8ec9635945ae53",
+      "expected_path": "test/fixtures/visual/authored-cases.json",
+      "expected_case": "dcc-raw-pixels"
+    },
+    {
+      "id": "dc6-multi",
+      "kind": "dc6",
+      "input": "test/fixtures/visual/dc6-multi.dc6",
+      "sha256": "aa2527c6821e0db4d0c7575ba2662f284338f3643725c26295b4174ddcb93a64",
+      "expected_path": "test/fixtures/visual/authored-cases.json",
+      "expected_case": "dc6-multi-direction-0"
+    },
+    {
+      "id": "cof",
+      "kind": "cof",
+      "input": "test/equivalence/fixtures/cof-adversarial.bin",
+      "sha256": "88176e743a620530ad722cb084844445f78ca8750cb958b0cb111541eebeb47d",
+      "expected": {
+        "schema": "ds1edit.data-parse/1",
+        "kind": "cof",
+        "layers": 1,
+        "frames": 2,
+        "directions": 2,
+        "priority_len": 4
+      }
+    },
+    {
+      "id": "animdata",
+      "kind": "animdata",
+      "input": "test/equivalence/fixtures/animdata-authored.bin",
+      "sha256": "cc842183078f1fcf4b201a63a5845ac9828a908c4cd362a3a657f963349368ad",
+      "expected": {
+        "schema": "ds1edit.data-parse/1",
+        "kind": "animdata",
+        "buckets": 256,
+        "records": 3
+      }
+    }
+  ]
+}

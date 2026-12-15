@@ -29,74 +29,48 @@ UBYTE animdata_hash_value(char * name)
 // ==========================================================================
 void animdata_load(void)
 {
-   char               * name = "Data\\Global\\AnimData.d2", animdata_name[10];
-   int                entry, done = FALSE, curr_block = 0;
-   long               nb_rec;
-   /* 32-bit on-disk fields: `long` is 64-bit under LP64. */
-   const int32_t      * lptr;
-   ANIM_DATA_RECORD_S * rec_ptr = NULL;
-   UBYTE              hash;
-
-
-   // free the file if already in mem
-   if (glb_ds1edit.anim_data.buffer != NULL)
-      free(glb_ds1edit.anim_data.buffer);
-
-   // load it
-   memset( & glb_ds1edit.anim_data, 0, sizeof(glb_ds1edit.anim_data));
-   entry = misc_load_mpq_file(
-      name,
-      (char **) & glb_ds1edit.anim_data.buffer,
-      & glb_ds1edit.anim_data.buffer_size,
-      FALSE
-   );
-   if ((entry == -1) || (glb_ds1edit.anim_data.buffer_size <= 4))
+   char *name = "Data\\Global\\AnimData.d2", *image = NULL;
+   ANIM_DATA_S staged;
+   size_t position = 0, length;
+   long image_length = 0;
+   int bucket, entry;
+   free(glb_ds1edit.anim_data.buffer);
+   memset(&glb_ds1edit.anim_data, 0, sizeof glb_ds1edit.anim_data);
+   memset(&staged, 0, sizeof staged);
+   entry = misc_load_mpq_file(name, &image, &image_length, FALSE);
+   if (entry == -1 || image == NULL || image_length < 256 * 4) goto invalid;
+   length = (size_t)image_length;
+   /* Validate all 256 wire buckets before publishing any lookup pointer.
+    * Counts are little-endian words, not host long or unaligned int loads. */
+   for (bucket = 0; bucket < 256; ++bucket)
    {
-      printf("error : couldn't load <%s>\n", name);
-      return;
+      const unsigned char *p;
+      uint32_t count;
+      if (length - position < 4) goto invalid;
+      p = (const unsigned char *)image + position;
+      count = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+              ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+      position += 4;
+      if (count > INT32_MAX || count > (length - position) / 160) goto invalid;
+      if (count)
+      {
+         char record_name[9];
+         UBYTE hash;
+         memcpy(record_name, image + position, 8); record_name[8] = 0;
+         hash = animdata_hash_value(record_name);
+         staged.block_pointer[hash] = (ANIM_DATA_RECORD_S *)(image + position);
+         staged.nb_records[hash] = (int)count;
+      }
+      position += (size_t)count * 160;
    }
-   else
-      printf("ok, <%s> found\n", name);
-
-   // read all blocks and update pointers
-   lptr = ((const int32_t *) glb_ds1edit.anim_data.buffer);
-   while ( ! done)
-   {
-      nb_rec = * lptr;
-      lptr++;
-
-      if (nb_rec)
-      {
-         rec_ptr = (ANIM_DATA_RECORD_S *) lptr;
-         memset(animdata_name, 0, sizeof(animdata_name));
-         strncpy(animdata_name, rec_ptr->cof_name, 8);
-         hash = animdata_hash_value(animdata_name);
-      }
-      else
-         hash = 0;
-
-      // debug infos
-      printf("   block %3i, hash = %3i, # records = %li\n", curr_block, hash, nb_rec);
-      fflush(stdout);
-      curr_block++;
-
-      // update block pointer & records number
-      if (nb_rec)
-      {
-         glb_ds1edit.anim_data.block_pointer[hash] = rec_ptr;
-         glb_ds1edit.anim_data.nb_records[hash]    = nb_rec;
-      }
-
-      // next block, if any
-      lptr += 40 * nb_rec; // skip nb_rec records of 160 bytes each
-      if ( (UBYTE *) lptr >=
-           ((UBYTE *) glb_ds1edit.anim_data.buffer + glb_ds1edit.anim_data.buffer_size)
-         )
-      {
-         done = TRUE;
-      }
-   }
-   printf("\n");
+   if (position != length) goto invalid;
+   staged.buffer = image; staged.buffer_size = image_length;
+   glb_ds1edit.anim_data = staged;
+   printf("ok, <%s> found (256 validated buckets)\n", name);
+   return;
+invalid:
+   free(image);
+   printf("error : couldn't load complete bounded <%s>\n", name);
 }
 
 

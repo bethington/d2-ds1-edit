@@ -467,6 +467,36 @@ target_compile_definitions(test_animdata_lookup PRIVATE
     ANIMDATA_FIXTURE_PATH="${CMAKE_SOURCE_DIR}/test/equivalence/fixtures/animdata-authored.bin")
 add_test(NAME animdata_lookup COMMAND test_animdata_lookup)
 
+add_executable(test_data_reference_probe test_data_reference_probe.c
+    ../src/core/animdata.c ../src/core/animdata_math.c ../src/core/compose_cof.c)
+target_include_directories(test_data_reference_probe PRIVATE ${CMAKE_SOURCE_DIR}/src)
+target_link_libraries(test_data_reference_probe PRIVATE ds1edit_allegro)
+file(READ "${CMAKE_SOURCE_DIR}/test/equivalence/data-probe-sources.json" _data_sources)
+string(JSON _data_count LENGTH "${_data_sources}")
+math(EXPR _data_last "${_data_count} - 1")
+set(_data_state "")
+foreach(_index RANGE 0 ${_data_last})
+    string(JSON _source GET "${_data_sources}" ${_index})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/${_source}")
+    file(SHA256 "${CMAKE_SOURCE_DIR}/${_source}" _source_sha)
+    string(APPEND _data_state "${_source}:${_source_sha}\n")
+endforeach()
+string(SHA256 _data_digest "${_data_state}")
+target_compile_definitions(test_data_reference_probe PRIVATE
+    PROBE_COMPILER_ID="${CMAKE_C_COMPILER_ID}" PROBE_COMPILER_VERSION="${CMAKE_C_COMPILER_VERSION}"
+    PROBE_CONFIG="$<CONFIG>" PROBE_SYSTEM="${CMAKE_SYSTEM_NAME}" PROBE_SOURCE_DIGEST="${_data_digest}")
+if(Python3_Interpreter_FOUND)
+    add_test(NAME adversarial_core
+        COMMAND "${Python3_EXECUTABLE}" -m scripts.equivalence.adversarial
+            --profile "${CMAKE_SOURCE_DIR}/test/equivalence/profiles/adversarial-core.json"
+            --ds1-probe "$<TARGET_FILE:test_ds1_reference_probe>"
+            --visual-probe "$<TARGET_FILE:test_visual_reference_probe>"
+            --data-probe "$<TARGET_FILE:test_data_reference_probe>"
+            --out-dir "${CMAKE_BINARY_DIR}/adversarial-results")
+    set_tests_properties(adversarial_core PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}" LABELS "portable;robustness" TIMEOUT 240)
+endif()
+
 add_executable(test_dc6_decode test_dc6_decode.c ../src/core/dc6.c ../src/core/index_frame.c ../src/globals.c)
 target_include_directories(test_dc6_decode PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_link_libraries(test_dc6_decode PRIVATE unity ds1edit_allegro)
@@ -572,7 +602,7 @@ if(WIN32 AND DEFINED ALLEGRO5_BIN_DIR AND EXISTS "${ALLEGRO5_BIN_DIR}")
     foreach(_t test_rgba_cache test_asset_export_smoke test_project test_d2install test_resource_resolution test_resource_probe test_input_edges
             test_editor_selection test_ds1_format test_ds1_objects test_ds1_save test_ds1_reference_probe
             test_editor_undo test_object_path_edits test_tile_properties test_animdata_lookup test_dc6_decode test_dcc_decode test_dt1_load
-            test_visual_reference_probe test_compose_render test_export_progress test_export_image_probe)
+            test_visual_reference_probe test_compose_render test_export_progress test_export_image_probe test_data_reference_probe)
         if(TARGET ${_t})
             add_dependencies(${_t} test_allegro_dlls)
         endif()

@@ -1,0 +1,18 @@
+[
+  "src/core/animdata.c",
+  "src/core/animdata.h",
+  "src/core/animdata_math.c",
+  "src/core/compose_cof.c",
+  "src/core/compose_cof.h",
+  "src/structs.h",
+  "src/types.h",
+  "src/misc.h",
+  "src/ui/compat.h",
+  "src/core/rgba_cache.h",
+  "src/core/palette.h",
+  "src/mpq/mpqtypes.h",
+  "test/test_data_reference_probe.c",
+  "test/equivalence/data-probe-sources.json",
+  "CMakeLists.txt",
+  "test/CMakeLists.txt"
+]
