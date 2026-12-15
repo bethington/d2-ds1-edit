@@ -63,7 +63,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from scripts.equivalence import baseline as B  # noqa: E402
 from scripts.equivalence import contracts as C  # noqa: E402
+from scripts.equivalence import qualify as Q  # noqa: E402
 
 PROFILE_SCHEMA = "ds1edit.visual-profile/1"
 LANE = "corpus"
@@ -383,19 +385,38 @@ def _png_from_render(path: Path) -> Path:
 # cases
 # ---------------------------------------------------------------------------
 
-def _case(profile, pdigest, baseline, cdef, platform, *, status, failures,
+def binding(baseline: dict, source_state: Optional[dict]) -> dict:
+    """What every case of a run is bound to, as the release gate reads it.
+
+    ``baseline_digest`` is the identity digest of the corpus baseline: the
+    gate approves one installation by its identity, and the corpus manifest's
+    asset pins are carried by the profile (the case's ``contract_digest``).
+    The corpus digest itself is kept in the provenance. ``source_state`` is
+    the checkout that supplied the profile and the reference images.
+    """
+    return {"baseline_digest": B.identity_baseline(baseline)["digest"],
+            "corpus_baseline_digest": baseline.get("digest"),
+            "source_state": dict(source_state) if source_state else None}
+
+
+def _case(profile, pdigest, bound, cdef, platform, *, status, failures,
           input_sha, expected_sha=None, actual_sha=None, coverage=None,
           candidate_prov=None, limitations=()):
+    cand = dict(candidate_prov or {})
+    if bound["source_state"]:
+        cand["source_state"] = dict(bound["source_state"])
     return {
         "schema": C.CASE_SCHEMA, "id": cdef["id"], "lane": LANE,
         "platform": platform, "required": bool(cdef.get("required", True)),
         "status": status, "success_outcome": "pass",
-        "contract_digest": pdigest, "baseline_digest": baseline.get("digest"),
+        "contract_digest": pdigest, "baseline_digest": bound["baseline_digest"],
         "input_sha256": input_sha, "expected_sha256": expected_sha,
         "actual_sha256": actual_sha, "coverage": coverage or {},
         "failures": failures,
-        "provenance": {"candidate": candidate_prov or {},
+        "provenance": {"candidate": cand,
                        "reference": {"profile": profile["id"],
+                                     "corpus_baseline_digest":
+                                         bound["corpus_baseline_digest"],
                                      "image": cdef["reference"]["path"],
                                      "image_sha256": cdef["reference"]["sha256"],
                                      "origin": cdef["reference"].get("origin")}},
@@ -467,7 +488,7 @@ def check_reads(reads: list[dict], stdout: str, cdef: dict, game_dir,
     return fails
 
 
-def run_case(profile, pdigest, baseline, assets, cdef, candidate, game_dir,
+def run_case(profile, pdigest, bound, assets, cdef, candidate, game_dir,
              out_dir, platform, runner, archive_problems):
     case_dir = (Path(out_dir) / "cases" / cdef["id"]).resolve()
     if case_dir.exists():
@@ -479,7 +500,7 @@ def run_case(profile, pdigest, baseline, assets, cdef, candidate, game_dir,
                            "path": str(candidate)}}
 
     def done(status, failures, **kw):
-        c = _case(profile, pdigest, baseline, cdef, platform, status=status,
+        c = _case(profile, pdigest, bound, cdef, platform, status=status,
                   failures=failures, input_sha=input_sha, candidate_prov=cand, **kw)
         (case_dir / "case.json").write_text(json.dumps(c, indent=2, sort_keys=True),
                                             encoding="utf-8")
@@ -540,7 +561,11 @@ def run_case(profile, pdigest, baseline, assets, cdef, candidate, game_dir,
     shutil.copyfile(ref, case_dir / ("expected" + ref.suffix))
     cmp = compare_rgb(ref, pngs[0])
     (case_dir / "compare.json").write_text(json.dumps(cmp, indent=1), encoding="utf-8")
+    # check_reads already failed any pinned input that was not read, so
+    # every pinned input was read and matched the baseline's bytes.
     cov = {"resources_read": len(reads_all), "pinned_inputs": len(cdef["inputs"]),
+           "distinct_inputs_compared": len({baseline_asset_key(i["path"])
+                                            for i in cdef["inputs"]}),
            "renders": len(pngs), "features": list(cdef["features"])}
     if cmp["equal"]:
         return done("pass", [], expected_sha=cmp["expected_sha256"],
@@ -557,7 +582,7 @@ def run_case(profile, pdigest, baseline, assets, cdef, candidate, game_dir,
                 actual_sha=cmp["actual_sha256"], coverage=cov)
 
 
-def aggregate_case(profile, pdigest, baseline, results, platform,
+def aggregate_case(profile, pdigest, bound, results, platform,
                    external_results: Optional[list] = None) -> dict:
     """Pass only when every required feature has an executed passing case."""
     passing = {r["id"] for r in results if r["status"] == "pass"}
@@ -593,7 +618,7 @@ def aggregate_case(profile, pdigest, baseline, results, platform,
         "schema": C.CASE_SCHEMA, "id": profile["aggregate_case"], "lane": LANE,
         "platform": platform, "required": True, "status": status,
         "success_outcome": "pass", "contract_digest": pdigest,
-        "baseline_digest": baseline.get("digest"),
+        "baseline_digest": bound["baseline_digest"],
         "input_sha256": C.payload_sha256(sorted(c["id"] for c in profile["cases"])),
         "expected_sha256": None,
         "actual_sha256": C.payload_sha256(sorted(
@@ -604,7 +629,11 @@ def aggregate_case(profile, pdigest, baseline, results, platform,
                      "cases_passed": len(passing)},
         "failures": failures + [{"kind": "case_" + r["status"], "path": r["id"]}
                                 for r in results if r["status"] != "pass"],
-        "provenance": {"candidate": {}, "reference": {"profile": profile["id"]}},
+        "provenance": {"candidate": ({"source_state": dict(bound["source_state"])}
+                                     if bound["source_state"] else {}),
+                       "reference": {"profile": profile["id"],
+                                     "corpus_baseline_digest":
+                                         bound["corpus_baseline_digest"]}},
         "limitations": list(profile.get("limitations", [])),
     }
 
@@ -614,10 +643,15 @@ def render_cases(profile: dict, baseline: dict, candidate: Path, out_dir: Path,
                  runner: Optional[Runner] = None,
                  platform: str = DEFAULT_PLATFORM,
                  external_results: Optional[list] = None,
-                 only: Optional[list] = None) -> list[dict]:
+                 only: Optional[list] = None,
+                 source_state: Optional[dict] = None) -> list[dict]:
     """Render and compare every profile case; returns ds1edit.case/1 results
     (one per map, then the aggregate). Raises ProfileError / ValidationError
-    for an invalid profile or baseline."""
+    for an invalid profile or baseline.
+
+    ``source_state`` binds the cases to a checkout (``{"source_state_digest":
+    ...}``); by default it is this repository's, which supplied the profile
+    and the reference images."""
     validate_profile(profile)
     C.validate_baseline(baseline)
     if baseline["digest"] != profile["baseline"]["digest"]:
@@ -632,6 +666,9 @@ def render_cases(profile: dict, baseline: dict, candidate: Path, out_dir: Path,
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     pdigest = profile_digest(profile)
+    if source_state is None:
+        source_state = {"source_state_digest": Q.source_state_digest(REPO_ROOT)}
+    bound = binding(baseline, source_state)
     assets = {a["path"]: a for a in baseline["assets"]}
     if runner is None:
         exe_name, zoom = candidate.name, profile["render"]["zoom"]
@@ -642,22 +679,22 @@ def render_cases(profile: dict, baseline: dict, candidate: Path, out_dir: Path,
     results = []
     for cdef in profile["cases"]:
         if only and cdef["id"] not in only:
-            results.append(_case(profile, pdigest, baseline, cdef, platform,
+            results.append(_case(profile, pdigest, bound, cdef, platform,
                                  status="not_run",
                                  failures=[{"kind": "not_run", "detail": "not selected"}],
                                  input_sha=_input_payload(profile, cdef)))
             continue
         try:
-            results.append(run_case(profile, pdigest, baseline, assets, cdef,
+            results.append(run_case(profile, pdigest, bound, assets, cdef,
                                     candidate, game_dir, out_dir, platform,
                                     runner, archive_problems))
         except Exception as e:  # a crash in one case never passes it
-            results.append(_case(profile, pdigest, baseline, cdef, platform,
+            results.append(_case(profile, pdigest, bound, cdef, platform,
                                  status="mismatch",
                                  failures=[{"kind": "internal", "stage": "process",
                                             "detail": f"{type(e).__name__}: {e}"}],
                                  input_sha=_input_payload(profile, cdef)))
-    results.append(aggregate_case(profile, pdigest, baseline, results, platform,
+    results.append(aggregate_case(profile, pdigest, bound, results, platform,
                                   external_results))
     (out_dir / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True),
                                           encoding="utf-8")

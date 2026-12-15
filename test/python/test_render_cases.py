@@ -23,7 +23,9 @@ if str(REPO_ROOT) not in sys.path:
 
 from PIL import Image  # noqa: E402
 
+from scripts.equivalence import baseline as B  # noqa: E402
 from scripts.equivalence import contracts as C  # noqa: E402
+from scripts.equivalence import qualify as Q  # noqa: E402
 from scripts.equivalence import render_cases as RC  # noqa: E402
 
 PROFILE_PATH = REPO_ROOT / "test" / "equivalence" / "profiles" / "visual-core.json"
@@ -162,6 +164,27 @@ class RenderCasesTest(unittest.TestCase):
         for key in ("schema", "lane", "platform", "required", "contract_digest",
                     "baseline_digest", "input_sha256", "provenance"):
             self.assertIn(key, case)
+
+    def test_cases_carry_what_the_release_gate_binds(self):
+        state = {"source_state_digest": "a" * 64}
+        res = self.by_id(self.w.run(source_state=state))
+        case = res["visual.core.act1_town"]
+        identity = B.identity_baseline(self.w.baseline)["digest"]
+        self.assertEqual(identity, case["baseline_digest"])
+        self.assertNotEqual(self.w.baseline["digest"], identity)
+        self.assertEqual(self.w.baseline["digest"],
+                         case["provenance"]["reference"]["corpus_baseline_digest"])
+        self.assertEqual(state, case["provenance"]["candidate"]["source_state"])
+        self.assertEqual(len(self.w.profile["cases"][0]["inputs"]),
+                         case["coverage"]["distinct_inputs_compared"])
+        agg = res["visual.representative"]
+        self.assertEqual(identity, agg["baseline_digest"])
+        self.assertEqual(state, agg["provenance"]["candidate"]["source_state"])
+
+    def test_source_state_defaults_to_this_checkout(self):
+        case = self.by_id(self.w.run())["visual.core.act1_town"]
+        self.assertEqual({"source_state_digest": Q.source_state_digest(RC.REPO_ROOT)},
+                         case["provenance"]["candidate"]["source_state"])
 
     # --- wrong input -------------------------------------------------------------
 
