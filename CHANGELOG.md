@@ -97,6 +97,9 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
   between two older frames: the highlight jumped between two cells (#51), or the
   whole map blinked to black (#52). The area browser's right-click menu had the
   same fault. Both now redraw the map behind them on every frame.
+- **Esc in a right-click menu only closes the menu.** Pressing it to cancel the
+  quick tile menu, or the area browser's right-click menu, also quit the editor.
+  A cancelled tile menu now stays closed until you right-click again.
 - **The map browser files maps where they belong.** Maps that `LvlPrest` names
   under a different word than their area, such as Burbs, Slums and Fortress, no
   longer land in "Unlisted", so Act 3 Kurast and Act 4 Town are no longer empty.
