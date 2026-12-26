@@ -37,7 +37,7 @@ int input_escape_may_quit(int panel_editing, int panel_has_focus)
    return !panel_editing && !panel_has_focus;
 }
 
-int input_right_press_on_map(int held, int hit, int over_panel, int was_on_map)
+int input_press_on_map(int held, int hit, int over_panel, int was_on_map)
 {
    if (!held)
       return 0;

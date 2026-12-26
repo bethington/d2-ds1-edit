@@ -113,19 +113,19 @@ void test_escape_only_asks_to_quit_when_the_panel_does_not_own_it(void)
    TEST_ASSERT_FALSE(input_escape_may_quit(1, 1));
 }
 
-void test_a_right_press_belongs_to_where_it_began(void)
+void test_a_press_belongs_to_where_it_began(void)
 {
    /* args: held, hit, over_panel, was_on_map */
-   TEST_ASSERT_TRUE(input_right_press_on_map(1, 1, 0, 0));
-   TEST_ASSERT_FALSE(input_right_press_on_map(1, 1, 1, 0));
-   TEST_ASSERT_FALSE(input_right_press_on_map(1, 1, 1, 1));
+   TEST_ASSERT_TRUE(input_press_on_map(1, 1, 0, 0));
+   TEST_ASSERT_FALSE(input_press_on_map(1, 1, 1, 0));
+   TEST_ASSERT_FALSE(input_press_on_map(1, 1, 1, 1));
 
    /* Held and dragged across the panel's edge, either way. */
-   TEST_ASSERT_FALSE(input_right_press_on_map(1, 0, 0, 0));
-   TEST_ASSERT_TRUE(input_right_press_on_map(1, 0, 1, 1));
+   TEST_ASSERT_FALSE(input_press_on_map(1, 0, 0, 0));
+   TEST_ASSERT_TRUE(input_press_on_map(1, 0, 1, 1));
 
    /* Up again: the next press starts afresh. */
-   TEST_ASSERT_FALSE(input_right_press_on_map(0, 0, 0, 1));
+   TEST_ASSERT_FALSE(input_press_on_map(0, 0, 0, 1));
 }
 
 void test_quit_asks_for_unsaved_maps_or_pending_panel_values(void)
@@ -443,7 +443,7 @@ int main(void)
    RUN_TEST(test_display_found_without_a_loss_still_restores);
    RUN_TEST(test_editor_undo_shortcuts_fire_once_and_respect_active_property_edits);
    RUN_TEST(test_escape_only_asks_to_quit_when_the_panel_does_not_own_it);
-   RUN_TEST(test_a_right_press_belongs_to_where_it_began);
+   RUN_TEST(test_a_press_belongs_to_where_it_began);
    RUN_TEST(test_quit_asks_for_unsaved_maps_or_pending_panel_values);
    RUN_TEST(test_delete_key_hits_tiles_once_per_press_on_either_key);
    RUN_TEST(test_delete_key_leaves_tiles_alone_outside_tile_mode_and_during_paste);
