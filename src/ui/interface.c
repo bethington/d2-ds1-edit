@@ -1110,12 +1110,22 @@ static const char *interface_row_action(int state, int *cmd)
    }
 }
 
+/* Whether an open side panel, not the map, is under the pointer. */
+static int interface_pointer_over_panel(void)
+{
+   int x = ui_mouse_x();
+
+   return (glb_ds1edit.sidebar_visible && x < glb_ds1edit.sidebar_width) ||
+          (glb_ds1edit.props_panel_visible && x > ui_w() - glb_ds1edit.props_panel_width);
+}
+
 // ==========================================================================
 // MAIN loop
 void interfac_user_handler(int start_ds1_idx)
 {
    int ds1_idx, done, cx = 0, cy = 0, n, i, dx, dy, old_ds1_idx = 0;
    int old_mouse_x = a5_mouse_x, old_mouse_y = a5_mouse_y, old_mouse_b = 0;
+   int right_on_map = 0;
    int cur_mouse_z = 0, old_mouse_z = 0;
    int old_cell_x = -1, old_cell_y = -1;
    int old_identical_x = -1, old_identical_y = -1;
@@ -1602,11 +1612,6 @@ void interfac_user_handler(int start_ds1_idx)
                   glb_ds1edit.props_panel.has_focus = TRUE;
 
             }
-
-            /* Consume right-click in panel */
-            if (mouse_hit(2))
-            {
-            }
          }
       }
 
@@ -1633,6 +1638,13 @@ void interfac_user_handler(int start_ds1_idx)
       old_mouse_x = a5_mouse_x;
       old_mouse_y = a5_mouse_y;
       old_mouse_b = a5_mouse_b;
+
+      /* A right-click on a side panel isn't one on the map behind it: it opened
+         the tile menu there, which then placed a tile out of sight. */
+      right_on_map = input_right_press_on_map(old_mouse_b & 2, mouse_hit(2),
+                                              interface_pointer_over_panel(), right_on_map);
+      if (!right_on_map)
+         old_mouse_b &= ~2;
 
       cur_mouse_z = a5_mouse_z;
 

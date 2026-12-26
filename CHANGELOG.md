@@ -140,6 +140,9 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 
 - **The side panels stop at their last row.** The mouse wheel could scroll the area
   browser and the properties panel past their content, leaving them blank.
+- **Right-clicking a side panel no longer edits the map behind it.** It opened the
+  quick tile menu there, and letting go could place a tile you couldn't see. A
+  right-click that starts on a panel now stays with the panel until you release it.
 
 - **The Delete key no longer deletes the map.** One press in the map view also
   ran the area browser's map delete on the last row the mouse had hovered, in
