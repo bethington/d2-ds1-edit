@@ -45,6 +45,12 @@ void   misc_set_mouse_cursor           (BITMAP * sprite);
 */
 void   misc_draw_screen                (int mx, int my);
 
+/* Draw the whole frame into the backbuffer without showing it. A loop that puts
+   a popup over the map calls this before the popup on every pass, then flips:
+   after a flip the backbuffer holds an older frame or nothing at all, so drawing
+   only the popup made the window alternate between two pictures (#51, #52). */
+void misc_compose_screen(int mx, int my);
+
 /* Wall time in ms that the last misc_draw_screen() took, present included.
    wpreview_draw_tiles() calls it, so without this the main loop's "render"
    figure silently folds compositing and al_flip_display together -- and those

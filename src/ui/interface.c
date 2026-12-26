@@ -1450,8 +1450,8 @@ void interfac_user_handler(int start_ds1_idx)
                         menu_sel = 1; /* Delete permanently */
                   }
 
-                  /* Draw the popup over current frame, scaled like the panel */
-                  al_set_target_backbuffer(a5_display);
+                  /* Draw the popup over a fresh frame, scaled like the panel */
+                  misc_compose_screen(a5_mouse_x, a5_mouse_y);
                   ui_begin(&menu_saved);
                   al_draw_filled_rectangle((float)menu_x, (float)menu_y,
                                            (float)(menu_x + menu_w), (float)(menu_y + menu_h), mc_bg);

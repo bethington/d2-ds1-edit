@@ -92,6 +92,11 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
   package. The `.tar.gz` is now written again with the system `tar`, leaving that
   metadata out. CI-built packages were never affected.
 
+- **Holding the right button on a tile no longer makes the window flicker.** The
+  quick tile menu redrew only itself, so while it was open the window could switch
+  between two older frames: the highlight jumped between two cells (#51), or the
+  whole map blinked to black (#52). The area browser's right-click menu had the
+  same fault. Both now redraw the map behind them on every frame.
 - **The map browser files maps where they belong.** Maps that `LvlPrest` names
   under a different word than their area, such as Burbs, Slums and Fortress, no
   longer land in "Unlisted", so Act 3 Kurast and Act 4 Town are no longer empty.

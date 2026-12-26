@@ -1,4 +1,5 @@
 #include "structs.h"
+#include "misc.h"
 #include "ui/compat.h"
 #include "ui/edit_window.h"
 #include "ui/tile_picker.h"
@@ -746,8 +747,8 @@ int tile_picker_popup_run(int ds1_idx, int cx, int cy,
       }
       hover_idx = best_idx;
 
-      /* Draw popup background on top of current backbuffer */
-      al_set_target_backbuffer(a5_display);
+      /* Draw popup background on top of a fresh frame */
+      misc_compose_screen(mx, my);
       al_draw_filled_rectangle((float)popup_x, (float)popup_y,
                                 (float)(popup_x + popup_w),
                                 (float)(popup_y + popup_h),
