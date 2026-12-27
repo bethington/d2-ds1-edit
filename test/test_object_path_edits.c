@@ -439,6 +439,46 @@ void test_object_undo_is_per_map(void)
    TEST_ASSERT_EQUAL_INT(2, glb_ds1[0].obj_num);
 }
 
+/* ---------------- label windows at the UI scale ---------------- */
+
+/* Width and height the mouse can pick object 0's label over, from its corner. */
+static void pickable_label_size(float scale, int *w, int *h)
+{
+   const OBJ_LABEL_S *label = &glb_ds1[0].obj[0].label;
+   int t, o;
+
+   a5_ui_scale = scale;
+   editobj_draw_obj_lab(0, FALSE);
+   for (*w = 0, t = 1; t == 1; (*w)++)
+   {
+      t = 0;
+      editobj_over_obj_lab(0, &t, &o, -9, -9, label->x0 + *w, label->y0);
+   }
+   for (*h = 0, t = 1; t == 1; (*h)++)
+   {
+      t = 0;
+      editobj_over_obj_lab(0, &t, &o, -9, -9, label->x0, label->y0 + *h);
+   }
+   a5_ui_scale = 1.0f;
+}
+
+void test_object_labels_grow_with_the_ui_scale(void)
+{
+   int w1, h1, w2, h2;
+
+   glb_ds1[0].obj_num = 1;
+   glb_ds1[0].tile_w = 160;
+   glb_ds1[0].tile_h = 80;
+   glb_ds1[0].height_mul = glb_ds1[0].height_div = 1;
+   editobj_make_obj_label(0);
+   editobj_set_drawing_order(0);
+   pickable_label_size(1.0f, &w1, &h1);
+   pickable_label_size(2.0f, &w2, &h2);
+   TEST_ASSERT_EQUAL_INT(16 * 8 + 4, w1 - 1);
+   TEST_ASSERT_EQUAL_INT(2 * (w1 - 1), w2 - 1);
+   TEST_ASSERT_EQUAL_INT(2 * (h1 - 1), h2 - 1);
+}
+
 /* ---------------- paths through editpath_draw ---------------- */
 
 /* Button centres, from editpath_init(): command window at (10,20). */
@@ -643,6 +683,7 @@ int main(int argc, char **argv)
    PKGC_RUN(test_object_undo_restores_a_copy_and_move);
    PKGC_RUN(test_object_undo_without_a_snapshot_does_nothing);
    PKGC_RUN(test_object_undo_is_per_map);
+   PKGC_RUN(test_object_labels_grow_with_the_ui_scale);
    PKGC_RUN(test_path_all_new_then_ok_replaces_the_points);
    PKGC_RUN(test_path_all_new_then_cancel_restores_the_points);
    PKGC_RUN(test_path_points_stop_at_the_editor_maximum);

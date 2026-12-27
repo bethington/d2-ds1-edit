@@ -2028,25 +2028,41 @@ void wpreview_obj_animate(void)
 }
 
 // ==========================================================================
+// draw a shadowed text over the map, at the scale of the bars
+//    x / y is a point on screen, off_x / off_y the text's place from it at 100%
+static void wpreview_draw_map_text(int x, int y, int off_x, int off_y, int flags, int color,
+                                   const char *text)
+{
+   ALLEGRO_TRANSFORM saved;
+
+   ui_begin_at(&saved, x, y);
+   ui_text(pal_color(0), (float)(off_x + 1), (float)(off_y + 1), flags, text);
+   ui_text(pal_color(color), (float)off_x, (float)off_y, flags, text);
+   ui_end(&saved);
+}
+
+// ==========================================================================
 // draw objects while in Tile mode (just simple text)
 void wpreview_draw_objects(int ds1_idx)
 {
    int dx, dy, o, x1, y1, d, oob, col_name, col_id;
-   long type, id, x, y;
+   long x, y;
+   char text[32];
 
    for (o = 0; o < glb_ds1[ds1_idx].obj_num; o++)
    {
       oob = editobj_is_out_of_bounds(ds1_idx, o);
       col_name = oob ? OBJ_OOB_COLOR : 255;
       col_id = oob ? OBJ_OOB_COLOR : 255;
-      type = glb_ds1[ds1_idx].obj[o].type;
-      id = glb_ds1[ds1_idx].obj[o].id;
       x = glb_ds1[ds1_idx].obj[o].x;
       y = glb_ds1[ds1_idx].obj[o].y;
       d = glb_ds1[ds1_idx].obj[o].desc_idx;
 
       dx = ((y - 2) * -glb_ds1[ds1_idx].tile_w / 10) + ((x + 3) * glb_ds1[ds1_idx].tile_w / 10);
       dy = ((y - 2) * glb_ds1[ds1_idx].tile_h / 10) + ((x + 3) * glb_ds1[ds1_idx].tile_h / 10);
+
+      x1 = dx - glb_ds1edit.win_preview.x0;
+      y1 = dy - glb_ds1edit.win_preview.y0;
 
       if (glb_ds1[ds1_idx].objects_layer_mask == OL_DESC)
       {
@@ -2058,15 +2074,8 @@ void wpreview_draw_objects(int ds1_idx)
             else
             {
                // draw name
-               x1 = dx - glb_ds1edit.win_preview.x0 -
-                    (8 * strlen(glb_ds1edit.obj_desc[d].desc) / 2);
-               y1 = dy - glb_ds1edit.win_preview.y0 - 4;
-
-               wpreview_textprintf(x1 + 1, y1 + 1, 0, "%s",
-                                   glb_ds1edit.obj_desc[d].desc);
-
-               wpreview_textprintf(x1, y1, col_name, "%s",
-                                   glb_ds1edit.obj_desc[d].desc);
+               wpreview_draw_map_text(x1, y1, 0, -4, ALLEGRO_ALIGN_CENTRE, col_name,
+                                      glb_ds1edit.obj_desc[d].desc);
             }
          }
       }
@@ -2074,26 +2083,18 @@ void wpreview_draw_objects(int ds1_idx)
       if ((glb_ds1[ds1_idx].objects_layer_mask == OL_TYPEID) || (d == -1))
       {
          // draw Type-Id
-         x1 = dx - glb_ds1edit.win_preview.x0 - 20;
-         y1 = dy - glb_ds1edit.win_preview.y0 - 4;
-
-         wpreview_textprintf(x1 + 1, y1 + 1, 0, "%i,%3i",
-                             (int)glb_ds1[ds1_idx].obj[o].type, (int)glb_ds1[ds1_idx].obj[o].id);
-
-         wpreview_textprintf(x1, y1, 11, "%i",
-                             (int)glb_ds1[ds1_idx].obj[o].type);
-
-         wpreview_textprintf(x1 + 8, y1, col_id, ",%3i",
-                             (int)glb_ds1[ds1_idx].obj[o].id);
+         snprintf(text, sizeof(text), "%i", (int)glb_ds1[ds1_idx].obj[o].type);
+         wpreview_draw_map_text(x1, y1, -20, -4, 0, 11, text);
+         snprintf(text, sizeof(text), ",%3i", (int)glb_ds1[ds1_idx].obj[o].id);
+         wpreview_draw_map_text(x1, y1, -12, -4, 0, col_id, text);
       }
 
       if (oob)
       {
          // warning marker: an X at the object's real position, outside the map
-         int mx0 = dx - glb_ds1edit.win_preview.x0;
-         int my0 = dy - glb_ds1edit.win_preview.y0;
-         wpreview_draw_line(mx0 - 4, my0 - 4, mx0 + 4, my0 + 4, OBJ_OOB_COLOR);
-         wpreview_draw_line(mx0 - 4, my0 + 4, mx0 + 4, my0 - 4, OBJ_OOB_COLOR);
+         int arm = (int)(4.0f * a5_ui_scale + 0.5f);
+         wpreview_draw_line(x1 - arm, y1 - arm, x1 + arm, y1 + arm, OBJ_OOB_COLOR);
+         wpreview_draw_line(x1 - arm, y1 + arm, x1 + arm, y1 - arm, OBJ_OOB_COLOR);
       }
    }
 }
@@ -2267,14 +2268,11 @@ void wpreview_draw_an_object(int ds1_idx, int o)
    // speed info
    if (glb_ds1[ds1_idx].objects_layer_mask == OL_SPEED)
    {
-      dx = dx0 - glb_ds1edit.win_preview.x0 - 44;
-      dy = dy0 - glb_ds1edit.win_preview.y0 - 8; // + cof->yoffset;
+      char text[32];
 
-      wpreview_textprintf(dx + 1, dy + 1, col_black,
-                          "speed = %3li", cof->spd_mul);
-
-      wpreview_textprintf(dx, dy, col_white,
-                          "speed = %3li", cof->spd_mul);
+      snprintf(text, sizeof(text), "speed = %3li", cof->spd_mul);
+      wpreview_draw_map_text(dx0 - glb_ds1edit.win_preview.x0, dy0 - glb_ds1edit.win_preview.y0, 0,
+                             -8, ALLEGRO_ALIGN_CENTRE, col_white, text);
    }
 }
 
