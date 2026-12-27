@@ -76,6 +76,18 @@ def fps_summary(*, exe=CLI, shutdown=45, exit_code=0):
                        "runs_detail": runs}]}
 
 
+def switch_summary(*, exe=CLI, first=300, rest=90, problems=()):
+    s = {"runs": 3, "good_runs": 3, "switches": 12, "first_ms": first, "rest_ms": rest,
+         "max_ms": first}
+    if problems:
+        s.update(good_runs=0, switches=0, first_ms=None, rest_ms=None, max_ms=None)
+    return {"schema": "ds1edit.switch-summary/1", "exe_sha256": exe, "switches": 4,
+            "created": "2026-12-27T00:00:00",
+            "host": {"host_class": "macOS|arm64|arm", "gpu": None},
+            "cases": [{"key": "act1_town>Act 1 - Town|opengl|1280x720", "summary": s,
+                       "problems": list(problems)}]}
+
+
 def build(*a, **kw):
     cases, _ = P.build_cases(*a, **kw)
     return cases
@@ -117,10 +129,48 @@ class Mapping(unittest.TestCase):
                                                "peak_fd_count": 11})
         self.assertAlmostEqual(w["cold_median_s"], 0.24)
 
-    def test_map_switch_is_never_claimed(self):
+    def test_map_switch_is_not_claimed_without_a_summary(self):
         cases, skipped = P.build_cases(manifest(), all_records(), fps_summary())
         self.assertNotIn("perf.map-switch", by_id(cases))
-        self.assertIn("not_implemented", skipped["perf.map-switch"])
+        self.assertIn("switch_test", skipped["perf.map-switch"])
+
+
+class MapSwitch(unittest.TestCase):
+    def case(self, summary, baseline=None):
+        return by_id(build(manifest(), all_records(), fps_summary(), switch_summary=summary,
+                           switch_baseline=baseline))["perf.map-switch"]
+
+    def test_a_first_clean_run_is_the_baseline(self):
+        c = self.case(switch_summary())
+        self.assertEqual(c["status"], "pass")
+        self.assertEqual(c["coverage"]["comparison"], "baseline")
+        self.assertEqual(c["coverage"]["distinct_inputs_compared"], 1)
+        self.assertEqual(c["provenance"]["candidate"]["executable"]["sha256"], CLI)
+
+    def test_a_failed_or_untimed_switch_is_a_mismatch(self):
+        c = self.case(switch_summary(problems=["run 1: 2 of 4 switches completed"]))
+        self.assertEqual(c["status"], "mismatch")
+        silent = switch_summary()
+        silent["cases"][0]["summary"]["switches"] = 0
+        self.assertEqual(self.case(silent)["status"], "mismatch")
+
+    def test_no_cases_is_not_run(self):
+        self.assertEqual(self.case(dict(switch_summary(), cases=[]))["status"], "not_run")
+
+    def test_another_binary_or_schema_is_refused(self):
+        for bad in (switch_summary(exe=OTHER), switch_summary(exe=None),
+                    dict(switch_summary(), schema="ds1edit.fps-summary/1")):
+            with self.assertRaises(P.PerfCaseError):
+                self.case(bad)
+
+    def test_a_baseline_needs_review_and_the_same_host_and_shape(self):
+        def comparison(base):
+            return self.case(switch_summary(), base)["coverage"]["comparison"]
+        self.assertEqual(comparison(switch_summary(first=100)), "unreviewed")
+        self.assertEqual(comparison(dict(switch_summary(), switches=9)), "incomparable")
+        self.assertEqual(comparison(dict(switch_summary(), cases=[])), "incomparable")
+        other = dict(switch_summary(), host={"host_class": "else", "gpu": None})
+        self.assertEqual(comparison(other), "incomparable")
 
 
 class Binding(unittest.TestCase):
@@ -268,11 +318,11 @@ class Gate(unittest.TestCase):
     def test_a_first_baseline_passes_the_gate(self):
         with tempfile.TemporaryDirectory() as d:
             cases = build(manifest(), all_records(), fps_summary(),
-                                  baseline_dir=Path(d) / "none")
+                                  baseline_dir=Path(d) / "none",
+                                  switch_summary=switch_summary())
         reasons = self._evaluate(cases)
-        for name in ("first-open", "decode-repeat", "export-repeat", "shutdown"):
+        for name in P.CASE_NAMES:
             self.assertEqual(reasons["perf." + name], [], name)
-        self.assertNotIn("perf.map-switch", reasons)
 
     def test_an_unreviewed_comparison_needs_a_disposition(self):
         with tempfile.TemporaryDirectory() as d:
@@ -308,6 +358,12 @@ class CommandLine(unittest.TestCase):
                 code = P.main(args)
             self.assertEqual(code, 1)  # map-switch has no case
             self.assertEqual(len(list((d / "out").glob("perf.*.json"))), 4)
+
+            (d / "switch.json").write_text(json.dumps(switch_summary()))
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(P.main(args[:-1] + [
+                    str(d / "all"), "--switch-summary", str(d / "switch.json")]), 0)
+            self.assertEqual(len(list((d / "all").glob("perf.*.json"))), 5)
 
             (d / "fps.json").write_text(json.dumps(fps_summary(exe=OTHER)))
             with contextlib.redirect_stderr(io.StringIO()):

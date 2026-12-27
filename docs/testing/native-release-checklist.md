@@ -323,7 +323,7 @@ python -m scripts.equivalence.native_smoke run ^
     --extracted-root OWNED\extracted ^
     --profile test/equivalence/profiles/native-core.json ^
     --out-dir OWNED\native-run --platform windows-x86 ^
-    --game-install "<1.13c path>"
+    --game-install "<1.13c path>" --only selftest
 
 python -m scripts.equivalence.native_smoke manual ^
     --case gui-edit-undo-save-reopen --platform windows-x86 --result pass ^
@@ -333,6 +333,9 @@ python -m scripts.equivalence.native_smoke manual ^
     --notes "E1-E16 all done; E8 needed a second resize to redraw" ^
     --items 16 --total 16 --out RESULTS\native.windows-x86.gui-edit-undo-save-reopen.json
 ```
+
+`--only selftest` leaves out the cases CI already ran on the package; the gate
+refuses two results for one entry.
 
 Rules the tool enforces and `qualify.py` then checks:
 

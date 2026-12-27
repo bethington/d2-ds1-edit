@@ -11,7 +11,9 @@ name: Build & Test
 # in the candidate artifact under evidence/. Each case names the CTest or
 # Python unittest that proves it and is bound to this job's source digest and
 # executables; entries no CI test proves are not emitted, and stay missing
-# until a local lane supplies them (release/qualification/README.md).
+# until a local lane supplies them (release/qualification/README.md). The
+# native_smoke cases that need no game data run on the extracted package and
+# join that evidence.
 #
 # The two instrumented Linux jobs (sanitizers, coverage) are not part of the
 # candidate; they are evidence lanes that upload their own evidence-* artifact.
@@ -185,6 +187,16 @@ jobs:
             --out candidate/evidence/ci-windows-x86.json
           ls -l candidate/evidence
 
+      # The packaged editor itself, started from the extracted package: help
+      # and usage errors, a start with no game data, a minimal environment.
+      - name: Smoke-test the packaged editor
+        timeout-minutes: 10
+        run: |
+          python -m scripts.equivalence.native_smoke run --ci --platform windows-x86 \
+            --extracted-root tmp/package-check/extracted \
+            --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
+          cp tmp/native-smoke/results/*.json candidate/evidence/
+
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-windows-x86
@@ -263,6 +275,16 @@ jobs:
             --replay-case build/test/equivalence/palette-nearest-113c/case.json \
             --out candidate/evidence/ci-linux-x86_64.json
           ls -l candidate/evidence
+
+      # The packaged editor itself, started from the extracted package: help
+      # and usage errors, a start with no game data, a minimal environment.
+      - name: Smoke-test the packaged editor
+        timeout-minutes: 10
+        run: |
+          python -m scripts.equivalence.native_smoke run --ci --platform linux-x86_64 \
+            --extracted-root tmp/package-check/extracted \
+            --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
+          cp tmp/native-smoke/results/*.json candidate/evidence/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -531,6 +553,16 @@ jobs:
             --replay-case build/test/equivalence/palette-nearest-113c/case.json \
             --out candidate/evidence/ci-macos-arm64.json
           ls -l candidate/evidence
+
+      # The packaged editor itself, started from the extracted package: help
+      # and usage errors, a start with no game data, a minimal environment.
+      - name: Smoke-test the packaged editor
+        timeout-minutes: 10
+        run: |
+          python -m scripts.equivalence.native_smoke run --ci --platform macos-arm64 \
+            --extracted-root tmp/package-check/extracted \
+            --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
+          cp tmp/native-smoke/results/*.json candidate/evidence/
 
       - uses: actions/upload-artifact@v4
         with:
