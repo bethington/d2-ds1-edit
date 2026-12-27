@@ -138,10 +138,10 @@ int input_undo_shortcut_hit(int properties_panel_owns_undo);
 int input_escape_may_quit(int panel_editing, int panel_has_focus);
 
 /* Whether a held mouse button acts on the map. The press decides, and the answer
- * holds until the button comes up: one that began on a side panel stays the
- * panel's, even if the pointer is then dragged onto the map. Call once a frame
+ * holds until the button comes up: one that began on a side panel or bar stays
+ * there, even if the pointer is then dragged onto the map. Call once a frame
  * for each button, with its last answer in was_on_map. */
-int input_press_on_map(int held, int hit, int over_panel, int was_on_map);
+int input_press_on_map(int held, int hit, int over_ui, int was_on_map);
 
 /* Quitting asks only when something would be lost: an unsaved map, or property
  * values waiting in the panel. */

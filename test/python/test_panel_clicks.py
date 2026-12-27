@@ -1,4 +1,4 @@
-"""A click on a side panel must not reach the map behind it.
+"""A click on a side panel or bar must not reach the map behind it.
 
 test_input_edges.c covers who owns a press. The main loop that asks needs a
 display, so this pins that it asks before anything acts on either button.
@@ -33,19 +33,20 @@ class PanelClickTests(unittest.TestCase):
         paint = LOOP[LOOP.index("tp_last_paint_x = -1"):LOOP.index("tile_picker_place_brush(")]
         self.assertIn("old_mouse_b & 1", paint)
         self.assertNotIn("a5_mouse_b", paint)
-        self.assertIn("!interface_pointer_over_panel()", paint)
+        self.assertIn("!interface_pointer_over_ui()", paint)
 
     def test_the_panel_is_looked_up_before_its_click_can_close_it(self):
-        looked_up = LOOP.index("over_panel = interface_pointer_over_panel();")
+        looked_up = LOOP.index("over_ui = interface_pointer_over_ui();")
         self.assertLess(looked_up, LOOP.index("area_browser_sidebar_click("))
         self.assertLess(looked_up, LOOP.index("props_panel_click("))
 
-    def test_both_side_panels_count(self):
-        body = re.search(r"^static int interface_pointer_over_panel\(void\)\n\{\n(.*?)^\}",
+    def test_both_side_panels_and_every_bar_count(self):
+        body = re.search(r"^static int interface_pointer_over_ui\(void\)\n\{\n(.*?)^\}",
                          INTERFACE, re.MULTILINE | re.DOTALL)
         self.assertIsNotNone(body)
-        for panel in ("sidebar_visible", "props_panel_visible"):
-            self.assertIn(panel, body.group(1))
+        for part in ("sidebar_visible", "props_panel_visible", "y < ui_top_bar_height()",
+                     "y >= ui_h() - UI_BAR_H"):
+            self.assertIn(part, body.group(1))
 
 
 if __name__ == "__main__":

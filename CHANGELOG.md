@@ -152,6 +152,7 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
   a left-click in the area browser painted it there, even one that only opened
   another map. A right-click on either panel opened the quick tile menu for the
   hidden cell. A click that starts on a panel now stays with it until you release.
+  The bars across the top and bottom of the window do the same.
 
 - **The Delete key no longer deletes the map.** One press in the map view also
   ran the area browser's map delete on the last row the mouse had hovered, in
