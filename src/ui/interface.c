@@ -1110,12 +1110,22 @@ static const char *interface_row_action(int state, int *cmd)
    }
 }
 
+/* Whether an open side panel, not the map, is under the pointer. */
+static int interface_pointer_over_panel(void)
+{
+   int x = ui_mouse_x();
+
+   return (glb_ds1edit.sidebar_visible && x < glb_ds1edit.sidebar_width) ||
+          (glb_ds1edit.props_panel_visible && x > ui_w() - glb_ds1edit.props_panel_width);
+}
+
 // ==========================================================================
 // MAIN loop
 void interfac_user_handler(int start_ds1_idx)
 {
    int ds1_idx, done, cx = 0, cy = 0, n, i, dx, dy, old_ds1_idx = 0;
    int old_mouse_x = a5_mouse_x, old_mouse_y = a5_mouse_y, old_mouse_b = 0;
+   int over_panel, left_on_map = 0, right_on_map = 0;
    int cur_mouse_z = 0, old_mouse_z = 0;
    int old_cell_x = -1, old_cell_y = -1;
    int old_identical_x = -1, old_identical_y = -1;
@@ -1336,6 +1346,10 @@ void interfac_user_handler(int start_ds1_idx)
             glb_ds1edit.props_panel_visible = TRUE;
          }
       }
+
+      /* Before the panels act on a click: the one on a panel's close button is
+         the panel's too, though the panel is gone by the time the map asks. */
+      over_panel = interface_pointer_over_panel();
 
       /* Sidebar: handle mouse interactions */
       if (glb_ds1edit.sidebar_visible && ui_mouse_x() < glb_ds1edit.sidebar_width)
@@ -1605,11 +1619,6 @@ void interfac_user_handler(int start_ds1_idx)
                   glb_ds1edit.props_panel.has_focus = TRUE;
 
             }
-
-            /* Consume right-click in panel */
-            if (mouse_hit(2))
-            {
-            }
          }
       }
 
@@ -1636,6 +1645,15 @@ void interfac_user_handler(int start_ds1_idx)
       old_mouse_x = a5_mouse_x;
       old_mouse_y = a5_mouse_y;
       old_mouse_b = a5_mouse_b;
+
+      /* A click on a side panel isn't one on the map behind it, where it painted
+         the picked tile, or opened the tile menu, out of sight. */
+      left_on_map = input_press_on_map(old_mouse_b & 1, mouse_hit(1), over_panel, left_on_map);
+      right_on_map = input_press_on_map(old_mouse_b & 2, mouse_hit(2), over_panel, right_on_map);
+      if (!left_on_map)
+         old_mouse_b &= ~1;
+      if (!right_on_map)
+         old_mouse_b &= ~2;
 
       cur_mouse_z = a5_mouse_z;
 
@@ -2623,15 +2641,11 @@ void interfac_user_handler(int start_ds1_idx)
        * Paints on click edge and on drag into new tiles. */
       {
          static int tp_last_paint_x = -1, tp_last_paint_y = -1;
-         if ((a5_mouse_b & 1) && glb_ds1edit.mode == MOD_T &&
-             glb_ds1edit.props_panel.tiles.brush.valid &&
-             glb_ds1edit.has_loaded_ds1)
+         if ((old_mouse_b & 1) && glb_ds1edit.mode == MOD_T &&
+             glb_ds1edit.props_panel.tiles.brush.valid && glb_ds1edit.has_loaded_ds1)
          {
-            int pp_disp_w = ui_w();
-            int panel_left = glb_ds1edit.props_panel_visible
-                                 ? pp_disp_w - glb_ds1edit.props_panel_width
-                                 : pp_disp_w;
-            if (ui_mouse_x() < panel_left)
+            /* A stroke dragged across a panel leaves the cells behind it alone. */
+            if (!interface_pointer_over_panel())
             {
                if (cx != tp_last_paint_x || cy != tp_last_paint_y)
                {
@@ -2641,7 +2655,7 @@ void interfac_user_handler(int start_ds1_idx)
                }
             }
          }
-         else if (!(a5_mouse_b & 1))
+         else if (!(old_mouse_b & 1))
          {
             tp_last_paint_x = -1;
             tp_last_paint_y = -1;

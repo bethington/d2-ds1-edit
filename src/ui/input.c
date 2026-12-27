@@ -37,6 +37,13 @@ int input_escape_may_quit(int panel_editing, int panel_has_focus)
    return !panel_editing && !panel_has_focus;
 }
 
+int input_press_on_map(int held, int hit, int over_panel, int was_on_map)
+{
+   if (!held)
+      return 0;
+   return hit ? !over_panel : was_on_map;
+}
+
 int input_quit_needs_prompt(int any_map_dirty, int panel_pending_count)
 {
    return any_map_dirty || panel_pending_count > 0;
