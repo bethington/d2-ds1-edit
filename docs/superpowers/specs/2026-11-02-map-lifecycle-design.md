@@ -229,7 +229,7 @@ appearing in the running game is checked per platform in the native release chec
 
 The bar is drawn with the editor's existing UI primitives, in a new row above the
 HUD rows. The bar overlays the top of the map view rather than moving its edge,
-and hit testing treats the bar's rows as the bar's. It must keep working under the software renderer planned for 2.3.0.
+and hit testing treats the bar's rows as the bar's. It must keep working under the software renderer planned for 2.4.0.
 
 Input rules:
 

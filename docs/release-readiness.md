@@ -1,31 +1,35 @@
 # Release readiness review
 
-Started 2026-10-21; updated 2026-11-02 for the next release, DS1Edit **2.2.1**.
+Started 2026-10-21; updated 2026-12-27 for the next release, DS1Edit **2.3.0**.
 It is an assessment of the evidence collected, not a claim that every source line
 has been reviewed. The "What was verified" table below records the 2026-10-22
 evidence and has not been re-dated.
 
 ## Current verdict
 
-**2.2.1 is in preparation and has no candidate yet.** Scope: what is on `main`
-(the workable release gate, the `--selftest` fix), any fixes from
-`release/113c-testing` that `main` lacks, and closing the gaps 2.2.0 shipped with.
-The software renderer is not part of it; it is planned as 2.3.0.
+**2.3.0 is in preparation and has no candidate yet.** It was numbered 2.2.1 until
+2026-12-27; it adds features and changes hotkeys and saving, so it is a minor
+release. Scope: what is on `main` (UI scale, menu bar, map commands, Build MPQ,
+project saves, map filing and the fixes in `CHANGELOG.md`) and closing the gaps
+2.2.0 shipped with. The software renderer is not part of it; it is planned as 2.4.0.
 
 2.2.0 was published on 2026-10-23 (tag `v2.2.0` at `3c72c16`). Its packages came
 from `build.yml` run 39999757475 and were uploaded by hand, not through
 `release.yml`, because the qualification gate could not pass at the time. No
 qualification record exists for it.
 
-Open for 2.2.1:
+Open for 2.3.0:
 
-1. **`release/113c-testing` is triaged; two decisions remain.** The branch has 20
+1. **`release/113c-testing` is triaged; one item is deferred.** The branch has 20
    commits that are not on `main` and conflicts with it in 97 files. `main`
    reimplemented its save, DS1 reader and DT1 and DC6 fixes. The `txt_read_in_mem`
    use-after-free and the DCC frame geometry check are ported, and saving a map older
-   than version 4 is now refused because the writer would drop its tag layer. Still
-   open: the small hardening items (path editing with no object, the duplicate COF layer
-   check, `misc_load_mpq_file` input guards).
+   than version 4 is now refused because the writer would drop its tag layer. Path
+   editing with no object and the `misc_load_mpq_file` input guards are done, and
+   `anim_load_cof` now checks a COF before using it. Deferred: the branch's rule in
+   `compose_cof_parse` that a repeated COF layer always keeps its first entry. It
+   changes the result only when that entry's weapon class is blank, and needs a
+   check against the game's own COFs first.
 2. **macOS Gatekeeper and Input Monitoring are unverified.** CI builds, packages,
    signs (ad hoc) and inspects `ds1edit.app`. A package built on an M4 Mac
    (macOS 26) was launched with `open` and drew the area browser, and
@@ -117,7 +121,7 @@ exists and passes locally on Windows unless the Status column says otherwise.
 | Rendering | Direct3D under 1 FPS: builtin glyph bitmaps stayed MEMORY bitmaps | Frame-rate investigation | Fixed |
 | Shutdown | Fullscreen Direct3D exit hang in `al_destroy_display` | `--selftest` with `full_screen = YES` | Bitmaps are now freed before the display; **unverified** in fullscreen |
 | Packaging | Windows ZIP lacked `vcruntime140.dll`; `assets/editor/version` packaged | Package inspection | Fixed (needs the clean-VM run) |
-| Packaging | macOS: `.app` not in the package; empty `Info.plist` version | Source review | Fixed in source, **unverified on a Mac** |
+| Packaging | macOS: `.app` not in the package; empty `Info.plist` version | Source review | Fixed; the package was launched on a Mac on 2026-12-14 |
 | Palette | Colour-map cache keyed without palette hash and gamma; cached palette could override the archive palette; PL2 channel order unconfirmed | Review; live-game comparison | Fixed / confirmed |
 | Tiles | Tile-variant rarity selection (`misc_check_tiles_conflicts`); block-table scan out of bounds; DT1 flags bit 0, `roof_y` and 16-bit sub-tile length | User's pending changes | Fixed |
 | Input | **I**-key repeat condition; Ctrl+U not edge-triggered | User's pending changes | Fixed |
@@ -151,15 +155,15 @@ measurement exists locally. Counts are approximate: about 70 CTest suites (was
 
 ## Next steps
 
-1. Decide on the small hardening items from the `release/113c-testing` triage.
-2. Re-run a fullscreen Direct3D `--selftest` to confirm the exit hang is gone,
+1. Re-run a fullscreen Direct3D `--selftest` to confirm the exit hang is gone,
    then drop the README's known-issue note (or keep it if it is not).
-3. Run the clean-VM Windows check and the manual
+2. Run the clean-VM Windows check and the manual
    [GUI checklist](testing/native-release-checklist.md) on each platform
-   (including out-of-bounds objects), and launch the macOS `.app` on a Mac.
-4. Read the coverage numbers from the CI coverage job and decide which
+   (including out-of-bounds objects). On a Mac, check a downloaded copy's
+   Gatekeeper prompt and the Input Monitoring permission.
+3. Read the coverage numbers from the CI coverage job and decide which
    release-critical behaviour must be covered, rather than a percentage.
-5. Build a candidate, run the local lanes, write the waivers for the rest,
+4. Build a candidate, run the local lanes, write the waivers for the rest,
    review and commit the record, then tag and let `release.yml` draft the release
    (`release/qualification/README.md`).
 
