@@ -93,9 +93,9 @@ void tearDown(void)
 static void valid_cof(unsigned char *b)
 {
    memset(b, 0, COF_LEN);
-   b[0] = 1; /* layers */
-   b[1] = 1; /* frames per direction */
-   b[2] = 1; /* directions */
+   b[0] = 1;                     /* layers */
+   b[1] = 1;                     /* frames per direction */
+   b[2] = 1;                     /* directions */
    memcpy(b + 28 + 5, "HTH", 4); /* with its NUL: the field is 4 bytes */
 }
 
