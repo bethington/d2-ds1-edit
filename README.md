@@ -79,8 +79,9 @@ choose Open, or clear the quarantine flag:
 xattr -dr com.apple.quarantine ds1edit.app ds1edit
 ```
 
-The macOS package is built and checked by CI but its GUI launch has not yet been
-tried on a Mac by the maintainers; see [docs/release-readiness.md](docs/release-readiness.md).
+The macOS package is built and checked by CI, and has been launched and tested on
+an Apple-silicon Mac (M4, macOS 26, Homebrew Allegro 5.2.11). Gatekeeper behaviour
+for a downloaded copy has not been checked; see [docs/release-readiness.md](docs/release-readiness.md).
 
 You need your own copy of Diablo II (Classic or LoD) — the editor reads tiles and sprites straight out of your MPQs and ships no game assets.
 

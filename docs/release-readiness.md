@@ -26,9 +26,12 @@ Open for 2.2.1:
    than version 4 is now refused because the writer would drop its tag layer. Still
    open: the small hardening items (path editing with no object, the duplicate COF layer
    check, `misc_load_mpq_file` input guards).
-2. **macOS GUI launch is untested.** CI builds, packages, signs (ad hoc) and
-   inspects `ds1edit.app`, but nobody has launched it on a Mac, so Input
-   Monitoring, Gatekeeper behaviour and the window itself are unverified.
+2. **macOS Gatekeeper and Input Monitoring are unverified.** CI builds, packages,
+   signs (ad hoc) and inspects `ds1edit.app`. A package built on an M4 Mac
+   (macOS 26) was launched with `open` and drew the area browser, and
+   `ctest --preset macos`, `package_check` and `native_smoke` passed there
+   (2026-12-14). A downloaded copy's Gatekeeper prompt and the Input Monitoring
+   permission have not been checked.
 3. **Manual GUI checklist not run.** The
    [native release checklist](testing/native-release-checklist.md) has not been
    run against a candidate package on any platform. This includes the visual
