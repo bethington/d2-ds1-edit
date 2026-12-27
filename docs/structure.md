@@ -28,6 +28,7 @@ d2-ds1-edit/
 │   │   ├── dt1_draw.c/h      # DT1 sub-tile drawing routines
 │   │   ├── dt1_decode.c       # DT1 sub-tile pixel decoder
 │   │   ├── cof.c/h           # COF/DCC/DC6 animation loading
+│   │   ├── resource_load.c    # File lookup: mod directories, then MPQs
 │   │   ├── dcc.c/h           # DCC sprite format
 │   │   ├── dc6.c/h           # DC6 sprite format
 │   │   ├── palette.c/h       # Palette management and color matching

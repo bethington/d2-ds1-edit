@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)  # RUNTIME_DEPENDENCY_SET
-project(d2-ds1-edit VERSION 2.2.1 LANGUAGES C)
+project(d2-ds1-edit VERSION 2.3.0 LANGUAGES C)
 if(APPLE)
     enable_language(OBJC)  # src/mac_pointer.m
 endif()
@@ -239,6 +239,7 @@ set(SOURCES
     src/core/dt1_draw.c
     src/core/dt1_decode.c
     src/core/cof.c
+    src/core/resource_load.c
     src/core/animdata.c
     src/core/animdata_math.c
     src/core/dcc.c

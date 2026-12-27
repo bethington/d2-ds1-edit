@@ -10,7 +10,29 @@
 #include "core/dc6.h"
 #include "core/animdata.h"
 #include "core/cof.h"
+#include "core/compose_cof.h"
 #include "core/rgba_cache.h"
+
+
+// ==========================================================================
+// Free a layer's frames and leave it empty.
+static void anim_layer_free_frames(LAY_INF_S *lay)
+{
+   int i;
+
+   for (i = 0; i < lay->bmp_num; i++)
+   {
+      if ((lay->bmp != NULL) && (lay->bmp[i] != NULL))
+         al_destroy_bitmap(lay->bmp[i]);
+      if (lay->cache != NULL)
+         cache_tile_destroy(lay->cache[i]);
+   }
+   free(lay->bmp);
+   free(lay->cache);
+   lay->bmp = NULL;
+   lay->cache = NULL;
+   lay->bmp_num = 0;
+}
 
 
 // ==========================================================================
@@ -20,7 +42,8 @@
 // exact: they are never recovered from colours, which is lossy wherever the
 // palette repeats a colour. `palshift` (256 bytes, or NULL) remaps each
 // non-transparent index, as the layer's palette transform does in the game.
-// Index 0 stays transparent.
+// Index 0 stays transparent. Frames the layer already holds are freed first: a
+// COF may name the same layer twice, and the last one is the one kept.
 // return 0 on success, non-zero on error (the layer is then left empty)
 int anim_layer_from_index_frames(LAY_INF_S *lay, UBYTE * const *frames,
                                  int count, int w, int h, int off_x, int off_y,
@@ -31,6 +54,7 @@ int anim_layer_from_index_frames(LAY_INF_S *lay, UBYTE * const *frames,
    if ((lay == NULL) || (frames == NULL) || (count <= 0) || (w <= 0) || (h <= 0))
       return 1;
 
+   anim_layer_free_frames(lay);
    lay->bmp   = (ALLEGRO_BITMAP **) calloc((size_t) count, sizeof(ALLEGRO_BITMAP *));
    lay->cache = (CACHED_TILE **) calloc((size_t) count, sizeof(CACHED_TILE *));
    if ((lay->bmp == NULL) || (lay->cache == NULL))
@@ -83,22 +107,7 @@ int anim_layer_from_index_frames(LAY_INF_S *lay, UBYTE * const *frames,
    return 0;
 
 fail:
-   if (lay->bmp != NULL)
-   {
-      for (i = 0; i < count; i++)
-         if (lay->bmp[i] != NULL)
-            al_destroy_bitmap(lay->bmp[i]);
-      free(lay->bmp);
-   }
-   if (lay->cache != NULL)
-   {
-      for (i = 0; i < count; i++)
-         cache_tile_destroy(lay->cache[i]);
-      free(lay->cache);
-   }
-   lay->bmp     = NULL;
-   lay->cache   = NULL;
-   lay->bmp_num = 0;
+   anim_layer_free_frames(lay);
    return 1;
 }
 
@@ -184,6 +193,7 @@ COF_S * anim_load_cof(char * base, char * tok, char * mod, char * clas,
    TXT_S * txt  = glb_ds1edit.obj_buff,
          * txt2 = glb_ds1edit.objects_buff;
    COF_S * cof;
+   COMPOSE_COF_S checked;
    char  * buff, * bptr, * sptr, * pal_name, * pal_buff;
    char  animdata_name[80];
    long  pal_idx=0, pal_len, id, line, animdata_fpd, animdata_speed, len;
@@ -247,7 +257,21 @@ COF_S * anim_load_cof(char * base, char * tok, char * mod, char * clas,
    }
    entry = misc_load_mpq_file(name, & buff, & len, progress);
    if (entry == -1)
+   {
+      free(pal_buff);
       return NULL;
+   }
+
+   // check every size and layer index against the file before the reads below,
+   // which trust them
+   if (!compose_cof_parse(buff, len, &checked))
+   {
+      printf("COF <%s> is damaged, skipped\n", name);
+      free(buff);
+      free(pal_buff);
+      return NULL;
+   }
+   compose_cof_free(&checked);
 
    // allocate COF_S structure
    size = sizeof(COF_S);
@@ -255,6 +279,7 @@ COF_S * anim_load_cof(char * base, char * tok, char * mod, char * clas,
    if (cof == NULL)
    {
       free(buff);
+      free(pal_buff);
       return NULL;
    }
    memset(cof, 0, size);

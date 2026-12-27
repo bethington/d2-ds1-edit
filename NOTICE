@@ -45,6 +45,7 @@ Files that derive directly from win_ds1edit (current path <- original file):
     src/core/dc6.c, .h         <- dc6info.c, dc6info.h
     src/core/dcc.c, .h         <- dccinfo.c, dccinfo.h
     src/core/ds1.c, .h         <- ds1misc.c/h, ds1save.c/h
+    src/core/resource_load.c   <- misc.c
     src/core/dt1.c, .h         <- dt1misc.c, dt1misc.h
     src/core/dt1_draw.c, .h    <- dt1_draw.c, dt1_draw.h
     src/core/txtread.c, .h     <- txtread.c, txtread.h

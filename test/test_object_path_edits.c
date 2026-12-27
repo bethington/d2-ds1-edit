@@ -516,6 +516,43 @@ void test_clicks_on_the_path_windows_do_not_add_points(void)
    TEST_ASSERT_EQUAL_INT(0, glb_ds1[0].obj[0].path_num);
 }
 
+/* Click every button and the map with no object to edit. */
+static void expect_clicks_without_object_do_nothing(void)
+{
+   PATH_EDIT_WIN_S *pwin = &glb_ds1[0].path_edit_win;
+
+   click(MAP_X, MAP_Y, 1, 1);
+   click(BTN_OK_X, BTN_OK_Y, 0, 0);
+   click(BTN_CANCEL_X, BTN_CANCEL_Y, 0, 0);
+   click(BTN_ALLNEW_X, BTN_ALLNEW_Y, 0, 0);
+   TEST_ASSERT_EQUAL_INT(-1, pwin->obj_idx);
+   TEST_ASSERT_EQUAL_INT(PEM_NONE, pwin->mode);
+   TEST_ASSERT_FALSE(pwin->obj_dirty);
+}
+
+void test_path_clicks_without_an_object_do_nothing(void)
+{
+   PATH_EDIT_WIN_S *pwin = &glb_ds1[0].path_edit_win;
+
+   begin_path_edit_of(0);
+   click(BTN_ALLNEW_X, BTN_ALLNEW_Y, 0, 0);
+   pwin->obj_idx = -1; /* still in ALL NEW, its buttons still shown */
+   expect_clicks_without_object_do_nothing();
+   expect_obj(0, 1, &map0_objs[1]);
+   expect_obj(0, 2, &map0_objs[2]);
+}
+
+void test_path_edit_ends_when_its_object_is_removed(void)
+{
+   begin_path_edit_of(2);
+   click(BTN_ALLNEW_X, BTN_ALLNEW_Y, 0, 0);
+   editobj_del_obj(0); /* deletes the selected object 2, the last one */
+   TEST_ASSERT_EQUAL_INT(2, glb_ds1[0].obj_num);
+   expect_clicks_without_object_do_nothing();
+   expect_obj(0, 0, &map0_objs[0]);
+   expect_obj(0, 1, &map0_objs[1]);
+}
+
 /* ---------------- save and reload ---------------- */
 
 static void save_reload_expect(const OBJ_DEF *defs, int n)
@@ -610,6 +647,8 @@ int main(int argc, char **argv)
    PKGC_RUN(test_path_all_new_then_cancel_restores_the_points);
    PKGC_RUN(test_path_points_stop_at_the_editor_maximum);
    PKGC_RUN(test_clicks_on_the_path_windows_do_not_add_points);
+   PKGC_RUN(test_path_clicks_without_an_object_do_nothing);
+   PKGC_RUN(test_path_edit_ends_when_its_object_is_removed);
    PKGC_RUN(test_saved_object_edits_survive_reload);
    PKGC_RUN(test_saved_path_edits_survive_reload);
    {
