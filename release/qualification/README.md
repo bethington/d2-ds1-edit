@@ -18,11 +18,11 @@ arrive in a metadata-only follow-up commit and the tag can point at that commit.
    (package, manifest, `package-inspection.json`, `evidence/*.json`); the Linux
    sanitizer and coverage jobs upload `evidence-linux-sanitizers` and
    `evidence-linux-coverage`. Note the run ID.
-2. **Local lanes.** The CI evidence covers 106 of the 164 required entries (see
+2. **Local lanes.** The CI evidence covers 114 of the 164 required entries (see
    [What CI proves](#what-ci-proves)). The rest need your machine: the corpus
    and live lanes (`corpus.*`, `ds1-113c`, `visual.*`, the R6 live
-   comparisons), the native workflows (`native.<platform>.*`) and the
-   performance baselines (`perf.*`). Run them against exactly the packages and
+   comparisons), the native workflows CI can't run (`native.<platform>.*`) and
+   the performance baselines (`perf.*`). Run them against exactly the packages and
    executables of that run and collect their `ds1edit.case/1` files in one
    directory. Entries you cannot produce are either waived (below) or block the
    release.
@@ -172,6 +172,8 @@ measurements of the **candidate's own package**, on a host for that platform:
        --env-dir <extracted> --exe <extracted>/ds1edit --out-dir tmp/perf-run
    python scripts/perf/fps_test.py --exe <extracted>/ds1edit \
        --game-dir <1.13c install> --offscreen --out-dir tmp/fps-run
+   python scripts/perf/switch_test.py --exe <extracted>/ds1edit \
+       --game-dir <1.13c install> --offscreen --out-dir tmp/switch-run
    ```
 
 3. Turn them into cases:
@@ -179,7 +181,8 @@ measurements of the **candidate's own package**, on a host for that platform:
    ```
    python -m scripts.equivalence.perf_cases \
        --manifest candidate-<platform>.json --records tmp/perf-run \
-       --fps-summary tmp/fps-run/summary.json --out <LOCAL_LANES_DIR>
+       --fps-summary tmp/fps-run/summary.json \
+       --switch-summary tmp/switch-run/summary.json --out <LOCAL_LANES_DIR>
    ```
 
 `perf_cases` refuses (exit 2, nothing written) any record of an executable the
@@ -188,9 +191,12 @@ manifest does not name. It writes `perf.first-open` from the
 packaged editor decoding real DT1 and DCC), `perf.export-repeat` from
 `export-compose-*`, and `perf.shutdown` from the shutdown time every windowed
 selftest prints. The probe decode workloads run a test binary that is not in
-the package, so they are not counted. **`perf.map-switch` gets no case**:
-nothing measures map switching inside one session yet. The entry stays
-`missing`, and a waiver can excuse that.
+the package, so they are not counted. `perf.map-switch`
+comes from `switch_test.py`: the editor's own loading time for each map opened
+through the area browser in one session, first into another tileset and then
+inside it. Drawing and memory growth are not measured. A later run is compared
+with `profiles/switch-baseline-<platform>.json`, a copy of an earlier
+`summary.json`, once one is committed.
 
 A benchmark record is `pass` only when memory was observed. Windows reads peak
 working set and handles; macOS reads the lifetime peak physical footprint and
@@ -237,6 +243,7 @@ a local lane. For the portable and sanitizer entries of `release-core.json`:
 | `control.sanitizer.detector` (Linux) | CTest `sanitizer_detector_control`: a seeded heap overflow that passes only when ASan reports it (`test/cmake/sanitizers.cmake`) |
 | `coverage.production` (Linux) | the `ds1edit.coverage/1` report of the coverage job. **Pass rule: the report was read and has at least one instrumented production module. There is no coverage threshold**: the entry asks that a report exists (`kind: report`), not how high it is. Partial coverage passes with the line/branch totals and the uninstrumented modules disclosed in the case, never hidden; a missing, unreadable or empty report is `unavailable`, which can not be waived |
 | `package.<platform>.*` | `package_check` (`package-inspection.json`) |
+| `native.<platform>.cli-help`, `.no-game-startup`; `.platform-startup` on Windows and Linux | `native_smoke run --ci` on the extracted package |
 
 `ci_evidence` fails closed: a failing check is a `mismatch` (also when the
 CTest that owns it failed or timed out), a check that did not run or was
@@ -253,7 +260,11 @@ local lane (or a waiver) supplies them:
   those contracts; the repository has neither (only palette-nearest has).
 * the local lanes: `corpus.*` (10), `ds1-113c` and the R6 live comparisons plus
   `control.ds1-113c.*` (6), `visual.*` (in the corpus lane), `native.<platform>.*`
-  (21) and `perf.*` (15).
+  (13: `selftest`, `clean-environment` and the two `gui-*` on every platform,
+  and `platform-startup` on macOS) and `perf.*` (15).
+
+Pass `--only selftest` to a local `native_smoke run`: the gate refuses two
+results for one entry, so a second `cli-help` would block the release.
 
 ## Source state
 

@@ -139,6 +139,43 @@ class HappyPath(NativeSmokeBase):
         results, _ = Q.load_results_dir(self.out / "results")
         self.assertEqual(len(results), len(N.CASE_NAMES))
 
+    def test_only_the_selected_cases_run_and_are_written(self):
+        cases, runner = self.run_smoke(only=N.CI_CASES[PLAT], game_install=None)
+        self.assertEqual(set(cases), set(N.CI_CASES[PLAT]))
+        self.assertEqual({c["status"] for c in cases.values()}, {"pass"})
+        self.assertFalse([a for c in runner.calls for a in c["cmd"]
+                          if a.startswith("--selftest=30")])
+        self.assertEqual(len(list((self.out / "results").glob("*.json"))), len(cases))
+
+    def test_ci_and_local_selections_never_claim_one_entry_twice(self):
+        cases, runner = self.run_smoke(only=["selftest"])
+        self.assertEqual(set(cases), {"selftest"})
+        self.assertEqual(cases["selftest"]["status"], "pass")
+        self.assertEqual(len(runner.calls), 2)      # the two maps, nothing else
+
+    def test_an_unselected_case_does_not_hide_a_blocked_one(self):
+        (self.root / "ds1edit.exe").unlink()
+        cases, _ = self.run_smoke(only=["cli-help"])
+        self.assertEqual({n: c["status"] for n, c in cases.items()},
+                         {"cli-help": "unavailable"})
+
+    def test_unknown_or_empty_selection_is_refused(self):
+        for only in ([], ["cli-hepl"]):
+            with self.assertRaises(N.SmokeError):
+                self.run_smoke(only=only)
+
+    def test_ci_cases_are_required_entries_ci_owns(self):
+        profile = json.loads((ROOT / "test/equivalence/profiles/release-core.json")
+                             .read_text(encoding="utf-8"))
+        entries = {(e["id"], e["platform"]): e for e in Q.expand_profile(profile)}
+        self.assertEqual(sum(map(len, N.CI_CASES.values())), 8)
+        for plat, names in N.CI_CASES.items():
+            for n in names:
+                e = entries[("native.%s.%s" % (plat, n), plat)]
+                self.assertIn((e["id"], e["lane"], plat), Q.ci_emitted_keys())
+                self.assertFalse(Q.is_waivable(e))
+            self.assertTrue(Q.is_waivable(entries[("native.%s.selftest" % plat, plat)]))
+
     def test_selftest_records_display_lines_and_every_map(self):
         cases, _ = self.run_smoke()
         subs = cases["selftest"]["actual"]["subcases"]
@@ -159,6 +196,15 @@ class HappyPath(NativeSmokeBase):
             self.assertEqual(call["cwd"], str(self.root))
         shots = [a for c in runner.calls for a in c["cmd"] if a.startswith("--selftest-shot=")]
         self.assertTrue(shots and all(" " in s for s in shots))
+
+    def test_a_relative_extraction_path_is_launched_by_its_absolute_one(self):
+        # The process runs inside the extraction, where a relative path means nothing.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.base)
+        _, runner = self.run_smoke(root=self.root.relative_to(self.base))
+        for call in runner.calls:
+            self.assertTrue(os.path.isabs(call["cmd"][0]), call["cmd"][0])
+            self.assertTrue(os.path.isabs(call["cwd"]), call["cwd"])
 
     def test_extraction_is_left_without_our_ini(self):
         self.run_smoke()

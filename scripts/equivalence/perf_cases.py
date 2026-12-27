@@ -6,10 +6,10 @@
     python -m scripts.equivalence.perf_cases \\
         --manifest candidate-macos-arm64.json \\
         --records tmp/perf-run --fps-summary tmp/fps-run/summary.json \\
-        --out tmp/perf-cases
+        --switch-summary tmp/switch-run/summary.json --out tmp/perf-cases
 
-``--records`` is a ``benchmarks.py run`` output directory and ``--fps-summary``
-an ``fps_test.py`` summary, both run against the candidate's own package.
+``--records`` is a ``benchmarks.py run`` output directory, ``--fps-summary``
+an ``fps_test.py`` summary and ``--switch-summary`` a ``switch_test.py`` one, all run against the candidate's own package.
 
 =================  ==========================================================
 Case               Evidence
@@ -23,7 +23,8 @@ perf.decode-repeat benchmark ``export-raw-*``: the editor decoding real DT1
 perf.export-repeat benchmark ``export-compose-*``: layered composition and APNG
 perf.shutdown      ``fps_test`` windowed selftests: the editor's own
                    ``selftest: shutdown N ms`` line, every run
-perf.map-switch    nothing measures it (the profile marks it not_implemented)
+perf.map-switch    ``switch_test``: the editor's own time for each area-browser
+                   switch, several per session, every run
 =================  ==========================================================
 
 An entry with nothing measured gets **no** case file, only a printed reason,
@@ -65,11 +66,13 @@ try:
     from . import contracts as C
     from . import benchmarks as B
     from . import qualify as Q
+    from ..perf import switch_test as SW
 except ImportError:  # pragma: no cover - run as a plain script
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from scripts.equivalence import contracts as C  # type: ignore
     from scripts.equivalence import benchmarks as B  # type: ignore
     from scripts.equivalence import qualify as Q  # type: ignore
+    from scripts.perf import switch_test as SW  # type: ignore
 
 TOOL = "perf_cases/1"
 LANE = "performance"
@@ -84,11 +87,6 @@ BENCHMARK_CASES = {
     "export-repeat": re.compile(r"^export-compose-"),
 }
 CASE_NAMES = ("first-open", "map-switch", "decode-repeat", "export-repeat", "shutdown")
-NOT_MEASURED = {
-    "map-switch": "nothing measures switching maps inside one editor session; "
-                  "performance-core.json marks map-switch-shared-and-different-"
-                  "tilesets not_implemented",
-}
 
 
 class PerfCaseError(Exception):
@@ -329,12 +327,59 @@ def shutdown_case(summary, manifest: dict, fps_baseline) -> dict:
                            "fps_summary_sha256": C.payload_sha256(summary)})
 
 
+def compare_switches(summary: dict, baseline) -> tuple:
+    """Compare switch medians with an earlier switch_test summary of the same host."""
+    if baseline is None:
+        return "baseline", {}
+    bh, h = baseline.get("host") or {}, summary.get("host") or {}
+    same_host = bh.get("host_class") == h.get("host_class") and bh.get("gpu") == h.get("gpu")
+    same_shape = baseline.get("switches") == summary.get("switches")
+    refs = {c["key"]: c["summary"] for c in baseline.get("cases") or []}
+    per, detail = {}, {}
+    for c in summary["cases"]:
+        ref = refs.get(c["key"]) or {}
+        times = {k: {"baseline_ms": ref.get(k), "candidate_ms": c["summary"].get(k)}
+                 for k in ("first_ms", "rest_ms")}
+        known = all(v is not None for t in times.values() for v in t.values())
+        per[c["key"]] = "unreviewed" if same_host and same_shape and known else "incomparable"
+        detail[c["key"]] = {"status": per[c["key"]], **times}
+    return _aggregate(per), detail
+
+
+def map_switch_case(summary, manifest: dict, baseline) -> dict:
+    if summary is None:
+        raise _NotMeasured("no switch_test summary given")
+    if summary.get("schema") != SW.SUMMARY_SCHEMA:
+        raise PerfCaseError("the switch summary is not a %s" % SW.SUMMARY_SCHEMA)
+    exe_name = _bind(summary.get("exe_sha256"), manifest, "switch_test summary")
+    cases = summary.get("cases") or []
+    failures = [{"kind": "switch", "detail": "%s: %s" % (c["key"], p)}
+                for c in cases for p in c.get("problems") or []]
+    failures += [{"kind": "switch", "detail": "%s: no switch was timed" % c["key"]}
+                 for c in cases if not c["summary"].get("switches") and not c.get("problems")]
+    status = "mismatch" if failures else "pass"
+    if not cases:
+        status = "not_run"
+        failures.append({"kind": "not_run", "detail": "the summary holds no cases"})
+    comparison, detail = compare_switches(summary, baseline)
+    return _case("map-switch", manifest, status, exe_name=exe_name, failures=failures,
+                 limitations=["loading time only: drawing the new map and filling the "
+                              "properties panel are not timed",
+                              "memory growth across switches is not observed"],
+                 coverage={"distinct_inputs_compared": sum(1 for c in cases
+                                                           if c["summary"].get("switches")),
+                           "comparison": comparison, "comparison_detail": detail,
+                           "switches_by_case": {c["key"]: c["summary"] for c in cases}},
+                 evidence={"switch_summary_created": summary.get("created"),
+                           "switch_summary_sha256": C.payload_sha256(summary)})
+
+
 class _NotMeasured(Exception):
     """Nothing was measured for this entry: no case is written."""
 
 
 def build_cases(manifest: dict, records: dict, fps_summary=None, *, baseline_dir=None,
-                fps_baseline=None) -> tuple:
+                fps_baseline=None, switch_summary=None, switch_baseline=None) -> tuple:
     """(cases, {entry id: why no case was written})."""
     out, skipped = [], {}
     for name in CASE_NAMES:
@@ -344,7 +389,7 @@ def build_cases(manifest: dict, records: dict, fps_summary=None, *, baseline_dir
             elif name == "shutdown":
                 out.append(shutdown_case(fps_summary, manifest, fps_baseline))
             else:
-                raise _NotMeasured(NOT_MEASURED[name])
+                out.append(map_switch_case(switch_summary, manifest, switch_baseline))
         except _NotMeasured as why:
             skipped["perf." + name] = str(why)
     for c in out:
@@ -370,11 +415,15 @@ def main(argv=None) -> int:
     ap.add_argument("--records", type=Path, required=True,
                     help="a benchmarks.py run --out-dir")
     ap.add_argument("--fps-summary", type=Path, help="an fps_test.py summary.json")
+    ap.add_argument("--switch-summary", type=Path, help="a switch_test.py summary.json")
     ap.add_argument("--baseline-dir", type=Path,
                     help="benchmark baseline records (default: "
                          "test/equivalence/performance-baselines/<platform>)")
     ap.add_argument("--fps-baseline", type=Path,
                     help="fps baseline (default: the platform's under profiles/)")
+    ap.add_argument("--switch-baseline", type=Path,
+                    help="an earlier switch_test summary (default: "
+                         "profiles/switch-baseline-<platform>.json, if it exists)")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
     try:
@@ -386,8 +435,14 @@ def main(argv=None) -> int:
         bdir = args.baseline_dir or (BASELINES / plat)
         fpath = args.fps_baseline or _default_fps_baseline(plat)
         fbase = json.loads(Path(fpath).read_text(encoding="utf-8")) if fpath else None
+        switches = json.loads(args.switch_summary.read_text(encoding="utf-8")) \
+            if args.switch_summary else None
+        spath = args.switch_baseline or FPS_BASELINES / ("switch-baseline-%s.json" % plat)
+        sbase = json.loads(spath.read_text(encoding="utf-8")) \
+            if args.switch_baseline or spath.is_file() else None
         cases, skipped = build_cases(manifest, records, summary, baseline_dir=bdir,
-                                     fps_baseline=fbase)
+                                     fps_baseline=fbase, switch_summary=switches,
+                                     switch_baseline=sbase)
     except (PerfCaseError, C.ValidationError, OSError, ValueError) as exc:
         print("perf_cases: %s" % exc, file=sys.stderr)
         return 2

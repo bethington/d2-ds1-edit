@@ -7,7 +7,7 @@ evidence and has not been re-dated.
 
 ## Current verdict
 
-**2.3.0 is in preparation and has no candidate yet.** It was numbered 2.2.1 until
+**2.3.0 is in preparation; no candidate is qualified yet.** It was numbered 2.2.1 until
 2026-12-27; it adds features and changes hotkeys and saving, so it is a minor
 release. Scope: what is on `main` (UI scale, menu bar, map commands, Build MPQ,
 project saves, map filing and the fixes in `CHANGELOG.md`) and closing the gaps
@@ -48,8 +48,9 @@ Open for 2.3.0:
    now freed before `al_destroy_display` (the reproduced hang was inside that
    call), but the fullscreen `--selftest` exit has not been re-run to confirm.
    The README keeps it as a known issue until it is.
-6. **Qualification record pending.** A CI run supplies 106 of the 164 required
-   entries (dry run on run 40032739659, 0 mismatches). The other 58 must be run
+6. **Qualification record pending.** A CI run supplies 114 of the 164 required
+   entries: 106 in the dry run on run 40032739659 (0 mismatches), and 8 native
+   cases `build.yml` has run since. The other 50 must be run
    locally or waived; see [Gate entries CI does not produce](#gate-entries-ci-does-not-produce).
 
 Closed since 2.2.0: the intermittent early exit under parallel selftest load (the
@@ -66,10 +67,10 @@ Waivers are per release and only cover entries that never ran
 | --- | --- | --- |
 | `corpus.*`, `visual.*` | 10 | Windows host with vanilla 1.13c data |
 | `ds1-113c`, R6 live comparisons, `control.ds1-113c.*` | 6 | Windows host with the live game |
-| `native.windows-x86.*` | 7 | Windows host, except `clean-environment` (clean VM) and the two `gui-*` entries (a person) |
+| `native.windows-x86.*` | 4 | Windows host, except `clean-environment` (clean VM) and the two `gui-*` entries (a person) |
 | `perf.*` on Windows | 5 | Windows host |
-| `native.linux-x86_64.*`, `perf.*` on Linux | 12 | Needs a Linux desktop |
-| `native.macos-arm64.*`, `perf.*` on macOS | 12 | Needs a Mac |
+| `native.linux-x86_64.*`, `perf.*` on Linux | 9 | Needs a Linux desktop |
+| `native.macos-arm64.*`, `perf.*` on macOS | 10 | Needs a Mac |
 | `visual-values-113c`, `decoders-113c` (portable) | 6 | No replay adapter or capture exists; waive, or build them |
 
 ## What was verified (2026-10-22)
@@ -151,7 +152,7 @@ measurement exists locally. Counts are approximate: about 70 CTest suites (was
 | Packaging | CPack, `package_check.py`, `native_smoke.py` on Windows; CI now builds, packages and uploads candidate artifacts for all three platforms | Linux/macOS runs; Windows clean VM; macOS `.app` |
 | Sanitizers and coverage | CMake options, MSVC ASan run, CI jobs written (Clang ASan+UBSan; GCC gcov JSON) | No Linux run; no coverage numbers |
 | Performance | Baseline recorded locally on Windows | Linux/macOS baselines; reviewed budgets |
-| Qualification | `qualify.py`, release workflow consuming a reviewed record | 58 of 164 required entries need local lanes or waivers |
+| Qualification | `qualify.py`, release workflow consuming a reviewed record | 50 of 164 required entries need local lanes or waivers |
 
 ## Next steps
 

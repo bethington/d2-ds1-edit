@@ -283,15 +283,18 @@ _CI_EMITTED = None
 
 
 def ci_emitted_keys() -> frozenset:
-    """``(id, lane, platform)`` of every entry ci_evidence produces in CI."""
+    """``(id, lane, platform)`` of every entry build.yml produces evidence for:
+    ci_evidence's rules and the native cases of ``native_smoke run --ci``."""
     global _CI_EMITTED
     if _CI_EMITTED is None:
         try:
-            from . import ci_evidence as _ci
+            from . import ci_evidence as _ci, native_smoke as _ns
         except ImportError:  # run as a plain script
-            from scripts.equivalence import ci_evidence as _ci
-        _CI_EMITTED = frozenset((r["id"], r["lane"], p)
-                                for r in _ci.RULES for p in r["platforms"])
+            from scripts.equivalence import ci_evidence as _ci, native_smoke as _ns
+        _CI_EMITTED = frozenset(
+            [(r["id"], r["lane"], p) for r in _ci.RULES for p in r["platforms"]]
+            + [("native.%s.%s" % (p, n), _ns.LANE, p)
+               for p, names in _ns.CI_CASES.items() for n in names])
     return _CI_EMITTED
 
 

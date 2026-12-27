@@ -70,6 +70,12 @@ CASE_NAMES = ("cli-help", "no-game-startup", "selftest", "clean-environment",
 MANUAL_CASES = ("gui-edit-undo-save-reopen", "gui-modal-input",
                 "clean-environment", "platform-startup")
 
+#: What build.yml runs on every candidate (``run --ci``): the cases that need no
+#: game data. The macOS app-bundle start is manual.
+CI_CASES = {"windows-x86": ("cli-help", "no-game-startup", "platform-startup"),
+            "linux-x86_64": ("cli-help", "no-game-startup", "platform-startup"),
+            "macos-arm64": ("cli-help", "no-game-startup")}
+
 INI_NAME = "Ds1edit.ini"
 DISPLAY_RE = re.compile(r"^display: (\d+)x(\d+), (.+?) driver(.*)$", re.M)
 FRAMES_RE = re.compile(r"selftest: rendered (\d+) frame\(s\), exiting")
@@ -506,8 +512,12 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
                      platform: str | None = None, runner: Callable | None = None,
                      game_install: str | Path | None = None,
                      inspection: dict | None = None, environ: dict | None = None,
-                     write: bool = True, visible: bool = False) -> list[dict]:
+                     write: bool = True, visible: bool = False,
+                     only=None) -> list[dict]:
     """Run the native smoke cases; returns ``ds1edit.case/1`` dicts.
+
+    ``only`` names the cases to run and return (default: all). The gate refuses
+    two results for one entry, so CI and a local run each produce their own.
 
     ``out_dir`` must not exist (it is owned by the run): evidence goes under
     ``evidence/``, case JSON under ``results/`` (a directory ``qualify`` can load).
@@ -517,9 +527,13 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
     if plat not in profile["platforms"]:
         raise SmokeError("profile has no platform %r" % plat)
     pdef = profile["platforms"][plat]
+    only = CASE_NAMES if only is None else tuple(only)
+    if not only or set(only) - set(CASE_NAMES):
+        raise SmokeError("unknown or empty case selection %r" % (only,))
     runner = runner or subprocess.run
     base_env = dict(os.environ if environ is None else environ)
-    extracted_root = Path(extracted_root)
+    # Absolute: the editor runs with the extraction as its working directory.
+    extracted_root = Path(os.path.abspath(extracted_root))
     out_dir = Path(out_dir)
     if out_dir.exists():
         raise SmokeError("out_dir %s already exists; it must be fresh" % out_dir)
@@ -599,6 +613,7 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
 
     def finish():
         order = {n: i for i, n in enumerate(CASE_NAMES)}
+        cases[:] = [c for c in cases if c["id"].split(".", 2)[2] in only]
         cases.sort(key=lambda c: order[c["id"].split(".", 2)[2]])
         if write:
             for c in cases:
@@ -675,13 +690,18 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
                            limitations=limitations, coverage=cov))
 
     try:
-        subs, exp = _run_cli(ctx, profile)
-        result("cli-help", subs, exp)
-        subs, exp = _run_no_game(ctx, profile)
-        result("no-game-startup", subs, exp,
-               limitations=["proves the owned empty-install path fails cleanly; registry/common-"
-                            "path auto-detection is bypassed by an explicit d2_install"])
-        if pdef.get("startup") == "app-bundle" or plat == "macos-arm64":
+        if "cli-help" in only:
+            subs, exp = _run_cli(ctx, profile)
+            result("cli-help", subs, exp)
+        if "no-game-startup" in only:
+            subs, exp = _run_no_game(ctx, profile)
+            result("no-game-startup", subs, exp,
+                   limitations=["proves the owned empty-install path fails cleanly; registry/"
+                                "common-path auto-detection is bypassed by an explicit "
+                                "d2_install"])
+        if "platform-startup" not in only:
+            pass
+        elif pdef.get("startup") == "app-bundle" or plat == "macos-arm64":
             blocked("platform-startup", "unavailable",
                     [{"kind": "manual", "message": "macOS app bundle / Input Monitoring "
                                                    "startup is manual"}], manual_limit)
@@ -691,7 +711,9 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
                                               "minimal_env": True},
                    limitations=["startup of `help` under a declared minimal environment; "
                                 "not a clean-machine test"])
-        if game is None or not game.is_dir():
+        if "selftest" not in only:
+            pass
+        elif game is None or not game.is_dir():
             blocked("selftest", "unavailable",
                     [{"kind": "game_install", "message": "no game install directory given"}])
         else:
@@ -729,6 +751,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--game-install", type=Path)
     r.add_argument("--visible", action="store_true",
                    help="show the selftest window normally (default: off-screen)")
+    pick = r.add_mutually_exclusive_group()
+    pick.add_argument("--ci", action="store_true",
+                      help="run only the cases CI proves for the platform")
+    pick.add_argument("--only", action="append", choices=CASE_NAMES,
+                      help="run only this case; repeatable")
     m = sub.add_parser("manual", help="record a manual checklist result as a case")
     m.add_argument("--case", required=True, choices=list(CASE_NAMES))
     m.add_argument("--platform", required=True, choices=PLATFORMS)
@@ -750,9 +777,10 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "run":
             profile = load_profile(args.profile)
+            only = CI_CASES[args.platform or host_platform()] if args.ci else args.only
             cases = run_native_smoke(args.extracted_root, profile, args.out_dir,
                                      platform=args.platform, game_install=args.game_install,
-                                     visible=args.visible)
+                                     visible=args.visible, only=only)
             for c in cases:
                 print("%-12s %s" % (c["status"], c["id"]))
                 for f in c["failures"][:6]:

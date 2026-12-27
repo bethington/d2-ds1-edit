@@ -217,6 +217,9 @@ needs an elevated shell: if it refuses, the case records status `unavailable`
 with WPR's message instead of prompting. Point `--symbols-dir` at a
 RelWithDebInfo build's PDBs for symbol names.
 
+`scripts/perf/switch_test.py` times opening maps from the area browser inside one
+session, with the same `--exe` and `--game-dir` options.
+
 Manual profiling recipe when the table shows a slowdown:
 
 1. Build with `DS1EDIT_PERF_LOG` and read the per-section timers

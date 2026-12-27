@@ -138,6 +138,22 @@ class Build(unittest.TestCase):
                 self.assertEqual(upload["with"]["path"], "candidate/*")
                 self.assertGreater(len(steps(job)) - 1, i_emit)   # upload comes after
 
+    def test_each_platform_job_smoke_tests_its_package_into_the_candidate(self):
+        for job_name, platform in self.PLATFORM_JOBS.items():
+            with self.subTest(job=job_name):
+                job = self.jobs[job_name]
+                names = [s.get("name", "") for s in steps(job)]
+                run = step(job, "Smoke-test the packaged editor")["run"]
+                call = next(c.split() for c in commands(run)
+                            if "scripts.equivalence.native_smoke" in c)
+                self.assertIn("--ci", call)
+                self.assertEqual(call[call.index("--platform") + 1], platform)
+                self.assertEqual(call[call.index("--extracted-root") + 1],
+                                 "tmp/package-check/extracted")
+                self.assertIn("cp tmp/native-smoke/results/*.json candidate/evidence/", run)
+                self.assertLess(names.index("Emit CI evidence"),
+                                names.index("Smoke-test the packaged editor"))
+
     def test_ci_evidence_flags_are_ones_the_tool_accepts(self):
         for job_name in list(self.PLATFORM_JOBS) + ["sanitizers", "coverage"]:
             for s in steps(self.jobs[job_name]):

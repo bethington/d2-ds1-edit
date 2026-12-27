@@ -57,7 +57,7 @@
   {
    "id": "map-switch-shared-and-different-tilesets",
    "status": "not_implemented",
-   "reason": "Switching between a declared pair of maps inside one editor session needs an in-process repeat mode; the headless CLI opens one map per process. Until one exists, in-session growth across map switches is not observed and must not be inferred from the per-process runs above."
+   "reason": "Not a benchmark workload: the headless CLI opens one map per process. scripts/perf/switch_test.py times the switches inside one windowed session (perf.map-switch). In-session memory growth across map switches is not observed and must not be inferred from the per-process runs above."
   }
  ]
 }
