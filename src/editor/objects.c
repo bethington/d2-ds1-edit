@@ -132,7 +132,7 @@ void editobj_make_obj_label(int ds1_idx)
       label = & glb_ds1[ds1_idx].obj[o].label;
 
       w = 16 * 8;     // 16 chars
-      h =  2 * 8 + 2; // 2 char lines + 2 pixel lines for readibility
+      h = 2 * 8 + 4;  // 2 char lines + 4 pixel lines for readibility
 
       if (d != -1)
       {
@@ -150,13 +150,72 @@ void editobj_make_obj_label(int ds1_idx)
 
 
 // ==========================================================================
+// a length of the label windows, in screen pixels
+// (their sizes are for 100%, and are drawn at the scale of the bars)
+static int editobj_label_px(int logical)
+{
+   return (int)((float)logical * a5_ui_scale + 0.5f);
+}
+
+
+// ==========================================================================
+// draw the text of a label window
+//    x0 / y0 is its upper/left corner on screen
+static void editobj_draw_label_text(int ds1_idx, int o, int x0, int y0, int is_shadow)
+{
+   const OBJ_S *obj = &glb_ds1[ds1_idx].obj[o];
+   ALLEGRO_BITMAP *old_target = a5_begin_target_bitmap(glb_ds1edit.screen_buff);
+   ALLEGRO_TRANSFORM saved;
+   int w = obj->label.w;
+   int id = (int)obj->id;
+   int mid = 2 + (w / 2);
+   int x;
+
+   ui_begin_at(&saved, x0, y0);
+
+   // desc
+   ui_text(pal_color(255), (float)mid, 2, ALLEGRO_ALIGN_CENTRE,
+           obj->desc_idx == -1 ? "??" : glb_ds1edit.obj_desc[obj->desc_idx].desc);
+
+   // object number
+   ui_textf(pal_color(is_shadow ? 255 : 111), 2, 12, 0, "#%i", o);
+
+   // Type
+   if (id <= -100)
+      x = mid - 3 * 8;
+   else if (id <= -10)
+      x = mid - 2 * 8 - 4;
+   else if (id < 10)
+      x = mid - 8 - 4;
+   else if (id < 100)
+      x = mid - 2 * 8;
+   else
+      x = mid - 2 * 8 - 4;
+   ui_textf(pal_color(is_shadow ? 255 : 11), (float)x, 12, 0, "%i", (int)obj->type);
+
+   // Id
+   ui_textf(pal_color(255), (float)(x + 8), 12, 0, " %i", id);
+
+   // paths number
+   x = w + 4 - (obj->path_num < 10 ? 2 : 3) * 8;
+   if (obj->path_num == 0)
+      ui_text(pal_color(is_shadow ? 255 : 208), (float)x, 12, 0, "P-");
+   else
+      ui_textf(pal_color(is_shadow ? 255 : 133), (float)x, 12, 0, "P%i", (int)obj->path_num);
+
+   ui_end(&saved);
+   a5_end_target_bitmap(old_target, glb_ds1edit.screen_buff);
+}
+
+
+// ==========================================================================
 // draw the objects & the label windows of 1 ds1
 //   if is_shadow is TRUE, only draw the ones which are moving (copy, move)
 void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
 {
    OBJ_LABEL_S * label;
-   int         d, dx, dy, o, cx, cy, w, h, p, loop, f1, f2;
-   long        type, id, x, y;
+   int dx, dy, o, cx, cy, w, h, stem, loop, f1, f2;
+   long x, y;
    int         ox0, oy0, lx0, ly0;
    int         hm = glb_ds1[ds1_idx].height_mul;
    int         hd = glb_ds1[ds1_idx].height_div;
@@ -164,6 +223,8 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
    int         color1=0, color2=0, color3=0;
    int         o_idx;
 
+
+   stem = editobj_label_px(9); // from the label window down to its line
 
    for (loop=0; loop<3; loop++)
    {
@@ -174,13 +235,9 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
       {
          o     = glb_ds1[ds1_idx].drawing_order[o_idx];
 
-         type  = glb_ds1[ds1_idx].obj[o].type;
-         id    = glb_ds1[ds1_idx].obj[o].id;
          x     = glb_ds1[ds1_idx].obj[o].x;
          y     = glb_ds1[ds1_idx].obj[o].y;
 
-         d     = glb_ds1[ds1_idx].obj[o].desc_idx;
-         p     = glb_ds1[ds1_idx].obj[o].path_num;
          f1    = glb_ds1[ds1_idx].obj[o].flags;
          label = & glb_ds1[ds1_idx].obj[o].label;
          w     = label->w;
@@ -291,18 +348,18 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
                // draw shadow lines
                a5_line(glb_ds1edit.screen_buff, ox0+1, oy0+17, ox0+1, oy0+1, 0);
                a5_line(glb_ds1edit.screen_buff, ox0+1, oy0+1,  lx0+1, ly0+1, 0);
-               a5_line(glb_ds1edit.screen_buff, lx0+1, ly0+1,  lx0+1, ly0-8, 0);
-               
+               a5_line(glb_ds1edit.screen_buff, lx0 + 1, ly0 + 1, lx0 + 1, ly0 - stem + 1, 0);
+
                // draw lines
                a5_line(glb_ds1edit.screen_buff, ox0, oy0+16, ox0, oy0,   color2);
                a5_line(glb_ds1edit.screen_buff, ox0, oy0,    lx0, ly0,   color2);
-               a5_line(glb_ds1edit.screen_buff, lx0, ly0,    lx0, ly0-9, color2);
+               a5_line(glb_ds1edit.screen_buff, lx0, ly0, lx0, ly0 - stem, color2);
 
                if (IS_SELECTED(f1))
                {
                   a5_line(glb_ds1edit.screen_buff, ox0-1, oy0+16, ox0-1, oy0,   color2);
                   a5_line(glb_ds1edit.screen_buff, ox0-1, oy0,    lx0-1, ly0,   color2);
-                  a5_line(glb_ds1edit.screen_buff, lx0-1, ly0,    lx0-1, ly0-9, color2);
+                  a5_line(glb_ds1edit.screen_buff, lx0 - 1, ly0, lx0 - 1, ly0 - stem, color2);
                   a5_rectfill(glb_ds1edit.screen_buff, ox0-2, oy0+14, ox0+1, oy0+16, color2);
                }
                else
@@ -313,10 +370,10 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
 
             case 2 :
                // draw label
-               x1 = lx0 - (w/2) - 2;
-               x2 = x1 + w + 4;
-               y1 = ly0 - 8 - h - 4;
-               y2 = y1 + h + 2;
+               x1 = lx0 - editobj_label_px((w / 2) + 2);
+               x2 = x1 + editobj_label_px(w + 4);
+               y1 = ly0 - editobj_label_px(8 + h + 4);
+               y2 = y1 + editobj_label_px(h + 2);
 
                if (is_shadow == FALSE)
                {
@@ -332,47 +389,8 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
                
                a5_rectfill(glb_ds1edit.screen_buff, x1, y1, x2, y2, color1);
                a5_rect (glb_ds1edit.screen_buff, x1, y1, x2, y2, color3);
-      
-               // desc
-               x2 = x1 + 2 + (w/2);
-               y2 = y1 + 2;
-               if (d == -1)
-                  a5_textprintf(glb_ds1edit.screen_buff, font, x2 - 8, y2, 255, "??");
-               else
-               {
-                  x2 -= (8 * strlen(glb_ds1edit.obj_desc[d].desc) / 2);
-                  a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, 255, "%s",
-                     glb_ds1edit.obj_desc[d].desc);
-               }
-                  
-               // object number
-               x2 = x1 + 2;
-               y2 += 8 + 2;
-               a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, is_shadow ? 255 : 111, "#%i", o);
 
-               // Type
-               if (id <= -100)     x2 = lx0 - 3 * 8;
-               else if (id <= -10) x2 = lx0 - 2 * 8 - 4;
-               else if (id < 0)    x2 = lx0 - 8 - 4;
-               else if (id < 10)   x2 = lx0 - 8 - 4;
-               else if (id < 100)  x2 = lx0 - 2 * 8;
-               else                x2 = lx0 - 2 * 8 - 4;
-               a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, is_shadow ? 255 : 11, "%i", (int)type);
-
-
-               // Id
-               x2 += 1*8;
-               a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, is_shadow ? 255 : 255, " %i", (int)id);
-
-               // paths number
-               if (p < 10)
-                  x2 = x1 + w + 4 - 2 * 8;
-               else
-                  x2 = x1 + w + 4 - 3 * 8;
-               if (p == 0)
-                  a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, is_shadow ? 255 : 208, "P-");
-               else
-                  a5_textprintf(glb_ds1edit.screen_buff, font, x2, y2, is_shadow ? 255 : 133, "P%i", p);
+               editobj_draw_label_text(ds1_idx, o, x1, y1, is_shadow);
                break;
          }
       }
@@ -599,12 +617,11 @@ int editobj_over_obj_lab(int ds1_idx, int * ptr_t, int * ptr_o,
             case 1:
                // check label
                label = & glb_ds1[ds1_idx].obj[o].label;
-               w     = label->w;
-               h     = label->h;
+               w = editobj_label_px(label->w + 4);
+               h = editobj_label_px(label->h + 4);
                x0    = label->x0;
                y0    = label->y0;;
-               if ((mx >= x0) && (my >= y0) && (mx < x0+w+4) &&
-                   (my < y0+h+4))
+               if ((mx >= x0) && (my >= y0) && (mx < x0 + w) && (my < y0 + h))
                {
                   // mouse over this label
                   last_t = 1;
@@ -1046,7 +1063,7 @@ int editobj_insert_obj(int ds1_idx, int cx, int cy)
    label = & ptr_o->label;
 
    w = 16 * 8;     // 16 chars
-   h =  2 * 8 + 2; // 2 char lines + 2 pixel lines for readibility
+   h = 2 * 8 + 4;  // 2 char lines + 4 pixel lines for readibility
 
    if (d != -1)
    {

@@ -377,6 +377,19 @@ static inline void ui_begin(ALLEGRO_TRANSFORM *saved)
    al_use_transform(&t);
 }
 
+/* The same, with the origin at a physical point: for text that belongs to a
+   place on the map but reads at the UI scale. */
+static inline void ui_begin_at(ALLEGRO_TRANSFORM *saved, int x, int y)
+{
+   ALLEGRO_TRANSFORM t;
+
+   al_copy_transform(saved, al_get_current_transform());
+   al_identity_transform(&t);
+   al_scale_transform(&t, a5_ui_scale, a5_ui_scale);
+   al_translate_transform(&t, (float)x, (float)y);
+   al_use_transform(&t);
+}
+
 static inline void ui_end(const ALLEGRO_TRANSFORM *saved)
 {
    al_use_transform(saved);
