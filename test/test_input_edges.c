@@ -115,7 +115,7 @@ void test_escape_only_asks_to_quit_when_the_panel_does_not_own_it(void)
 
 void test_a_press_belongs_to_where_it_began(void)
 {
-   /* args: held, hit, over_panel, was_on_map */
+   /* args: held, hit, over_ui, was_on_map */
    TEST_ASSERT_TRUE(input_press_on_map(1, 1, 0, 0));
    TEST_ASSERT_FALSE(input_press_on_map(1, 1, 1, 0));
    TEST_ASSERT_FALSE(input_press_on_map(1, 1, 1, 1));
