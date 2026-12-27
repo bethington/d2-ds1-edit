@@ -1780,12 +1780,11 @@ int misc_cmd_line_parse(int argc, char **argv)
 // ==========================================================================
 double glb_present_ms = 0.0;
 
-void misc_draw_screen(int mx, int my)
+void misc_compose_screen(int mx, int my)
 {
    ALLEGRO_BITMAP *mouse_sprite = glb_ds1edit.mouse_cursor[glb_ds1edit.mode];
    int disp_h = ui_h();
    ALLEGRO_TRANSFORM ui_saved;
-   double start_ms = al_get_time() * 1000.0;
 
    al_set_target_backbuffer(a5_display);
    al_clear_to_color(al_map_rgb(0, 0, 0));
@@ -1838,6 +1837,16 @@ void misc_draw_screen(int mx, int my)
    {
       al_draw_bitmap(mouse_sprite, (float)mx, (float)my, 0);
    }
+}
+
+// ==================================================================================
+// draw the whole frame and show it
+void misc_draw_screen(int mx, int my)
+{
+   double start_ms = al_get_time() * 1000.0;
+
+   misc_compose_screen(mx, my);
+
    /* DS1EDIT_TEST_SCREENSHOT=<png> (test-only): keep the last --selftest frame,
       the one place the bars and panels can be looked at by a test. */
    if (glb_ds1edit.cmd_line.selftest_frames > 0)

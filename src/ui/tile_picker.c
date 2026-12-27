@@ -1,4 +1,5 @@
 #include "structs.h"
+#include "misc.h"
 #include "ui/compat.h"
 #include "ui/edit_window.h"
 #include "ui/tile_picker.h"
@@ -617,6 +618,18 @@ static int tp_find_hovered_bt(int ds1_idx, int cx, int cy, BUT_TYP_E * out_butto
    return -1;
 }
 
+/* Wait, with the popup gone from the screen, until the right button is up. The
+   main loop opens the popup for as long as the button is held, so a cancelled
+   popup would come straight back. */
+static void tp_wait_right_release(void)
+{
+   while ((a5_mouse_b & 2) && !a5_display_closed)
+   {
+      misc_draw_screen(a5_mouse_x, a5_mouse_y);
+      al_rest(0.01);
+      input_pump();
+   }
+}
 
 int tile_picker_popup_run(int ds1_idx, int cx, int cy,
                            int screen_x, int screen_y)
@@ -715,8 +728,9 @@ int tile_picker_popup_run(int ds1_idx, int cx, int cy,
                        : popup_y + 4;
       int best_idx = -1;
 
-      a5_get_mouse_state(&a5_ms_state);
-      al_get_keyboard_state(&a5_kb_state);
+      /* Pump, not poll: a key press left in the queue reaches the main loop
+         afterwards, where the Escape that cancelled this popup quits. */
+      input_pump();
       mx = al_get_mouse_state_axis(&a5_ms_state, 0);
       my = al_get_mouse_state_axis(&a5_ms_state, 1);
 
@@ -746,8 +760,8 @@ int tile_picker_popup_run(int ds1_idx, int cx, int cy,
       }
       hover_idx = best_idx;
 
-      /* Draw popup background on top of current backbuffer */
-      al_set_target_backbuffer(a5_display);
+      /* Draw popup background on top of a fresh frame */
+      misc_compose_screen(mx, my);
       al_draw_filled_rectangle((float)popup_x, (float)popup_y,
                                 (float)(popup_x + popup_w),
                                 (float)(popup_y + popup_h),
@@ -788,12 +802,16 @@ int tile_picker_popup_run(int ds1_idx, int cx, int cy,
       /* Right-button release or Escape exits loop */
       if (!al_mouse_button_down(&a5_ms_state, 2))
          menu_done = 1;
-      if (al_key_down(&a5_kb_state, ALLEGRO_KEY_ESCAPE))
+      if (key_hit(KEY_ESC) || a5_display_closed)
       {
-         hover_idx = -1;  /* cancel */
+         hover_idx = -1; /* cancel */
          menu_done = 1;
+         tp_wait_right_release();
       }
    }
+
+   /* The main loop checks for Escape later in this same pass. */
+   input_suppress_held();
 
    /* On release: if hover_idx valid, set brush AND place it */
    if (hover_idx >= 0)

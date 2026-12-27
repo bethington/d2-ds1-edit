@@ -1450,8 +1450,8 @@ void interfac_user_handler(int start_ds1_idx)
                         menu_sel = 1; /* Delete permanently */
                   }
 
-                  /* Draw the popup over current frame, scaled like the panel */
-                  al_set_target_backbuffer(a5_display);
+                  /* Draw the popup over a fresh frame, scaled like the panel */
+                  misc_compose_screen(a5_mouse_x, a5_mouse_y);
                   ui_begin(&menu_saved);
                   al_draw_filled_rectangle((float)menu_x, (float)menu_y,
                                            (float)(menu_x + menu_w), (float)(menu_y + menu_h), mc_bg);
@@ -1506,12 +1506,15 @@ void interfac_user_handler(int start_ds1_idx)
                      menu_done = 1;
                   }
                   /* Right-click or Escape cancels */
-                  if (mouse_hit(2) ||
-                      al_key_down(&a5_kb_state, ALLEGRO_KEY_ESCAPE))
+                  if (mouse_hit(2) || key_hit(KEY_ESC))
                   {
                      menu_done = 1;
                   }
                }
+
+               /* The Escape that closed this menu mustn't also quit: the main
+                  loop checks for it later in this same pass. */
+               input_suppress_held();
             }
          }
 
@@ -2791,8 +2794,9 @@ void interfac_user_handler(int start_ds1_idx)
          }
       }
 
-      // right mouse button
-      if (old_mouse_b & 2)
+      // right mouse button, unless a window close has just been accepted: the
+      // popup it opens would hold the editor open until the button came up
+      if ((old_mouse_b & 2) && !done)
       {
          if (glb_ds1edit.mode == MOD_T)
          {
