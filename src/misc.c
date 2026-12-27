@@ -1304,64 +1304,6 @@ void misc_search_walk_infos(int ds1_idx, int x, int y, UBYTE *dsttable)
 }
 
 // ==========================================================================
-// load a file from mpq
-//    first try in the mod directory, if not found in the 1st mpq it can
-int misc_load_mpq_file(char *filename, char **buffer, long *buf_len, int output)
-{
-   int i, entry, max;
-
-   // convert slash ('/') to backslash ('\\')
-   // seems the mpq library expect backslash and not slash as directory separator
-   strcpy(glb_ds1edit.strtmp, filename);
-   max = strlen(glb_ds1edit.strtmp);
-   for (i = 0; i < max; i++)
-   {
-      if (glb_ds1edit.strtmp[i] == '/')
-         glb_ds1edit.strtmp[i] = '\\';
-   }
-
-   // 1st try in mod directory
-   for (i = 0; i < MAX_MOD_DIR; i++)
-   {
-      entry = mod_load_in_mem(
-          glb_config.mod_dir[i],
-          glb_ds1edit.strtmp,
-          (void **)buffer,
-          buf_len,
-          output);
-      if (entry != -1)
-      {
-         if (output)
-            printf(", found in %s\n", glb_config.mod_dir[i]);
-         return entry;
-      }
-   }
-
-   // 2nd try, in a mpq
-   for (i = 0; i < MAX_MPQ_FILE; i++)
-   {
-      if (glb_mpq_struct[i].is_open != FALSE)
-      {
-         glb_mpq = &glb_mpq_struct[i];
-         entry = mpq_batch_load_in_mem(
-             glb_ds1edit.strtmp,
-             (void **)buffer,
-             buf_len,
-             output);
-         if (entry != -1)
-         {
-            if (output)
-               printf(", found in %s\n", glb_config.mpq_file[i]);
-            return entry;
-         }
-      }
-   }
-
-   // not found
-   return -1;
-}
-
-// ==========================================================================
 // return the column number of a txt file, given its name
 int misc_get_txt_column_num(RQ_ENUM txt_idx, char *col_name)
 {

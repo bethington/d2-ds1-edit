@@ -400,8 +400,21 @@ void editpath_draw(int ds1_idx, int mx, int my, int mb, long tx, long ty)
       editpath_init(ds1_idx);
 
    // selected object
-   if (pwin->obj_idx != -1)
-      pobj = & glb_ds1[ds1_idx].obj[pwin->obj_idx];
+   if ((pwin->obj_idx >= 0) && (pwin->obj_idx < glb_ds1[ds1_idx].obj_num))
+      pobj = &glb_ds1[ds1_idx].obj[pwin->obj_idx];
+   else
+   {
+      // no object to edit (none selected, or it was removed during the edit):
+      // leave path editing, so no click below can reach a missing object
+      pwin->obj_idx = -1;
+      pwin->mode = PEM_NONE;
+      pwin->obj_dirty = FALSE;
+      for (i = 0; i < PEB_MAX; i++)
+      {
+         if (i != PEB_SETACTION)
+            pwin->button[i].show = FALSE;
+      }
+   }
 
    // process the current mode
    if (pwin->mode)
@@ -658,7 +671,7 @@ a5_textprintf(glb_ds1edit.screen_buff, font,
 */
 
    // if invalid object index, empty window
-   if ((pwin->obj_idx < 0) || (pwin->obj_idx >= glb_ds1[ds1_idx].current_obj_max))
+   if (pobj == NULL)
       return;
 
    // draw path datas

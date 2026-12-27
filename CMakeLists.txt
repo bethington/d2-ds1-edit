@@ -239,6 +239,7 @@ set(SOURCES
     src/core/dt1_draw.c
     src/core/dt1_decode.c
     src/core/cof.c
+    src/core/resource_load.c
     src/core/animdata.c
     src/core/animdata_math.c
     src/core/dcc.c

@@ -122,3 +122,13 @@ endif()
 ds1edit_visual_test(test_export_progress ALLEGRO SOURCES test_export_progress.c
     ${_core}/export_progress.c ${_vsup} ${_vglobals})
 ds1edit_visual_add_test(export_progress test_export_progress)
+
+# --- archive lookup and the object animation loader --------------------------
+ds1edit_visual_test(test_resource_load ALLEGRO SOURCES test_resource_load.c
+    ${_core}/resource_load.c ${_vglobals})
+ds1edit_visual_add_test(resource_load test_resource_load)
+
+ds1edit_visual_test(test_cof_load ALLEGRO SOURCES test_cof_load.c
+    ${_core}/cof.c ${_core}/compose_cof.c ${_core}/dc6.c ${_core}/dcc.c
+    ${_core}/index_frame.c ${_core}/palette.c ${_vsup} ${_vglobals})
+ds1edit_visual_add_test(cof_load test_cof_load)

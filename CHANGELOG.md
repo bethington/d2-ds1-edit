@@ -191,6 +191,15 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 - **DCC frames too large for the direction box are refused in the frame header.** A width of `0xFFFFFFFF` wrapped a 32-bit `long` to an empty frame box and got past the direction box check on the Windows build; huge widths, heights and offsets at the end of the 32-bit range now fail there.
 - **`--selftest` no longer fails healthy runs on a busy machine.** The frame-time rule that backs up the MEMORY-bitmap draw guard compared the mean *wall* time of a frame with 250 ms. With parallel test lanes, frames waited seconds for a core (act1_town at 1:8: about 50 ms of CPU per frame, 200 ms to several seconds of wall time), and roughly one windowed GPU run in 150 exited 1 with nothing wrong. The rule now uses the main thread's CPU time per frame, which a host under load does not inflate; the direct MEMORY-bitmap guard is unchanged. The selftest summary and `--selftest-report` JSON now include it (`frame cpu ms avg`, `frame_cpu_ms_avg`).
 
+- **A damaged COF no longer crashes the editor.** The object animation loader used a
+  COF's layer, frame and direction counts without checking them against the file, so a
+  truncated or corrupt one from a mod could read or write out of bounds, or divide by
+  zero. The file is now checked first and skipped. A COF that names a layer twice no
+  longer leaks the first copy's frames.
+- **Path editing with no object no longer crashes.** If the object was removed while
+  its path was being edited, the next click used it anyway. Path editing now ends.
+- **Archive file names that are too long are refused** instead of overrunning a buffer.
+
 - **Hotkeys match their exact modifiers.** **Ctrl+N** no longer also toggles night mode, **Ctrl+Shift+N** no longer does either, and **Ctrl+S** no longer scrolls the map.
 
 - **Closing the window during the "saved" message no longer quits without asking.**
