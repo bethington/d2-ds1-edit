@@ -197,6 +197,15 @@ class HappyPath(NativeSmokeBase):
         shots = [a for c in runner.calls for a in c["cmd"] if a.startswith("--selftest-shot=")]
         self.assertTrue(shots and all(" " in s for s in shots))
 
+    def test_a_relative_extraction_path_is_launched_by_its_absolute_one(self):
+        # The process runs inside the extraction, where a relative path means nothing.
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.base)
+        _, runner = self.run_smoke(root=self.root.relative_to(self.base))
+        for call in runner.calls:
+            self.assertTrue(os.path.isabs(call["cmd"][0]), call["cmd"][0])
+            self.assertTrue(os.path.isabs(call["cwd"]), call["cwd"])
+
     def test_extraction_is_left_without_our_ini(self):
         self.run_smoke()
         self.assertFalse((self.root / "Ds1edit.ini").exists())

@@ -532,7 +532,8 @@ def run_native_smoke(extracted_root: Path, profile: dict, out_dir: Path, *,
         raise SmokeError("unknown or empty case selection %r" % (only,))
     runner = runner or subprocess.run
     base_env = dict(os.environ if environ is None else environ)
-    extracted_root = Path(extracted_root)
+    # Absolute: the editor runs with the extraction as its working directory.
+    extracted_root = Path(os.path.abspath(extracted_root))
     out_dir = Path(out_dir)
     if out_dir.exists():
         raise SmokeError("out_dir %s already exists; it must be fresh" % out_dir)
