@@ -158,7 +158,8 @@ class Build(unittest.TestCase):
         job = self.jobs["windows"] if "windows" in self.jobs else self.jobs[next(
             j for j, p in self.PLATFORM_JOBS.items() if p == "windows-x86")]
         run = step(job, "Collect the probes")["run"]
-        for name in ("test_ds1_reference_probe", "test_palette_reference_probe"):
+        for name in ("test_ds1_reference_probe", "test_palette_reference_probe",
+                     "test_visual_reference_probe", "test_lookup_reference_probe"):
             self.assertIn(name, run)
         self.assertNotIn("candidate/evidence", run)
         up = [s["with"] for s in steps(job) if "upload-artifact" in str(s.get("uses"))]
@@ -176,13 +177,15 @@ class Build(unittest.TestCase):
                     plat = call[call.index("--platform") + 1]
                     self.assertIn(plat, CI.ALL)
 
-    def test_replay_case_path_is_where_the_palette_replay_writes_it(self):
+    def test_replay_case_paths_are_where_the_replays_write_them(self):
         cmake = (REPO / "test" / "cmake" / "equivalence.cmake").read_text(encoding="utf-8")
         self.assertIn('"${CMAKE_CURRENT_BINARY_DIR}/equivalence/palette-nearest-113c"', cmake)
         for job_name in self.PLATFORM_JOBS:
             call = ci_evidence_calls(step(self.jobs[job_name], "Emit CI evidence")["run"])[0]
-            self.assertEqual(call[call.index("--replay-case") + 1],
-                             "build/test/equivalence/palette-nearest-113c/case.json")
+            given = [call[i + 1] for i, t in enumerate(call) if t == "--replay-case"]
+            self.assertEqual(given, ["build/test/equivalence/%s/case.json" % i for i in (
+                "palette-nearest-113c", "decoders-113c", "visual-values-113c")])
+        self.assertIn('"${CMAKE_CURRENT_BINARY_DIR}/equivalence/${id}"', cmake)
 
     def test_sanitizer_job_records_identity_and_uploads_its_evidence(self):
         job = self.jobs["sanitizers"]

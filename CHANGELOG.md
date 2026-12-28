@@ -86,6 +86,9 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 
 ### Fixed
 
+- **Animations with an empty frame open.** A DCC file with a frame of zero width
+  or height failed to decode. The editor now skips such a frame, as the game does.
+
 - **A macOS package built on a Mac no longer carries a `._` twin of every file.**
   macOS gives every file a `com.apple.provenance` attribute that cannot be
   removed, and CPack stored each file's attributes as an AppleDouble `._` entry,

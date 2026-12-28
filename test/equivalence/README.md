@@ -98,6 +98,43 @@ and archive hashes, no assets) generated from the local 1.13c directory.
 `lod-113c` d2-fleet member after the live `D2CMP.dll` `.text` section and the
 function bytes matched the baseline.
 
+## Decoders and lookups (`decoders-113c`, `visual-values-113c`)
+
+`original_cases.py` holds both comparisons: the authored inputs, the recipes and
+the replay.
+
+| Entry | The game is asked | The editor answers with |
+| --- | --- | --- |
+| `decoders-113c` | to decode every authored DCC direction (D2CMP `0x140a0`) and draw every DCC and DC6 frame (`0x11780`) on a cleared buffer | `dcc_decode_indices`, `dc6_decode_indices` (`test_visual_reference_probe`) |
+| `visual-values-113c` | which tile a map cell shows (D2Common `0x68b90`) and an animation's frames and speed (`0x41ef0`), from tables made for the test | `fprop/sprop/wprop_2_block`, `animdata_get_cof_info_quiet` (`test_lookup_reference_probe`) |
+
+The contracts list what is not compared: malformed files, bottom-up DCC frames,
+flipped DC6 frames, a literal colour 0, the DT1 decoder, the choice between
+variants of a tile, and how dark a shadow is drawn (`SHADOW_LEVEL_FROM_SHADE`).
+
+The recordings (`contracts/*-original.json`, `fixtures/*-capture.json`) come only
+from the game, with one command on a machine that has a d2-fleet member at the
+title screen:
+
+```sh
+export D2FLEET_TOKEN=...   # read from the environment, never stored
+python -m scripts.equivalence.original_capture record \
+  --fleet-root ../d2-fleet --host <host> --port <port>
+```
+
+It first checks that both DLLs are the identified ones, writes nothing unless
+everything worked, and refuses if the game answers the same inputs otherwise than
+a committed recording. It records the palette again too: the gate accepts live
+results only from the d2-fleet transport the recordings were made with, so all of
+them must come from one. Commit the files it writes; configuring the build again
+then adds the CTests `equivalence_decoders_replay` and
+`equivalence_visual_values_replay`, and `ci_evidence` reports their results.
+
+Record again after changing the inputs or a recipe, or when d2-fleet's
+`reimpl/prove.py` changes. Until a recording exists, only the `*_rehearsal` CTests
+run: they compare the editor with the authored answers and say nothing about the
+game.
+
 ## Commands
 
 Replay (portable):
@@ -180,7 +217,8 @@ command-line ones lists their options.
 | Module | Lane | Purpose |
 | --- | --- | --- |
 | `contracts.py`, `compare.py`, `replay.py` | portable | Contract schemas, case comparison, recorded replay (see above) |
-| `baseline.py`, `capture_palette.py`, `fleet_adapter.py` | local / live | Corpus manifest, fresh original-game capture through a d2-fleet member (`D2FLEET_TOKEN`) |
+| `original_cases.py` | portable | Inputs, recipes and replay of the decoder and lookup comparisons |
+| `baseline.py`, `capture_palette.py`, `original_capture.py`, `fleet_adapter.py` | local / live | Corpus manifest, fresh original-game capture through a d2-fleet member (`D2FLEET_TOKEN`) |
 | `ds1_reference.py`, `ds1_cases.py`, `ds1_sweep.py` | local corpus | Original-game DS1 loader reference (D2Common 1.13c), map snapshots, and the sweep that reads and resaves every catalogued vanilla DS1 through the editor's reader and checked writer (needs `mpyq` and a 1.13c install). Last run: all 2 276 read and resave cleanly, 2 238 identical to the original loader; the other 38 were the out-of-bounds-object drop that is being fixed, so re-run to confirm |
 | `decoder_cases.py`, `export_cases.py`, `visual_values.py` | portable | Authored fixtures and independent expectations for DCC/DC6, PNG/APNG exports, palette, tile-key and AnimData behaviour |
 | `adversarial.py` | portable | Deterministic malformed-input campaigns against the C probes (CTest `adversarial_core`; 6 717 cases found and fixed a DCC sub-stream overrun and two DT1 32-bit wraparounds) |

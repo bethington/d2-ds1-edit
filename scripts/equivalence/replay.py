@@ -33,9 +33,11 @@ if __package__ in (None, ""):  # pragma: no cover
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from scripts.equivalence import compare as CMP
     from scripts.equivalence import contracts as C
+    from scripts.equivalence import original_cases as O
 else:
     from . import compare as CMP
     from . import contracts as C
+    from . import original_cases as O
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROBE_TIMEOUT_S = 60
@@ -171,7 +173,15 @@ def _run_palette_nearest(contract, capture, probe_cmd, out_dir: Path, inputs_roo
     return [{"id": i, "output": outputs[i]} for i in cap_ids]
 
 
+def _run_original_cases(contract, capture, probe_cmd, out_dir: Path, inputs_root: Path):
+    try:
+        return O.replay_vectors(contract, capture, probe_cmd, out_dir, inputs_root)
+    except O.ReplayFailure as exc:
+        raise ReplayUnavailable(str(exc))
+
+
 ADAPTERS = {"palette-nearest": _run_palette_nearest}
+ADAPTERS.update({s.kind: _run_original_cases for s in O.SPECS.values()})
 
 
 # ---------------------------------------------------------------------------

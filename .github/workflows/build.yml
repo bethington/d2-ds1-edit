@@ -184,6 +184,8 @@ jobs:
             --junit ctest-junit.xml --source-identity source-identity.json \
             --manifest candidate/candidate-windows-x86.json \
             --replay-case build/test/equivalence/palette-nearest-113c/case.json \
+            --replay-case build/test/equivalence/decoders-113c/case.json \
+            --replay-case build/test/equivalence/visual-values-113c/case.json \
             --out candidate/evidence/ci-windows-x86.json
           ls -l candidate/evidence
 
@@ -203,7 +205,8 @@ jobs:
       - name: Collect the probes for the local lanes
         run: |
           mkdir -p probes
-          for name in test_ds1_reference_probe test_palette_reference_probe; do
+          for name in test_ds1_reference_probe test_palette_reference_probe \
+                      test_visual_reference_probe test_lookup_reference_probe; do
             exe=$(find build/test -name "$name.exe" -not -path "*/CMakeFiles/*")
             [ "$(echo "$exe" | wc -l)" = 1 ] && [ -f "$exe" ] || { echo "::error::expected one $name.exe, found: $exe"; exit 1; }
             cp "$exe" probes/
@@ -293,6 +296,8 @@ jobs:
             --junit ctest-junit.xml --source-identity source-identity.json \
             --manifest candidate/candidate-linux-x86_64.json \
             --replay-case build/test/equivalence/palette-nearest-113c/case.json \
+            --replay-case build/test/equivalence/decoders-113c/case.json \
+            --replay-case build/test/equivalence/visual-values-113c/case.json \
             --out candidate/evidence/ci-linux-x86_64.json
           ls -l candidate/evidence
 
@@ -571,6 +576,8 @@ jobs:
             --junit ctest-junit.xml --source-identity source-identity.json \
             --manifest candidate/candidate-macos-arm64.json \
             --replay-case build/test/equivalence/palette-nearest-113c/case.json \
+            --replay-case build/test/equivalence/decoders-113c/case.json \
+            --replay-case build/test/equivalence/visual-values-113c/case.json \
             --out candidate/evidence/ci-macos-arm64.json
           ls -l candidate/evidence
 

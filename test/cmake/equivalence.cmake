@@ -41,3 +41,47 @@ else()
         ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 endif()
 set_tests_properties(equivalence_palette_replay PROPERTIES LABELS portable TIMEOUT 120)
+
+# The decoders and the table lookups (scripts/equivalence/original_cases.py).
+#
+# *_rehearsal  replays the authored answers: the comparison itself works. It
+#              says nothing about the game.
+# *_replay     compares with the answers recorded from the original 1.13c game.
+#              Registered once original_capture.py has written the recording.
+add_test(NAME equivalence_lookup_probe_usage COMMAND test_lookup_reference_probe)
+set_tests_properties(equivalence_lookup_probe_usage PROPERTIES
+    WILL_FAIL TRUE LABELS portable TIMEOUT 30)
+
+function(ds1edit_original_comparison id slug probe)
+    if(NOT Python3_Interpreter_FOUND)
+        return()
+    endif()
+    string(REPLACE "-" "_" _name "${slug}")
+    add_test(NAME equivalence_${_name}_rehearsal
+        COMMAND ${Python3_EXECUTABLE} -m scripts.equivalence.original_cases rehearse
+            --id ${id} --probe "$<TARGET_FILE:${probe}>"
+            --work "${CMAKE_CURRENT_BINARY_DIR}/equivalence/${id}-rehearsal"
+        WORKING_DIRECTORY "${_ds1_eq_root}")
+    set(_tests equivalence_${_name}_rehearsal)
+
+    set(_contract "${_ds1_eq_dir}/contracts/${slug}-original.json")
+    set(_capture "${_ds1_eq_dir}/fixtures/${slug}-capture.json")
+    if(EXISTS "${_contract}" AND EXISTS "${_capture}")
+        add_test(NAME equivalence_${_name}_replay
+            COMMAND ${Python3_EXECUTABLE} -m scripts.equivalence.replay
+                --contract "${_contract}"
+                --baseline "${_ds1_eq_dir}/fixtures/palette-nearest-baseline.json"
+                --capture "${_capture}"
+                --probe "$<TARGET_FILE:${probe}>"
+                --out-dir "${CMAKE_CURRENT_BINARY_DIR}/equivalence/${id}"
+                --build-config "$<CONFIG>"
+                --compiler "${CMAKE_C_COMPILER_ID}-${CMAKE_C_COMPILER_VERSION}"
+            WORKING_DIRECTORY "${_ds1_eq_root}")
+        list(APPEND _tests equivalence_${_name}_replay)
+    endif()
+    set_tests_properties(${_tests} PROPERTIES LABELS portable TIMEOUT 120
+        ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
+endfunction()
+
+ds1edit_original_comparison(decoders-113c decoders test_visual_reference_probe)
+ds1edit_original_comparison(visual-values-113c visual-values test_lookup_reference_probe)

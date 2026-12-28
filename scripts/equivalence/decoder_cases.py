@@ -204,6 +204,9 @@ def encode_dcc_direction(frames, compression_flag=2, force_equal=()):
 
     force_equal: (frame, cell_index) pairs that are written as "equal cell"
     whatever their pixels -- used to author the clear-on-size-change rule.
+    A frame without a surface (width or height 0) has no cells.
+    compression_flag bit 1 adds the equal-cell stream; bit 0 the encoding-type
+    stream, and then every second cell gives its colours as raw 8-bit codes.
     Returns (bytes, expected_frames) where expected frames are the direction
     box sized results a correct decoder returns.
     """
@@ -231,22 +234,25 @@ def encode_dcc_direction(frames, compression_flag=2, force_equal=()):
         "xoffset": width_code(hdr_vals["xoffset"], True),
         "yoffset": width_code(hdr_vals["yoffset"], True),
         "optional": 0,
-        "coded": 0,
     }
 
     eq = BitWriter()
     pm = BitWriter()
+    et = BitWriter()
+    rp = BitWriter()
     pcd1 = BitWriter()
     pcd2 = BitWriter()
     dir_buf = [0] * (bw * bh)
     last = {}                       # buffer cell -> (x0, y0, w, h)
     expected = []
+    coded = []                      # each frame's length as DC6 scanlines
 
     for fi, fr in enumerate(frames):
         frm = [0] * (bw * bh)
         fx0, fy0 = fr.origin_x, fr.origin_y
-        cols = split_cells(fx0, fr.width, xmin)
-        rows = split_cells(fy0, fr.height, ymin)
+        surface = fr.width > 0 and fr.height > 0
+        cols = split_cells(fx0, fr.width, xmin) if surface else []
+        rows = split_cells(fy0, fr.height, ymin) if surface else []
         ci = 0
         for (y0, h) in rows:
             for (x0, w) in cols:
@@ -284,16 +290,27 @@ def encode_dcc_direction(frames, compression_flag=2, force_equal=()):
                     has_zero = 0 in cell_codes
                     if len(nonzero) > 4 or (has_zero and len(nonzero) > 3):
                         raise ValueError("cell has more than four colours")
+                    raw = False
+                    if compression_flag & 1:
+                        raw = len(et) % 2 == 0
+                        et.put(1 if raw else 0, 1)
                     prev = 0
                     for c in nonzero:
+                        if raw:
+                            rp.put(c, 8)
+                            prev = c
+                            continue
                         d = c - prev
                         while d >= 15:
                             pcd1.put(15, 4)
                             d -= 15
                         pcd1.put(d, 4)
                         prev = c
-                    if len(nonzero) < 4:
-                        pcd1.put(0, 4)      # repeat of the last code: stop
+                    if len(nonzero) < 4:    # repeat of the last code: stop
+                        if raw:
+                            rp.put(prev, 8)
+                        else:
+                            pcd1.put(0, 4)
                     val = list(reversed(nonzero)) + [0] * (4 - len(nonzero))
                     if val[0] != val[1]:
                         nb = 1 if val[1] == val[2] else 2
@@ -308,33 +325,47 @@ def encode_dcc_direction(frames, compression_flag=2, force_equal=()):
                 ci += 1
         expected.append(Frame([frm[y * bw:(y + 1) * bw] for y in range(bh)],
                               xmin, ymin, fr.direction, fr.frame))
+        x0, y0 = fx0 - xmin, fy0 - ymin
+        coded.append(len(dc6_encode_rows(
+            [frm[(y0 + y) * bw + x0:(y0 + y) * bw + x0 + fr.width]
+             for y in range(fr.height)])))
 
+    # The game re-encodes every decoded frame as DC6 scanlines and stops if the
+    # length is not the header's, so both sizes have to be right for it. It
+    # writes 0x20 header bytes, the scanlines and 3 spare bytes for frame 0 and
+    # for every other frame that has a surface.
+    codes["coded"] = width_code(coded, False)
+    outsize = sum(0x23 + n for i, (fr, n) in enumerate(zip(frames, coded))
+                  if i == 0 or (fr.width and fr.height))
     bs = BitWriter()
-    bs.put(0, 32)                               # outsize_coded (unused)
+    bs.put(outsize, 32)
     bs.put(compression_flag, 2)
     for key in ("variable0", "width", "height", "xoffset", "yoffset",
                 "optional", "coded"):
         bs.put(codes[key], 4)
-    for fr, w_, h_, xo, yo in zip(frames, hdr_vals["width"], hdr_vals["height"],
-                                  hdr_vals["xoffset"], hdr_vals["yoffset"]):
+    for w_, h_, xo, yo, cb in zip(hdr_vals["width"], hdr_vals["height"],
+                                  hdr_vals["xoffset"], hdr_vals["yoffset"], coded):
         bs.put(0, WIDTH_TABLE[codes["variable0"]])
         bs.put(w_, WIDTH_TABLE[codes["width"]])
         bs.put(h_, WIDTH_TABLE[codes["height"]])
         bs.put(xo, WIDTH_TABLE[codes["xoffset"]])
         bs.put(yo, WIDTH_TABLE[codes["yoffset"]])
         bs.put(0, WIDTH_TABLE[codes["optional"]])
-        bs.put(0, WIDTH_TABLE[codes["coded"]])
+        bs.put(cb, WIDTH_TABLE[codes["coded"]])
         bs.put(0, 1)                            # bottom_up = 0 (top-down)
     if compression_flag & 2:
         bs.put(len(eq), 20)
     bs.put(len(pm), 20)
     if compression_flag & 1:
-        raise ValueError("encoding-type streams are not authored here")
+        bs.put(len(et), 20)
+        bs.put(len(rp), 20)
     for i in range(256):
         bs.put(1 if i in code_of else 0, 1)
     if compression_flag & 2:
         bs.extend(eq)
     bs.extend(pm)
+    bs.extend(et)
+    bs.extend(rp)
     bs.extend(pcd1)
     bs.extend(pcd2)
     return bs.to_bytes(), expected
@@ -527,6 +558,78 @@ def build_cases():
     cases.append({"id": "dcc.empty_direction", "kind": "dcc", "file": "dcc_empty_dir.dcc",
                   "bytes": data, "direction": ALL_DIRECTIONS, "expected": exp,
                   "features": ["empty_direction"]})
+
+    # Frames without a surface: no cells, so nothing is read for them from the
+    # cell bitstreams. A decoder that gives them a cell loses its place.
+    p0 = _f("""
+        RRRRBB
+        RRRRBB
+        GGGGYY
+        GGGGYY
+        GGGGYY
+    """, -2, -6)
+    void = Frame([], -2, -6, 0, 1)
+    p2 = _f("""
+        RRRRBB
+        RRRRWB
+        GGGGYY
+        GGGGYY
+        GGGGYY
+    """, -2, -6, 0, 2)
+    narrow = Frame([[], []], 0, -5, 0, 3)
+    p4 = _f("""
+        RRRRBB
+        RRRRBB
+        GGGGYY
+        GGGGYY
+        GGGGYY
+    """, -2, -6, 0, 4)
+    # More than one cell each: the game loses a one-cell frame that follows an
+    # empty first frame, so that layout has no defined answer to compare with.
+    q = [Frame([], 1, 1, 1, 0)] + [_f("""
+        PKPKPK
+        KPKPKP
+    """, 1, 1, 1, f) for f in range(1, 5)]
+    data, exp = dcc_build([([p0, void, p2, narrow, p4], 2, ()), (q, 2, ())])
+    cases.append({"id": "dcc.empty_frames", "kind": "dcc", "file": "dcc_empty_frames.dcc",
+                  "bytes": data, "direction": ALL_DIRECTIONS, "expected": exp,
+                  "features": ["empty_first_frame", "empty_middle_frame",
+                               "zero_width_frame", "equal_cells"]})
+
+    # One pixel left over after the last full cell joins that cell: five wide,
+    # five high, and (second frame) one after a short first cell.
+    m0 = _f("""
+        RRRRRBBBB
+        RRRRRBBBB
+        RRRRRBBBB
+        RRRRRBBBB
+        RRRRRBBBK
+    """, 0, 0, 0, 0)
+    m1 = _f("""
+        GG
+        YG
+        GG
+    """, 3, 1, 0, 1)
+    m2 = _f("""
+        W...B
+        .W.B.
+        ..K..
+        .B.W.
+        B...W
+    """, 4, 0, 0, 2)
+    data, exp = dcc_build([([m0, m1, m2], 2, ())])
+    cases.append({"id": "dcc.one_pixel_cells", "kind": "dcc", "file": "dcc_one_pixel.dcc",
+                  "bytes": data, "direction": 0, "expected": exp,
+                  "features": ["cell_merge", "unaligned_frame_box", "changed_cells"]})
+
+    # Cells whose colours are raw codes, with and without an equal-cell stream.
+    data, exp = dcc_build([
+        ([f0, f1, f2], 3, ()),
+        ([Frame(f.rows, 20, 7, 1, i) for i, f in enumerate((w0, w1, w0))], 1, ())])
+    cases.append({"id": "dcc.raw_cells", "kind": "dcc", "file": "dcc_raw_cells.dcc",
+                  "bytes": data, "direction": ALL_DIRECTIONS, "expected": exp,
+                  "features": ["compression_flag_1", "compression_flag_3", "raw_pixels",
+                               "equal_cells", "four_colour_cells"]})
     return cases
 
 

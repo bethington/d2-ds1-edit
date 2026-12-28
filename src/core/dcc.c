@@ -679,6 +679,15 @@ int dcc_prepare_frame_cells(DCC_S * dcc, int d, int f)
    frame_w = frame->box.width;
    frame_h = frame->box.height;
 
+   // a frame without a surface has no cells at all, so it consumes nothing
+   // from the cell bitstreams (same as the game)
+   if ((frame_w <= 0) || (frame_h <= 0))
+   {
+      frame->nb_cells_w = 0;
+      frame->nb_cells_h = 0;
+      return 0;
+   }
+
    // width (in # of pixels) in 1st column
    w = 4 - ((frame->box.xmin - dir->box.xmin) % 4);
    

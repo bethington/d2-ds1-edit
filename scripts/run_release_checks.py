@@ -15,7 +15,8 @@ Needs: Python 3.9+, git, and the GitHub CLI (`gh auth login` done once).
 What it runs
     corpus     every map in the game read, saved and read again    (Windows only)
     visual     six map renders against the reviewed images         (Windows only)
-    live       the running game's own map loader and palette search
+    live       the running game's own map loader, palette search, sprite
+               decoder and table lookups
                (Windows only; needs a d2-fleet member, see --fleet-root)
     selftest   the packaged editor opens and draws real maps
     perf       map opening, map switching, decoding, export, shutdown
@@ -37,6 +38,11 @@ REPO = "bethington/d2-ds1-edit"
 WINDOWS_GAME = r"F:\D2VersionChanger\VersionChanger\LoD\1.13c"
 STEPS = ("corpus", "visual", "live", "selftest", "perf")
 WINDOWS_ONLY = ("corpus", "visual", "live")
+# Compared with recordings of the original: gate entry, file name, what, probe.
+RECORDED = (
+    ("decoders-113c", "decoders", "sprites", "test_visual_reference_probe"),
+    ("visual-values-113c", "visual-values", "tiles and animation speeds", "test_lookup_reference_probe"),
+)
 ARCHIVES = ("patch_d2.mpq", "d2exp.mpq", "d2data.mpq", "d2char.mpq")
 
 # Runs inside the candidate's checkout, with its own modules.
@@ -258,9 +264,23 @@ def live(a, run, py, src, probes, manifest_path, out, evidence, notes):
                  "--inputs", "test/equivalence/fixtures/palette-nearest-inputs.json",
                  "--out", capture] + member, cwd=src)
     if not rc:
-        run("Compare the colours", convert + ["palette", "--candidate", manifest_path, "--capture", capture,
-                                              "--probe", probes / "test_palette_reference_probe.exe",
-                                              "--out", out / "live-cases"], cwd=src)
+        run("Compare the colours",
+            convert + ["replay", "--id", "palette-nearest-113c", "--candidate", manifest_path,
+                       "--capture", capture, "--probe", probes / "test_palette_reference_probe.exe",
+                       "--out", out / "live-cases"], cwd=src)
+    for cid, slug, what, probe in RECORDED:
+        if not (Path(src) / "test/equivalence/fixtures" / (slug + "-capture.json")).is_file():
+            notes.append("live: %s has no recording in this build, so it is not checked. Make one "
+                         "with scripts/equivalence/original_capture.py record" % cid)
+            continue
+        capture = out / (slug + "-capture.json")
+        rc, _ = run("Ask the game for %s" % what,
+                    [py, "-m", "scripts.equivalence.original_capture", "capture", "--id", cid,
+                     "--out", capture] + member, cwd=src)
+        if not rc:
+            run("Compare %s" % what,
+                convert + ["replay", "--id", cid, "--candidate", manifest_path, "--capture", capture,
+                           "--probe", probes / (probe + ".exe"), "--out", out / "live-cases"], cwd=src)
     run("Load saved maps with the game's own loader",
         [py, "-m", "scripts.equivalence.ds1_reference", "--build-matrix", "--baseline", identity, "--probe",
          probes / "test_ds1_reference_probe.exe", "--out-dir", out / "loader"] + member, cwd=src)

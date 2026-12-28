@@ -117,8 +117,8 @@ candidate), **missing** (no case emitted).
 | `visual.core.{act1_town,act1_cave,act2_desert,act3_jungle,act4_fortress,act5_town}` | corpus / win; baseline | one pinned render each | D task 4 | missing (the golden runner's `ds1edit.golden/1` results carry no candidate or baseline identity and are not accepted; five of six previously mismatched; diagnosed 2026-10-22: act1_town, act2_desert, act3_jungle and act4_fortress differ only through the intentional tile-rarity variant selection fix in `misc_check_tiles_conflicts`, whose old references encode the old defect, and act5_town's reference was made with a PD2 mod overlay; references NOT regenerated, proposal in `tmp/visual-diagnosis/`) |
 | `visual.representative` | corpus / win; baseline | act1-act5, dt1-isometric, dt1-rle, dt1-animation, dcc, dc6, palette-act, palette-transparency, animdata, cof-priority, cof-blend, compose-offsets, export-png, export-apng | D task 4 | not run for a candidate; `render_cases run --ci-evidence` |
 | `dc6.rle.basic`, `dc6.multi_direction`, `dc6.clip_and_zero_copy`, `dcc.single_frame`, `dcc.sequence`, `dcc.no_equal_cells`, `dcc.empty_direction` | portable / all three | authored frames | D task 2 | missing (`decoder_cases verify` reports its own dicts, not `ds1edit.case/1`) |
-| `visual-values-113c` | portable / all three; contract+baseline+adapter | tile keys, AnimData, palette | D task 1 | missing |
-| `decoders-113c` | portable / all three; contract+baseline+adapter | original decoder frames | D task 2 | missing |
+| `visual-values-113c` | portable / all three; contract+baseline+adapter | tile keys, AnimData, palette | D task 1 | replay built (`equivalence_visual_values_replay`); needs the recording, `original_capture record` |
+| `decoders-113c` | portable / all three; contract+baseline+adapter | original decoder frames | D task 2 | replay built (`equivalence_decoders_replay`); needs the recording, `original_capture record` |
 | `export.images` | portable / all three | export-png, export-apng, delays, transparency, cancellation | D task 3 | missing |
 | `control.visual-values-113c.seven-bit-mask`, `control.decoders-113c.wrong-origin`, `control.decoders-113c.dropped-delta-reuse`, `control.compose.priority-reversal`, `control.export.wrong-delay` | portable / win | control detected | D | missing |
 
@@ -126,9 +126,9 @@ candidate), **missing** (no case emitted).
 
 | Case ID | Lane / platforms | Owner | Status |
 | --- | --- | --- | --- |
-| `palette-nearest-113c` | live / win; contract+baseline+adapter | B | not run for a candidate; a new `capture_palette` capture, then `local_cases palette` (replaying the committed capture is the portable lane) |
-| `visual-values-113c` | live / win | D task 1 | missing: no replay adapter or capture exists |
-| `decoders-113c` | live / win | D task 2 | missing: no replay adapter or capture exists |
+| `palette-nearest-113c` | live / win; contract+baseline+adapter | B | not run for a candidate; a new `capture_palette` capture, then `local_cases replay --id palette-nearest-113c` (replaying the committed capture is the portable lane) |
+| `visual-values-113c` | live / win | D task 1 | not run for a candidate; needs the recording first |
+| `decoders-113c` | live / win | D task 2 | not run for a candidate; needs the recording first |
 | `ds1-113c` | live / win (shared with R3) | C task 4 | see R3 |
 
 ### R7. Malformed input, failed saves, sanitizer
