@@ -392,13 +392,18 @@ class Refusals(NativeSmokeBase):
 class DisplayAccess(unittest.TestCase):
     """A desktop's X server asks for a cookie the isolated HOME does not have."""
 
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="ds1edit owned ")
+        self.addCleanup(tmp.cleanup)
+        self.owned = Path(tmp.name)
+
     def env(self, **base):
-        return N._owned_env("linux-x86_64", Path("/owned"), {}, base)
+        return N._owned_env("linux-x86_64", self.owned, {}, base)
 
     def test_the_cookie_file_is_passed_on(self):
         env = self.env(DISPLAY=":0", XAUTHORITY="/run/cookie", HOME="/home/u")
         self.assertEqual("/run/cookie", env["XAUTHORITY"])
-        self.assertEqual("/owned", env["HOME"])
+        self.assertEqual(str(self.owned), env["HOME"])
 
     def test_the_default_cookie_is_found_in_the_real_home(self):
         with tempfile.TemporaryDirectory() as home:
