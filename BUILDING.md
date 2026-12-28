@@ -426,6 +426,7 @@ reviewed record qualifies. To cut a release (details in
 ```bash
 # 1. a green build.yml run on the release commit (note its run ID)
 # 2. run the local lanes (corpus, live, native, performance) -> a directory of ds1edit.case/1
+python scripts/run_release_checks.py --game-dir <1.13c install>     # once per platform
 # 3. from a clean checkout of that commit:
 python -m scripts.equivalence.release_record --run-id <RUN> --version X.Y.Z \
     --waivers waivers.json --evidence-dir <LOCAL_LANES_DIR> --out release/qualification/

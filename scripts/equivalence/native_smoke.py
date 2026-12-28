@@ -245,9 +245,14 @@ def _owned_env(plat: str, home: Path, extra: dict, base: dict) -> dict:
                     "XDG_CACHE_HOME": os.path.join(home, ".cache"),
                     "TMPDIR": tmp, "LANG": "C"})
         # Display variables are declared pass-throughs, not inherited defaults.
-        for k in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"):
+        for k in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY"):
             if base.get(k):
                 env[k] = base[k]
+        # X finds its cookie through HOME when XAUTHORITY is unset, and HOME is ours.
+        cookie = os.path.join(base.get("HOME") or "", ".Xauthority")
+        if env.get("DISPLAY") and "XAUTHORITY" not in env and base.get("HOME") \
+                and os.path.isfile(cookie):
+            env["XAUTHORITY"] = cookie
         dirs = [env["XDG_CONFIG_HOME"], env["XDG_DATA_HOME"], env["XDG_CACHE_HOME"], tmp]
     for d in dirs:
         os.makedirs(d, exist_ok=True)

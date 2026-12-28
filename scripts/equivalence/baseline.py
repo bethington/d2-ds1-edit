@@ -394,6 +394,20 @@ def build_baseline(game_dir: Path, extra_names: list[str], reader_factory=None, 
     return C.seal(baseline)
 
 
+def sibling_names(game_dir: Path, reader_factory=None) -> list[str]:
+    """Every name the archives' own listfiles give, for one that has none
+    (1.13c's ``Patch_D2.mpq``)."""
+    names = set()
+    for _, path in archive_identities(Path(game_dir)):
+        r = (reader_factory or default_reader_factory)(path)
+        try:
+            if r.has("(listfile)"):
+                names.update(r.namelist())
+        finally:
+            _close(r)
+    return sorted(names)
+
+
 def read_extra_names(path: Path | None) -> list[str]:
     if not path:
         return []
@@ -405,12 +419,16 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m scripts.equivalence.baseline")
     ap.add_argument("--game-dir", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
-    ap.add_argument("--extra-names", type=Path)
+    names = ap.add_mutually_exclusive_group()
+    names.add_argument("--extra-names", type=Path)
+    names.add_argument("--sibling-names", action="store_true",
+                       help="try every archive's listed names in the archive without a listfile")
     ap.add_argument("--scope", choices=("corpus", "identity"), default="corpus")
     ap.add_argument("--require-complete", action="store_true")
     a = ap.parse_args(argv)
     try:
-        b = build_baseline(a.game_dir, read_extra_names(a.extra_names),
+        extra = sibling_names(a.game_dir) if a.sibling_names else read_extra_names(a.extra_names)
+        b = build_baseline(a.game_dir, extra,
                            scope=a.scope, require_complete=a.require_complete)
     except BaselineError as exc:
         print("baseline: FAIL: %s" % exc, file=sys.stderr)

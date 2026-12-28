@@ -124,15 +124,15 @@ Local corpus manifest (writes under `tmp/`, which is gitignored):
 python -m pip install --user -r test/equivalence/requirements-local.txt
 python tools/d2mpq.py selfcheck --version "<1.13c directory>"
 python -m scripts.equivalence.baseline --game-dir "<1.13c directory>" \
-  --extra-names tmp/equivalence/extra-names-113c.txt \
+  --sibling-names \
   --out tmp/equivalence/baseline-corpus-113c.json
 python -m scripts.equivalence.baseline --game-dir "<1.13c directory>" \
   --scope identity --out tmp/equivalence/baseline-identity-113c.json
 ```
 
-`--extra-names` supplies names for `Patch_D2.mpq`, which has no `(listfile)`;
-use the union of the sibling archives' listfiles. Without it the manifest
-records the limitation and patch-only members cannot be enumerated.
+`--sibling-names` tries the union of the archives' listfiles in `Patch_D2.mpq`,
+which has none (`--extra-names FILE` reads names from a file). Without it the
+manifest records the limitation and patch-only members cannot be enumerated.
 
 Live capture (only on an idle member dedicated to testing):
 
@@ -185,6 +185,7 @@ command-line ones lists their options.
 | `decoder_cases.py`, `export_cases.py`, `visual_values.py` | portable | Authored fixtures and independent expectations for DCC/DC6, PNG/APNG exports, palette, tile-key and AnimData behaviour |
 | `adversarial.py` | portable | Deterministic malformed-input campaigns against the C probes (CTest `adversarial_core`; 6 717 cases found and fixed a DCC sub-stream overrun and two DT1 32-bit wraparounds) |
 | `render_cases.py` | local corpus | Pinned-input map renders for the golden comparison (`profiles/visual-core.json`) |
+| `local_cases.py` | local corpus / live | Turns the corpus, DS1 loader and palette reports into release-gate cases bound to a candidate |
 | `benchmarks.py` | local | Repeated-workload timing records; comparisons stay unreviewed until a maintainer reviews a budget. Refuses instrumented builds |
 | `coverage_report.py` | CI / local | Aggregates `gcov --json-format` or `llvm-cov export` output; partial coverage is reported, never counted as covered |
 | `package_check.py`, `native_smoke.py` | package | Inspect a CPack archive, and run the *extracted* executable (help, no-game start-up, selftest, platform start-up) |

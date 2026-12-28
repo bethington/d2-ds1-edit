@@ -394,6 +394,15 @@ def load_transport(fleet_root: Path):
     return mod, hashlib.sha256(data).hexdigest()
 
 
+def approved_adapter(contract: dict, transport_sha256: str) -> dict:
+    """The adapter record a session has for *contract* over an approved transport."""
+    return {"name": ADAPTER_NAME, "version": ADAPTER_VERSION,
+            "abi_recipe_digest": contract["reference"]["abi_recipe_digest"],
+            "recipe_kind": RECIPE_KIND,
+            "transport": "d2-fleet reimpl/prove.py Member",
+            "transport_sha256": transport_sha256}
+
+
 class LoaderSession:
     """One member; the shipped loader, verified before every use."""
 
@@ -981,6 +990,8 @@ def main(argv=None) -> int:
         else:
             bad += r["status"] != "pass"
     summary = {"contract_digest": contract["digest"], "counts": counts,
+               "probe_sha256": _sha_file(args.probe),
+               "adapter": session.adapter_record() if session else None,
                "member": session.member_info if session else None,
                "loader_calls": session.calls if session else 0,
                "unavailable_reason": None if session else why,

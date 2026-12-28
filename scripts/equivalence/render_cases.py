@@ -582,8 +582,31 @@ def run_case(profile, pdigest, bound, assets, cdef, candidate, game_dir,
                 actual_sha=cmp["actual_sha256"], coverage=cov)
 
 
+def ci_results(evidence: dict, profile: dict, source_state: dict, platform: str) -> list:
+    """The CTests ``external_features`` names, from a candidate's CI evidence.
+
+    CI's ``portable.ctest`` case lists every test of the job and passes only when
+    all of them ran and passed, so a listed test passed when that case did.
+    """
+    if evidence.get("schema") != Q.CASE_SET_SCHEMA or evidence.get("platform") != platform:
+        raise ProfileError("not the CI evidence of a %s candidate" % platform)
+    suite = [c for c in evidence["cases"] if c.get("id") == "portable.ctest"]
+    if len(suite) != 1:
+        raise ProfileError("the CI evidence has no portable.ctest case")
+    suite = suite[0]
+    got = ((suite["provenance"].get("candidate") or {}).get("source_state") or {})
+    if got.get("source_state_digest") != source_state.get("source_state_digest"):
+        raise ProfileError("the CI evidence is for other source than this checkout")
+    ran = set(suite["coverage"].get("tests") or []) - set(
+        suite["coverage"].get("local_only_skipped") or [])
+    ids = {i for v in profile.get("external_features", {}).values() for i in v}
+    return [{"id": i, "status": suite["status"], "success_outcome": "pass"}
+            for i in sorted(ids) if i.startswith("ctest.") and i[len("ctest."):] in ran]
+
+
 def aggregate_case(profile, pdigest, bound, results, platform,
-                   external_results: Optional[list] = None) -> dict:
+                   external_results: Optional[list] = None,
+                   candidate_prov: Optional[dict] = None) -> dict:
     """Pass only when every required feature has an executed passing case."""
     passing = {r["id"] for r in results if r["status"] == "pass"}
     executed = {r["id"] for r in results if r["status"] not in ("not_run", "unavailable")}
@@ -624,13 +647,20 @@ def aggregate_case(profile, pdigest, bound, results, platform,
         "actual_sha256": C.payload_sha256(sorted(
             [r["id"], r["status"]] for r in results)),
         "coverage": {"features": covered,
+                     "features_covered": sorted(f for f, ok in covered.items() if ok),
+                     "distinct_inputs_compared": len({
+                         baseline_asset_key(i["path"]) for c in profile["cases"]
+                         if c["id"] in passing for i in c["inputs"]}),
                      "cases_selected": len(profile["cases"]),
                      "cases_executed": len(executed),
                      "cases_passed": len(passing)},
         "failures": failures + [{"kind": "case_" + r["status"], "path": r["id"]}
                                 for r in results if r["status"] != "pass"],
-        "provenance": {"candidate": ({"source_state": dict(bound["source_state"])}
-                                     if bound["source_state"] else {}),
+        "provenance": {"candidate": dict(
+                           candidate_prov or {},
+                           **({"source_state": dict(bound["source_state"])}
+                              if bound["source_state"] else {})),
+                       "external": sorted(ext_pass),
                        "reference": {"profile": profile["id"],
                                      "corpus_baseline_digest":
                                          bound["corpus_baseline_digest"]}},
@@ -694,8 +724,14 @@ def render_cases(profile: dict, baseline: dict, candidate: Path, out_dir: Path,
                                  failures=[{"kind": "internal", "stage": "process",
                                             "detail": f"{type(e).__name__}: {e}"}],
                                  input_sha=_input_payload(profile, cdef)))
+    exe = {"sha256": sha256_file(candidate) if candidate.is_file() else None,
+           "path": str(candidate)}
     results.append(aggregate_case(profile, pdigest, bound, results, platform,
-                                  external_results))
+                                  external_results, {"executable": exe}))
+    agg_dir = out_dir / "cases" / profile["aggregate_case"]
+    agg_dir.mkdir(parents=True, exist_ok=True)
+    (agg_dir / "case.json").write_text(json.dumps(results[-1], indent=2, sort_keys=True),
+                                       encoding="utf-8")
     (out_dir / "results.json").write_text(json.dumps(results, indent=2, sort_keys=True),
                                           encoding="utf-8")
     return results
@@ -743,6 +779,9 @@ def main(argv=None) -> int:
     r.add_argument("--out-dir", required=True, type=Path)
     r.add_argument("--platform", default=DEFAULT_PLATFORM)
     r.add_argument("--only", action="append")
+    r.add_argument("--ci-evidence", type=Path,
+                   help="the candidate's evidence/ci-<platform>.json: proves the features "
+                        "covered by unit tests, without which the aggregate stays partial")
     v = sub.add_parser("validate")
     v.add_argument("--profile", required=True, type=Path)
     a = ap.parse_args(argv)
@@ -753,9 +792,12 @@ def main(argv=None) -> int:
             print(f"{profile['id']}: {len(profile['cases'])} cases, valid")
             return 0
         baseline = C.load_baseline(a.baseline)
+        state = {"source_state_digest": Q.source_state_digest(REPO_ROOT)}
+        external = ci_results(C.load_json_object(a.ci_evidence), profile, state, a.platform) \
+            if a.ci_evidence else None
         results = render_cases(profile, baseline, a.candidate, a.out_dir,
                                game_dir=a.game_dir, platform=a.platform,
-                               only=a.only)
+                               only=a.only, external_results=external, source_state=state)
     except (ProfileError, C.ValidationError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

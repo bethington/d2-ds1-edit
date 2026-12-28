@@ -10,6 +10,7 @@
  * ds1_free() released, without a debug CRT or a sanitizer. Allocations made
  * by other translation units are not tracked and are not counted.
  */
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,6 +75,7 @@ static int trk_dt1_del(int i)
 #undef dt1_del
 
 #include "unity/unity.h"
+#include "editor/objects.h"
 #include "support/editor_test_state.h"
 #include "support/ds1_fixture.h"
 #include "support/test_tmp.h"
@@ -226,6 +228,67 @@ void test_ds1_act_at_the_top_of_the_range_is_act_5(void)
    TEST_ASSERT_EQUAL_INT(0, s_live_n);
 }
 
+/* The description index of an object, for an act/type/id read from a file. */
+static int desc_of(int act, int type, int id)
+{
+   OBJ_S obj;
+   int desc_idx;
+
+   memset(&obj, 0, sizeof(obj));
+   obj.type = type;
+   obj.id = id;
+   glb_ds1[0].act = act;
+   glb_ds1[0].obj = &obj;
+   editobj_make_obj_desc(0, 0);
+   desc_idx = obj.desc_idx;
+   glb_ds1[0].obj = NULL;
+   glb_ds1[0].act = 0;
+   return desc_idx;
+}
+
+/* An object id outside its act's range belongs to a neighbouring act. The act
+ * was counted down one at a time in an int, and a header act near INT32_MIN
+ * made it overflow (libFuzzer, UBSan). */
+void test_object_description_lookup_does_not_overflow_the_act(void)
+{
+   OBJ_DESC_S desc[4];
+
+   memset(desc, 0, sizeof(desc));
+   desc[0].act = 1;
+   desc[0].type = 1;
+   desc[0].id = 99;
+   desc[1].act = 3;
+   desc[1].type = 1;
+   desc[1].id = 0;
+   desc[2].act = INT_MAX;
+   desc[2].type = 1;
+   desc[2].id = 0;
+   desc[3].act = INT_MIN;
+   desc[3].type = 1;
+   desc[3].id = 0;
+   glb_ds1edit.obj_desc = desc;
+   glb_ds1edit.obj_desc_num = 4;
+
+   TEST_ASSERT_EQUAL_INT(0, desc_of(1, 1, 99));   /* listed as it is */
+   TEST_ASSERT_EQUAL_INT(0, desc_of(2, 1, -1));   /* one act back */
+   TEST_ASSERT_EQUAL_INT(0, desc_of(3, 1, -101)); /* two acts back */
+   TEST_ASSERT_EQUAL_INT(1, desc_of(2, 1, 100));  /* one act on */
+   TEST_ASSERT_EQUAL_INT(1, desc_of(4, 1, -100)); /* an exact multiple */
+   TEST_ASSERT_EQUAL_INT(-1, desc_of(2, 1, 5));
+
+   TEST_ASSERT_EQUAL_INT(3, desc_of(INT_MIN + 1, 1, -100));
+   TEST_ASSERT_EQUAL_INT(-1, desc_of(INT_MIN + 1, 1, -200));
+   TEST_ASSERT_EQUAL_INT(-1, desc_of(INT_MAX, 1, 100));
+   TEST_ASSERT_EQUAL_INT(-1, desc_of(INT_MIN, 1, INT_MIN));
+
+   glb_config.nb_type1_per_act = 0; /* from Ds1edit.ini */
+   TEST_ASSERT_EQUAL_INT(-1, desc_of(1, 1, -1));
+   glb_config.nb_type1_per_act = 100;
+
+   glb_ds1edit.obj_desc = NULL;
+   glb_ds1edit.obj_desc_num = 0;
+}
+
 int main(int argc, char **argv)
 {
    pkgc_test_filter = argc > 1 ? argv[1] : NULL;
@@ -236,5 +299,6 @@ int main(int argc, char **argv)
    PKGC_RUN(test_rejected_map_leaves_no_allocation_and_an_empty_slot);
    PKGC_RUN(test_ds1_layer_size_check_does_not_overflow);
    PKGC_RUN(test_ds1_act_at_the_top_of_the_range_is_act_5);
+   PKGC_RUN(test_object_description_lookup_does_not_overflow_the_act);
    return UNITY_END();
 }

@@ -154,6 +154,17 @@ class Build(unittest.TestCase):
                 self.assertLess(names.index("Emit CI evidence"),
                                 names.index("Smoke-test the packaged editor"))
 
+    def test_the_probes_of_the_local_lanes_are_uploaded_apart_from_the_candidate(self):
+        job = self.jobs["windows"] if "windows" in self.jobs else self.jobs[next(
+            j for j, p in self.PLATFORM_JOBS.items() if p == "windows-x86")]
+        run = step(job, "Collect the probes")["run"]
+        for name in ("test_ds1_reference_probe", "test_palette_reference_probe"):
+            self.assertIn(name, run)
+        self.assertNotIn("candidate/evidence", run)
+        up = [s["with"] for s in steps(job) if "upload-artifact" in str(s.get("uses"))]
+        self.assertIn({"name": "probes-windows-x86", "path": "probes/*",
+                       "if-no-files-found": "error"}, up)
+
     def test_ci_evidence_flags_are_ones_the_tool_accepts(self):
         for job_name in list(self.PLATFORM_JOBS) + ["sanitizers", "coverage"]:
             for s in steps(self.jobs[job_name]):

@@ -43,9 +43,11 @@ if __package__ in (None, ""):  # pragma: no cover - direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from scripts.equivalence import contracts as C
     from scripts.equivalence import qualify as Q
+    from scripts.equivalence import ds1_reference as R
 else:
     from . import contracts as C
     from . import qualify as Q
+    from . import ds1_reference as R
 
 PLATFORMS = ("windows-x86", "linux-x86_64", "macos-arm64")
 #: Artifacts of the instrumented Linux jobs that carry ds1edit.case-set/1 files.
@@ -103,6 +105,10 @@ class GhClient:
 # Reference identities
 # ---------------------------------------------------------------------------
 
+#: The gate entry and the id of the contract that proves it.
+LOADER_ENTRY, LOADER_CONTRACT = "ds1-113c", "ds1-loader-113c"
+
+
 def build_reference(root) -> dict:
     """``candidate.reference`` from the committed contracts and captures.
 
@@ -113,11 +119,15 @@ def build_reference(root) -> dict:
     """
     root = Path(root)
     contracts, adapters, baselines = {}, {}, set()
+    loader, transports = None, set()
     for f in sorted((root / "test" / "equivalence" / "contracts").glob("*.json")):
         obj = _try_json(f)
         if isinstance(obj, dict) and obj.get("schema") == "ds1edit.contract/1" \
                 and isinstance(obj.get("digest"), str):
             contracts[obj["id"]] = obj["digest"]
+            if obj["id"] == LOADER_CONTRACT:
+                loader = obj
+                contracts[LOADER_ENTRY] = obj["digest"]
             if isinstance(obj.get("baseline_digest"), str):
                 baselines.add(obj["baseline_digest"])
     for f in sorted((root / "test" / "equivalence" / "fixtures").glob("*capture*.json")):
@@ -125,8 +135,15 @@ def build_reference(root) -> dict:
         if isinstance(obj, dict) and obj.get("schema") == "ds1edit.capture/1" \
                 and isinstance(obj.get("adapter_digest"), str):
             adapters[obj["contract_id"]] = obj["adapter_digest"]
+            transports.add((obj.get("adapter") or {}).get("transport_sha256"))
             if isinstance(obj.get("baseline_digest"), str):
                 baselines.add(obj["baseline_digest"])
+    # The DS1 loader comparison has no committed capture. Its adapter is made of
+    # reviewed parts: the contract's recipe, over the transport of the captures.
+    transports.discard(None)
+    if loader and len(transports) == 1:
+        adapters[LOADER_ENTRY] = C.payload_sha256(
+            R.approved_adapter(loader, transports.pop()))
     if len(baselines) > 1:
         raise C.ValidationError("committed contracts name different baselines: %s; pass "
                                 "--reference to choose" % ", ".join(sorted(baselines)))
