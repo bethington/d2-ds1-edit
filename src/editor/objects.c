@@ -1,6 +1,9 @@
 /* Derived from win_ds1edit by Paul Siramy (originally editobj.c).
  * See NOTICE at the repository root for attribution and license status. */
 
+#include <limits.h>
+#include <stdint.h>
+
 #include "structs.h"
 #include "misc.h"
 #include "error.h"
@@ -402,7 +405,8 @@ void editobj_draw_obj_lab(int ds1_idx, int is_shadow)
 // search the description index of 1 object of 1 ds1, given its Type & Id
 void editobj_make_obj_desc(int ds1_idx, int obj_idx)
 {
-   int act, type, id, i, * nb_type_per_act_ptr;
+   int act, type, id, i, per_act;
+   int64_t acts, new_act;
 
 
    act  = glb_ds1[ds1_idx].act;
@@ -427,27 +431,32 @@ void editobj_make_obj_desc(int ds1_idx, int obj_idx)
 
    // swap act/id according to object type
    if (type == 1)
-      nb_type_per_act_ptr = & glb_config.nb_type1_per_act;
+      per_act = glb_config.nb_type1_per_act;
    else if (type == 2)
-      nb_type_per_act_ptr = & glb_config.nb_type2_per_act;
+      per_act = glb_config.nb_type2_per_act;
    else // shouldn't happen
+      per_act = 0;
+
+   // (per_act comes from Ds1edit.ini: 0 or less has no act to move to)
+   if (per_act <= 0)
    {
       glb_ds1[ds1_idx].obj[obj_idx].desc_idx = -1;
       return;
    }
 
-   while (id < 0)
+   // Move to the act that holds this id. act and id come from the file and can
+   // be any 32-bit value, so the new act is computed in 64 bits.
+   acts = id / per_act;
+   if (id % per_act < 0)
+      acts--;
+   new_act = (int64_t)act + acts;
+   if ((new_act < INT_MIN) || (new_act > INT_MAX))
    {
-      // object of precedent act
-      act--;
-      id += (* nb_type_per_act_ptr);
+      glb_ds1[ds1_idx].obj[obj_idx].desc_idx = -1;
+      return;
    }
-   while (id >= (* nb_type_per_act_ptr))
-   {
-      // object of next act
-      act++;
-      id -= (* nb_type_per_act_ptr);
-   }
+   act = (int)new_act;
+   id = (int)(id - acts * per_act);
 
    // search again with these new Act / Id
    for (i=0; i < glb_ds1edit.obj_desc_num; i++)
