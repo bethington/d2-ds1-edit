@@ -132,6 +132,13 @@ class BaselineTests(unittest.TestCase):
         src = withx["enumeration"]["sources"][0]
         self.assertEqual(src["supplementary_resolved"], 1)
 
+    def test_sibling_names_are_every_listed_name(self):
+        names = B.sibling_names(self.game, self.factory)
+        self.assertIn("data\\global\\excel\\LvlTypes.txt", names)
+        self.assertNotIn("(listfile)", names)
+        a = self.asset(self.build(names), "data\\global\\excel\\lvltypes.txt")
+        self.assertEqual("Patch_D2.mpq", a["archive"])
+
     def test_unreadable_listfile_is_a_limit_and_blocks_required_corpus(self):
         self.contents["d2data.mpq"].broken = True
         b = self.build()

@@ -86,17 +86,17 @@ candidate), **missing** (no case emitted).
 
 | Case ID | Lane / platforms | Owner | Status |
 | --- | --- | --- | --- |
-| `corpus.baseline.manifest` | corpus / win; baseline; complete accounting | B | missing (a local baseline manifest exists under `tmp/equivalence/`, but no case result) |
-| `corpus.ds1.read-all` | corpus / win; baseline; complete accounting | C task 4 | missing |
-| `corpus.ds1.assets-resolved` | corpus / win; baseline; complete accounting | C task 4/5 | missing |
+| `corpus.baseline.manifest` | corpus / win; baseline; complete accounting | B | not run for a candidate; emitted by `local_cases corpus` |
+| `corpus.ds1.read-all` | corpus / win; baseline; complete accounting | C task 4 | not run for a candidate; `ds1_sweep`, then `local_cases corpus` |
+| `corpus.ds1.assets-resolved` | corpus / win; baseline; complete accounting | C task 4/5 | not run for a candidate; `ds1_sweep`, then `local_cases corpus` |
 
 ### R3. DS1 version/feature matrix and game-side writer features
 
 | Case ID | Lane / platforms | Coverage dimension | Owner | Status |
 | --- | --- | --- | --- | --- |
 | `ds1.format.matrix` | portable / all three | versions v2-v10, v12-v16, v18, optional-tail | C task 1 | missing |
-| `ds1-113c` | live / win; contract+baseline+adapter | tile-layers, orientations, objects, paths, groups-tags, format-upgrade, edited-values | C task 4 | missing |
-| `control.ds1-113c.omitted-field`, `control.ds1-113c.wrong-layer-order` | live / win | control detected | C task 4 | missing |
+| `ds1-113c` | live / win; contract+baseline+adapter | tile-layers, orientations, objects, paths, groups-tags, format-upgrade, edited-values | C task 4 | not run for a candidate; `ds1_reference --build-matrix`, then `local_cases ds1` |
+| `control.ds1-113c.omitted-field`, `control.ds1-113c.wrong-layer-order` | live / win | control detected | C task 4 | not run for a candidate; same run as `ds1-113c` |
 
 ### R4. Editing, undo, isolation, backup, temporary save, redirection, write failure
 
@@ -115,7 +115,7 @@ candidate), **missing** (no case emitted).
 | Case ID | Lane / platforms | Coverage dimension | Owner | Status |
 | --- | --- | --- | --- | --- |
 | `visual.core.{act1_town,act1_cave,act2_desert,act3_jungle,act4_fortress,act5_town}` | corpus / win; baseline | one pinned render each | D task 4 | missing (the golden runner's `ds1edit.golden/1` results carry no candidate or baseline identity and are not accepted; five of six previously mismatched; diagnosed 2026-10-22: act1_town, act2_desert, act3_jungle and act4_fortress differ only through the intentional tile-rarity variant selection fix in `misc_check_tiles_conflicts`, whose old references encode the old defect, and act5_town's reference was made with a PD2 mod overlay; references NOT regenerated, proposal in `tmp/visual-diagnosis/`) |
-| `visual.representative` | corpus / win; baseline | act1-act5, dt1-isometric, dt1-rle, dt1-animation, dcc, dc6, palette-act, palette-transparency, animdata, cof-priority, cof-blend, compose-offsets, export-png, export-apng | D task 4 | missing |
+| `visual.representative` | corpus / win; baseline | act1-act5, dt1-isometric, dt1-rle, dt1-animation, dcc, dc6, palette-act, palette-transparency, animdata, cof-priority, cof-blend, compose-offsets, export-png, export-apng | D task 4 | not run for a candidate; `render_cases run --ci-evidence` |
 | `dc6.rle.basic`, `dc6.multi_direction`, `dc6.clip_and_zero_copy`, `dcc.single_frame`, `dcc.sequence`, `dcc.no_equal_cells`, `dcc.empty_direction` | portable / all three | authored frames | D task 2 | missing (`decoder_cases verify` reports its own dicts, not `ds1edit.case/1`) |
 | `visual-values-113c` | portable / all three; contract+baseline+adapter | tile keys, AnimData, palette | D task 1 | missing |
 | `decoders-113c` | portable / all three; contract+baseline+adapter | original decoder frames | D task 2 | missing |
@@ -126,10 +126,10 @@ candidate), **missing** (no case emitted).
 
 | Case ID | Lane / platforms | Owner | Status |
 | --- | --- | --- | --- |
-| `palette-nearest-113c` | live / win; contract+baseline+adapter | B | missing (a historical live capture exists; replaying it is the portable lane, not live revalidation of this candidate) |
-| `visual-values-113c` | live / win | D task 1 | missing |
-| `decoders-113c` | live / win | D task 2 | missing |
-| `ds1-113c` | live / win (shared with R3) | C task 4 | missing |
+| `palette-nearest-113c` | live / win; contract+baseline+adapter | B | not run for a candidate; a new `capture_palette` capture, then `local_cases palette` (replaying the committed capture is the portable lane) |
+| `visual-values-113c` | live / win | D task 1 | missing: no replay adapter or capture exists |
+| `decoders-113c` | live / win | D task 2 | missing: no replay adapter or capture exists |
+| `ds1-113c` | live / win (shared with R3) | C task 4 | see R3 |
 
 ### R7. Malformed input, failed saves, sanitizer
 

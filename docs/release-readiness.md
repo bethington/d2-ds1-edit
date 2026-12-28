@@ -65,13 +65,13 @@ Waivers are per release and only cover entries that never ran
 
 | Entries | Count | Where they can run |
 | --- | --- | --- |
-| `corpus.*`, `visual.*` | 10 | Windows host with vanilla 1.13c data |
-| `ds1-113c`, R6 live comparisons, `control.ds1-113c.*` | 6 | Windows host with the live game |
+| `corpus.*`, `visual.*` | 10 | Windows host with vanilla 1.13c data (`scripts/run_release_checks.py`) |
+| `ds1-113c`, `control.ds1-113c.*`, `palette-nearest-113c` (live) | 4 | Windows host with a d2-fleet 1.13c member (`scripts/run_release_checks.py --fleet-root`) |
 | `native.windows-x86.*` | 4 | Windows host, except `clean-environment` (clean VM) and the two `gui-*` entries (a person) |
 | `perf.*` on Windows | 5 | Windows host |
 | `native.linux-x86_64.*`, `perf.*` on Linux | 9 | Needs a Linux desktop |
 | `native.macos-arm64.*`, `perf.*` on macOS | 10 | Needs a Mac |
-| `visual-values-113c`, `decoders-113c` (portable) | 6 | No replay adapter or capture exists; waive, or build them |
+| `visual-values-113c`, `decoders-113c` (portable and live) | 8 | Nowhere yet: no replay adapter or capture exists; waive, or build them |
 
 ## What was verified (2026-10-22)
 

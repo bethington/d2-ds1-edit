@@ -358,6 +358,53 @@ class RenderCasesTest(unittest.TestCase):
         self.assertEqual("partial", self.by_id(self.w.run(p, external_results=bad))[
             "visual.representative"]["status"])
 
+    def ci(self, status="pass", tests=("dc6_decode",), digest="a" * 64, **cov):
+        return {"schema": Q.CASE_SET_SCHEMA, "platform": "windows-x86", "cases": [{
+            "id": "portable.ctest", "status": status,
+            "coverage": dict({"tests": list(tests)}, **cov),
+            "provenance": {"candidate": {"source_state": {"source_state_digest": digest}}}}]}
+
+    def test_ci_evidence_proves_the_unit_tested_features(self):
+        p = copy.deepcopy(self.w.profile)
+        p["external_features"] = {"dc6": ["ctest.dc6_decode"], "cof-blend": ["ctest.compose"]}
+        state = {"source_state_digest": "a" * 64}
+        def get(ev):
+            return RC.ci_results(ev, p, state, "windows-x86")
+        self.assertEqual([{"id": "ctest.dc6_decode", "status": "pass",
+                           "success_outcome": "pass"}], get(self.ci()))
+        self.assertEqual("mismatch", get(self.ci(status="mismatch"))[0]["status"])
+        self.assertEqual([], get(self.ci(local_only_skipped=["dc6_decode"])))
+        with self.assertRaisesRegex(RC.ProfileError, "other source"):
+            get(self.ci(digest="b" * 64))
+        with self.assertRaisesRegex(RC.ProfileError, "windows-x86"):
+            get(dict(self.ci(), platform="linux-x86_64"))
+
+    def test_the_release_gate_accepts_a_complete_aggregate(self):
+        entry = next(e for e in Q.expand_profile(Q.load_profile(
+            RC.REPO_ROOT / "test/equivalence/profiles/release-core.json"))
+            if e["id"] == "visual.representative")
+        want = entry["coverage"]["features"]
+        p = copy.deepcopy(self.w.profile)
+        p["required_features"] = ["act1", "dt1-rle"] + [
+            f for f in want if f not in ("act1", "dt1-rle")]
+        p["external_features"] = {f: ["ctest.dc6_decode"] for f in p["required_features"][2:]}
+        state = {"source_state_digest": "a" * 64}
+        cand = {"source": state, "platforms": {"windows-x86": {
+            "source": state, "package": {"name": "p", "sha256": "e" * 64},
+            "executables": {"package:ds1edit.exe": sha(self.w.candidate.read_bytes())}}},
+            "reference": {"contracts": {}, "adapters": {}, "baseline_digest":
+                          B.identity_baseline(self.w.baseline)["digest"]}}
+        def codes(ext):
+            agg = self.by_id(self.w.run(p, external_results=ext, source_state=state,
+                                        platform="windows-x86"))["visual.representative"]
+            return [r["code"] for r in Q._evaluate(entry, agg, cand, [], [])]
+        good = RC.ci_results(self.ci(), p, state, "windows-x86")
+        self.assertEqual([], codes(good))
+        self.assertIn("partial", codes(None))
+        written = json.loads((self.w.root / "out/cases/visual.representative/case.json")
+                             .read_text("utf-8"))
+        self.assertEqual("visual.representative", written["id"])
+
     def test_all_selected_but_unexecuted_is_not_run(self):
         res = self.by_id(self.w.run(only=["something.else"]))
         self.assertEqual("not_run", res["visual.core.act1_town"]["status"])

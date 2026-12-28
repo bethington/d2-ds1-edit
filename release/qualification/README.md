@@ -24,7 +24,8 @@ arrive in a metadata-only follow-up commit and the tag can point at that commit.
    comparisons), the native workflows CI can't run (`native.<platform>.*`) and
    the performance baselines (`perf.*`). Run them against exactly the packages and
    executables of that run and collect their `ds1edit.case/1` files in one
-   directory. Entries you cannot produce are either waived (below) or block the
+   directory. `scripts/run_release_checks.py` does this for every automated one;
+   see [Local lanes](#local-lanes). Entries you cannot produce are either waived (below) or block the
    release.
 3. **Waivers (optional).** Write `waivers.json` (below) for the entries a
    maintainer accepts as not run.
@@ -146,7 +147,7 @@ way to release with a required entry unqualified, and it is deliberately narrow.
   a result CI should have produced and did not is a broken job, not a lane the
   maintainer cannot run. A sanitizer failure is a mismatch and can never be
   waived either. Only the local lanes (corpus, live, native, performance) and
-  the two unproven portable comparisons can be waived.
+  the two comparisons without a capture can be waived.
 * **Plain text.** Waiver fields may not contain control characters or line
   breaks; the release notes escape Markdown and HTML in them.
 * **Visible.** `ready` stays true only if every non-waived required entry
@@ -154,6 +155,31 @@ way to release with a required entry unqualified, and it is deliberately narrow.
   per-entry `waived` flag, `totals.*.waived`), and `release.yml` puts a
   **Waived checks** section (case ID, platform, status, reason, reviewer) into
   the draft release notes.
+
+## Local lanes
+
+`python scripts/run_release_checks.py --game-dir <1.13c install>`, once on each
+platform, downloads the candidate, checks out its source in a folder of its own,
+runs the automated lanes and shows what the gate makes of each result. The
+commands it runs, from a clean checkout of the candidate's commit:
+
+| Entries | Commands |
+| --- | --- |
+| `corpus.*` | `baseline --sibling-names`, `ds1_sweep` (no `--limit`), then `local_cases corpus` |
+| `visual.*` | `render_cases run --ci-evidence evidence/ci-windows-x86.json` (the features unit tests prove come from the candidate's own CI evidence) |
+| `ds1-113c`, `control.ds1-113c.*` | `ds1_reference --build-matrix` with a d2-fleet member, then `local_cases ds1` |
+| `palette-nearest-113c` (live) | `capture_palette capture` with a d2-fleet member, then `local_cases palette` |
+| `native.<platform>.selftest` | `native_smoke run --only selftest` |
+| `perf.*` | next section |
+
+`local_cases` refuses (exit 2, nothing written) a checkout that is not the
+candidate's source, a corpus manifest other than the one `visual-core.json`
+pins, a sweep that skipped a map, the committed palette capture, and any probe
+the candidate does not name. Take the two probes from the run's
+`probes-windows-x86` artifact: one you build yourself has another hash.
+Keys the game's own tables name but its archives do not hold are listed in the
+case (`coverage.unresolved_keys`), as is the archive without a listfile; neither
+fails it.
 
 ## Performance lane (`perf.*`)
 
@@ -255,9 +281,10 @@ rename breaks `test_ci_evidence` (every named check must exist), not a release.
 **Required entries no CI test proves**, which therefore stay missing until a
 local lane (or a waiver) supplies them:
 
-* `visual-values-113c` and `decoders-113c` (portable, all platforms): the
-  reference comparison needs a replay adapter and a capture of the original for
-  those contracts; the repository has neither (only palette-nearest has).
+* `visual-values-113c` and `decoders-113c` (portable on all platforms, and live:
+  8 entries): the comparison needs a replay adapter and a capture of the original
+  for those contracts; the repository has neither (only palette-nearest has), so
+  no lane can produce them yet.
 * the local lanes: `corpus.*` (10), `ds1-113c` and the R6 live comparisons plus
   `control.ds1-113c.*` (6), `visual.*` (in the corpus lane), `native.<platform>.*`
   (13: `selftest`, `clean-environment` and the two `gui-*` on every platform,
@@ -311,6 +338,10 @@ Per platform job (`windows-x86`, `linux-x86_64`, `macos-arm64`), after CPack,
   binary is not byte-identical to `bin/ds1edit`;
 - `package-inspection.json` from `package_check` (optional but recommended);
 - `evidence/*.json` from `ci_evidence` (optional; `ds1edit.case-set/1`).
+
+The Windows job also uploads `probes-windows-x86`: `test_ds1_reference_probe`,
+`test_palette_reference_probe` and their DLLs, for the local lanes. It is not
+part of the candidate.
 
 The sanitizer and coverage jobs upload `evidence-linux-sanitizers` and
 `evidence-linux-coverage` (`ds1edit.case-set/1`), which `release_record`

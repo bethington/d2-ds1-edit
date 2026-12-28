@@ -389,6 +389,26 @@ class Refusals(NativeSmokeBase):
             self.run_smoke()
 
 
+class DisplayAccess(unittest.TestCase):
+    """A desktop's X server asks for a cookie the isolated HOME does not have."""
+
+    def env(self, **base):
+        return N._owned_env("linux-x86_64", Path("/owned"), {}, base)
+
+    def test_the_cookie_file_is_passed_on(self):
+        env = self.env(DISPLAY=":0", XAUTHORITY="/run/cookie", HOME="/home/u")
+        self.assertEqual("/run/cookie", env["XAUTHORITY"])
+        self.assertEqual("/owned", env["HOME"])
+
+    def test_the_default_cookie_is_found_in_the_real_home(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertNotIn("XAUTHORITY", self.env(DISPLAY=":0", HOME=home))
+            cookie = Path(home) / ".Xauthority"
+            cookie.write_bytes(b"")
+            self.assertEqual(str(cookie), self.env(DISPLAY=":0", HOME=home)["XAUTHORITY"])
+            self.assertNotIn("XAUTHORITY", self.env(HOME=home))
+
+
 class UserConfigIsolation(NativeSmokeBase):
     def test_user_profile_and_cwd_ini_are_never_consulted(self):
         user_home = self.base / "real user home"

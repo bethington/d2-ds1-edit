@@ -197,6 +197,26 @@ jobs:
             --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
           cp tmp/native-smoke/results/*.json candidate/evidence/
 
+      # The local lanes that need game files read maps with these test probes.
+      # The gate accepts only the binaries this job built (their hashes are in
+      # the manifest), so they are uploaded, apart from the candidate.
+      - name: Collect the probes for the local lanes
+        run: |
+          mkdir -p probes
+          for name in test_ds1_reference_probe test_palette_reference_probe; do
+            exe=$(find build/test -name "$name.exe" -not -path "*/CMakeFiles/*")
+            [ "$(echo "$exe" | wc -l)" = 1 ] && [ -f "$exe" ] || { echo "::error::expected one $name.exe, found: $exe"; exit 1; }
+            cp "$exe" probes/
+            find "$(dirname "$exe")" -maxdepth 1 -name "*.dll" -exec cp {} probes/ ";"
+          done
+          python -c "import hashlib,json,pathlib,sys; m=json.load(open('candidate/candidate-windows-x86.json'))['executables']; sys.exit(any(hashlib.sha256(p.read_bytes()).hexdigest()!=m.get(p.stem) for p in pathlib.Path('probes').glob('*.exe')))"
+          ls -l probes
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probes-windows-x86
+          path: probes/*
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-windows-x86

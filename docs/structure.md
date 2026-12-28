@@ -81,6 +81,7 @@ d2-ds1-edit/
 │
 ├── scripts/                    # Development and test scripts
 │   ├── run_golden_tests.py    # Golden screenshot comparison tests
+│   ├── run_release_checks.py  # Release checks that need Diablo II 1.13c
 │   ├── capture_golden.py      # Generate golden reference images
 │   ├── compare_golden.py      # Compare two screenshots
 │   ├── convert_golden_to_png.py

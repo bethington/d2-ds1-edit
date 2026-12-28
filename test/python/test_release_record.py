@@ -410,6 +410,13 @@ class Reference(unittest.TestCase):
                           "palette-nearest-capture.json").read_text("utf-8"))
         self.assertEqual(ref["adapters"]["palette-nearest-113c"], cap["adapter_digest"])
 
+    def test_the_ds1_loader_contract_answers_to_the_gate_entry(self):
+        ref = RR.build_reference(REPO)
+        contract = json.loads((REPO / "test/equivalence/contracts/ds1-113c.json")
+                              .read_text("utf-8"))
+        self.assertEqual(ref["contracts"]["ds1-113c"], contract["digest"])
+        self.assertRegex(ref["adapters"]["ds1-113c"], r"^[0-9a-f]{64}$")
+
     def test_build_reference_without_contracts_is_empty_not_invented(self):
         d = Path(tempfile.mkdtemp(prefix="ds1edit rr ref "))
         self.addCleanup(shutil.rmtree, d, True)
