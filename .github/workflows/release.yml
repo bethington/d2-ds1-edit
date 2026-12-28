@@ -155,7 +155,7 @@ jobs:
           path: notes
       - run: ls -la dist notes && (cd dist && sha256sum -c SHA256SUMS)
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           files: dist/*
