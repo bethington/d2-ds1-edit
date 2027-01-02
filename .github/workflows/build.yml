@@ -108,9 +108,9 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -214,13 +214,13 @@ jobs:
           done
           python -c "import hashlib,json,pathlib,sys; m=json.load(open('candidate/candidate-windows-x86.json'))['executables']; sys.exit(any(hashlib.sha256(p.read_bytes()).hexdigest()!=m.get(p.stem) for p in pathlib.Path('probes').glob('*.exe')))"
           ls -l probes
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: probes-windows-x86
           path: probes/*
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: candidate-windows-x86
           path: candidate/*
@@ -229,9 +229,9 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -311,7 +311,7 @@ jobs:
             --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
           cp tmp/native-smoke/results/*.json candidate/evidence/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: candidate-linux-x86_64
           path: candidate/*
@@ -323,9 +323,9 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -370,7 +370,7 @@ jobs:
             --junit ctest-junit.xml --source-identity source-identity.json \
             --out evidence-out/ci-sanitizers.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ always() && steps.test.conclusion != 'skipped' }}
         with:
           name: evidence-linux-sanitizers
@@ -383,9 +383,9 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -403,7 +403,7 @@ jobs:
       - name: Fuzz (60 s per harness)
         run: python test/fuzz/run_fuzzers.py --build build-fuzz --seconds 60 --out fuzz-run
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: ${{ failure() }}
         with:
           name: fuzz-crashes
@@ -417,9 +417,9 @@ jobs:
   coverage:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -483,14 +483,14 @@ jobs:
             --out evidence-out/ci-coverage.json \
             || { rc=$?; if [ "$rc" -eq 1 ]; then echo "::warning::coverage.production evidence is unavailable (it can not be waived)"; else exit "$rc"; fi; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage-linux-gcc
           path: coverage/coverage.json
           if-no-files-found: warn
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: evidence-linux-coverage
@@ -500,9 +500,9 @@ jobs:
   macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
@@ -591,7 +591,7 @@ jobs:
             --profile test/equivalence/profiles/native-core.json --out-dir tmp/native-smoke
           cp tmp/native-smoke/results/*.json candidate/evidence/
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: candidate-macos-arm64
           path: candidate/*
