@@ -21,7 +21,9 @@ here invents a pass:
   case ``partial``; if none of them ran it is ``not_run``.
 * ``portable.ctest`` is the whole inventory, ``portable.python-unittest`` the
   ``py_*`` suites with the counts printed by ``unittest`` itself.
-* ``palette-nearest-113c`` is the replay's own case, re-attested to this job.
+* ``replay`` rules (``palette-nearest-113c``, and the comparisons of
+  ``original_cases`` that have a recording) are the replay's own case,
+  re-attested to this job.
 * Entries that no CI test proves are listed in :data:`UNPROVEN` and stay
   missing; the local lanes (corpus, live, native, performance) are never
   claimed.
@@ -47,9 +49,11 @@ from xml.etree import ElementTree
 if __package__ in (None, ""):  # pragma: no cover - direct script execution
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from scripts.equivalence import contracts as C
+    from scripts.equivalence import original_cases as O
     from scripts.equivalence import qualify as Q
 else:
     from . import contracts as C
+    from . import original_cases as O
     from . import qualify as Q
 
 TOOL = "ci_evidence/1"
@@ -60,6 +64,7 @@ LINUX = ("linux-x86_64",)
 Check = namedtuple("Check", "kind test name")
 TestResult = namedtuple("TestResult", "name status output")
 Context = namedtuple("Context", "platform source manifest repo_root replay_case")
+Context.__doc__ = "replay_case: one replay's case, or a list of them."
 
 
 # ---------------------------------------------------------------------------
@@ -298,23 +303,20 @@ RULES = (
     _rule("coverage.production", LINUX, lane="sanitizer", job="coverage", type="coverage"),
 )
 
+# The comparisons with a recording of the original are replayed like the palette.
+RULES += tuple(_rule(s.id, ALL, _ct(s.ctest), type="replay", exe=s.probe)
+               for s in O.SPECS.values() if s.recorded())
+
 #: Required portable/sanitizer entries no CI test proves. They are never
 #: emitted, so they stay "missing" until a local lane supplies them.
 UNPROVEN = {
-    "visual-values-113c": (
-        "portable replay against the captured original needs a replay adapter and "
-        "capture for the visual-values contract; the repository has neither (only "
-        "palette-nearest has one), so no CI test proves it"),
-    "decoders-113c": (
-        "portable replay against the captured original needs a replay adapter and "
-        "capture for the decoders contract; the repository has neither (the "
-        "authored decoder fixtures prove dc6.*/dcc.*, not this reference "
-        "comparison), so no CI test proves it"),
-}
+    s.id: "the repository has no recording of the original's answers yet; "
+          "scripts/equivalence/original_capture.py record makes it"
+    for s in O.SPECS.values() if not s.recorded()}
 
 
 def known_executables() -> list:
-    names = {r["exe"] for r in RULES if r["exe"]}
+    names = {r["exe"] for r in RULES if r["exe"]} | {s.probe for s in O.SPECS.values()}
     names.add("ds1edit")
     return sorted(names)
 
@@ -531,9 +533,26 @@ def _git_head(repo_root):
     return out.decode("ascii").strip() if out else None
 
 
+def _replay_case_for(rule, ctx):
+    given = ctx.replay_case
+    given = given if isinstance(given, (list, tuple)) else [] if given is None else [given]
+    known = {r["id"] for r in RULES if r["type"] == "replay"}
+    for rc in given:
+        if not isinstance(rc, dict) or rc.get("schema") != C.CASE_SCHEMA \
+                or rc.get("id") not in known:
+            raise C.ValidationError("replay case is not a %s for one of %s (got %r)"
+                                    % (C.CASE_SCHEMA, ", ".join(sorted(known)),
+                                       rc.get("id") if isinstance(rc, dict) else rc))
+    mine = [rc for rc in given if rc["id"] == rule["id"]]
+    if len(mine) > 1:
+        raise C.ValidationError("more than one replay case for %s" % rule["id"])
+    return mine[0] if mine else None
+
+
 def _eval_replay(rule, results, ctx) -> dict:
-    ct = results.get("equivalence_palette_replay")
-    rc = ctx.replay_case
+    test = rule["checks"][0].test
+    ct = results.get(test)
+    rc = _replay_case_for(rule, ctx)
     refuse = None
     if isinstance(rc, dict):
         st = ((rc.get("provenance") or {}).get("candidate") or {}).get("source_state") or {}
@@ -545,21 +564,16 @@ def _eval_replay(rule, results, ctx) -> dict:
             refuse = "the replay ran on a dirty working tree"
     if refuse:
         case = _make_case(rule, ctx, ran=0, failed=0, skipped=1, failures=[], outputs=[],
-                          tests={"equivalence_palette_replay"}, limitations=[refuse])
+                          tests={test}, limitations=[refuse])
         case["failures"] = [{"kind": "not_run", "detail": refuse}]
         return case
     if rc is None or ct is None:
         why = ("no replay case.json was produced" if rc is None else
-               "equivalence_palette_replay did not run")
+               "%s did not run" % test)
         case = _make_case(rule, ctx, ran=0, failed=0, skipped=1, failures=[], outputs=[],
-                          tests={"equivalence_palette_replay"}, limitations=[why])
+                          tests={test}, limitations=[why])
         case["failures"] = [{"kind": "not_run", "detail": why}]
         return case
-    if not isinstance(rc, dict) or rc.get("schema") != C.CASE_SCHEMA \
-            or rc.get("id") != rule["id"]:
-        raise C.ValidationError("replay case is not a %s for %s (got %r)"
-                                % (C.CASE_SCHEMA, rule["id"],
-                                   rc.get("id") if isinstance(rc, dict) else rc))
     case = copy.deepcopy(rc)
     prov = case.setdefault("provenance", {})
     cand = prov.setdefault("candidate", {})
@@ -571,7 +585,7 @@ def _eval_replay(rule, results, ctx) -> dict:
     if ct.status != "pass" and case.get("status") == "pass":
         case["status"] = "mismatch"
         case["failures"] = list(case.get("failures") or []) + [
-            {"kind": "check", "detail": "ctest equivalence_palette_replay failed"}]
+            {"kind": "check", "detail": "ctest %s failed" % test}]
     return case
 
 
@@ -685,7 +699,8 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("--junit", required=True, type=Path)
         if name == "build":
             p.add_argument("--manifest", required=True, type=Path)
-            p.add_argument("--replay-case", type=Path)
+            p.add_argument("--replay-case", type=Path, action="append", default=[],
+                           help="a replay's case.json; repeatable")
     return ap
 
 
@@ -698,12 +713,12 @@ def main(argv=None) -> int:
     try:
         source = _check_source(_load(a.source_identity))
         manifest = _load(a.manifest) if a.cmd == "build" else None
-        replay = None
-        if a.cmd == "build" and a.replay_case is not None:
-            if a.replay_case.is_file():
-                replay = _load(a.replay_case)
+        replay = []
+        for path in a.replay_case if a.cmd == "build" else ():
+            if path.is_file():
+                replay.append(_load(path))
             else:
-                print("no replay case at %s" % a.replay_case, file=sys.stderr)
+                print("no replay case at %s" % path, file=sys.stderr)
         ctx = Context(a.platform, source, manifest, a.repo_root, replay)
         if a.cmd == "coverage":
             try:

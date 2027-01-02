@@ -230,6 +230,18 @@ void test_fixture_single_frame(void)    { check_fixture_case("dcc.single_frame")
 void test_fixture_sequence(void)        { check_fixture_case("dcc.sequence"); }
 void test_fixture_no_equal_cells(void)  { check_fixture_case("dcc.no_equal_cells"); }
 void test_fixture_empty_direction(void) { check_fixture_case("dcc.empty_direction"); }
+void test_fixture_empty_frames(void)
+{
+   check_fixture_case("dcc.empty_frames");
+}
+void test_fixture_one_pixel_cells(void)
+{
+   check_fixture_case("dcc.one_pixel_cells");
+}
+void test_fixture_raw_cells(void)
+{
+   check_fixture_case("dcc.raw_cells");
+}
 
 void test_single_direction_of_a_multi_direction_file(void)
 {
@@ -426,6 +438,9 @@ int main(void)
    RUN_TEST(test_fixture_sequence);
    RUN_TEST(test_fixture_no_equal_cells);
    RUN_TEST(test_fixture_empty_direction);
+   RUN_TEST(test_fixture_empty_frames);
+   RUN_TEST(test_fixture_one_pixel_cells);
+   RUN_TEST(test_fixture_raw_cells);
    RUN_TEST(test_single_direction_of_a_multi_direction_file);
    RUN_TEST(test_signed_offsets_survive_in_the_frame_header);
    RUN_TEST(test_frames_the_direction_box_cannot_hold_are_rejected);

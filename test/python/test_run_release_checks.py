@@ -10,12 +10,14 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts import run_release_checks as K  # noqa: E402
+from scripts.equivalence import original_cases as O  # noqa: E402
 
 
 class Runner:
@@ -61,11 +63,30 @@ class Steps(unittest.TestCase):
         self.assertEqual([], run.calls)
         self.assertIn("D2FLEET_TOKEN", self.notes[0])
 
+    def test_live_asks_the_game_for_everything_that_has_a_recording(self):
+        self.args.fleet_root, self.args.host, self.args.port = str(self.out), "h", 1
+        fixtures = self.out / "src/test/equivalence/fixtures"
+        fixtures.mkdir(parents=True)
+        (fixtures / "decoders-capture.json").write_text("{}")
+        run = Runner()
+        with mock.patch.dict(K.os.environ, {"D2FLEET_TOKEN": "secret"}):
+            K.live(self.args, run, "py", self.out / "src", self.out, "m", self.out, self.out,
+                   self.notes)
+        ids = [c[c.index("--id") + 1] for c in run.calls if "--id" in c]
+        self.assertEqual(["palette-nearest-113c", "decoders-113c", "decoders-113c"], ids)
+        self.assertIn("visual-values-113c has no recording", self.notes[0])
+        self.assertNotIn("secret", json.dumps(run.calls))
+
+    def test_the_recorded_comparisons_are_the_tools_own(self):
+        self.assertEqual({(s.id, s.probe, s.capture_path.name) for s in O.SPECS.values()},
+                         {(cid, probe, slug + "-capture.json")
+                          for cid, slug, _, probe in K.RECORDED})
+
     def test_every_flag_it_passes_exists(self):
         text = Path(K.__file__).read_text("utf-8")
         tools = set(re.findall(r"scripts\.equivalence\.(\w+)\"", text))
         self.assertTrue({"baseline", "ds1_sweep", "ds1_reference", "capture_palette",
-                         "render_cases", "native_smoke", "local_cases"} <= tools)
+                         "render_cases", "native_smoke", "local_cases", "original_capture"} <= tools)
         sources = "".join((REPO_ROOT / "scripts/equivalence" / (t + ".py")).read_text("utf-8")
                           for t in tools)
         for flag in ("--sibling-names", "--manifest", "--probe", "--ci-evidence", "--sweep",

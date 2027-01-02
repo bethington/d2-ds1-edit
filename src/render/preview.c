@@ -2042,6 +2042,18 @@ static void wpreview_draw_map_text(int x, int y, int off_x, int off_y, int flags
 }
 
 // ==========================================================================
+// the animation an object shows, or NULL if it shows none
+static const COF_S *wpreview_object_cof(const OBJ_S *obj)
+{
+   const COF_S *cof;
+
+   if ((obj->desc_idx == -1) || (glb_ds1edit.obj_desc[obj->desc_idx].usage_count == 0))
+      return NULL;
+   cof = glb_ds1edit.obj_desc[obj->desc_idx].cof;
+   return ((cof != NULL) && (cof->fpd != 0)) ? cof : NULL;
+}
+
+// ==========================================================================
 // draw objects while in Tile mode (just simple text)
 void wpreview_draw_objects(int ds1_idx)
 {
@@ -2087,6 +2099,20 @@ void wpreview_draw_objects(int ds1_idx)
          wpreview_draw_map_text(x1, y1, -20, -4, 0, 11, text);
          snprintf(text, sizeof(text), ",%3i", (int)glb_ds1[ds1_idx].obj[o].id);
          wpreview_draw_map_text(x1, y1, -12, -4, 0, col_id, text);
+      }
+
+      // speed of the animation. Drawn here and not with the sprite, or the walls,
+      // roofs and objects drawn after that one would cover it.
+      if ((glb_ds1[ds1_idx].objects_layer_mask == OL_SPEED) &&
+          glb_ds1[ds1_idx].animations_layer_mask)
+      {
+         const COF_S *cof = wpreview_object_cof(&glb_ds1[ds1_idx].obj[o]);
+
+         if (cof != NULL)
+         {
+            snprintf(text, sizeof(text), "speed = %3li", cof->spd_mul);
+            wpreview_draw_map_text(x1, y1 + 4, 0, -8, ALLEGRO_ALIGN_CENTRE, 255, text);
+         }
       }
 
       if (oob)
@@ -2154,7 +2180,7 @@ void wpreview_draw_an_object(int ds1_idx, int o)
    COF_S *cof;
    LAY_INF_S *lay;
    ALLEGRO_BITMAP **bmp_ptr, *bmp;
-   int c, f, x, y, d, dx0, dy0, dx, dy, p, col_black, col_white;
+   int c, f, x, y, d, dx0, dy0, dx, dy, p;
    UBYTE *bptr;
    UBYTE new_frame;
 
@@ -2180,9 +2206,6 @@ void wpreview_draw_an_object(int ds1_idx, int o)
    y = glb_ds1[ds1_idx].obj[o].y;
    dx0 = ((y - 2) * -glb_ds1[ds1_idx].tile_w / 10) + ((x + 3) * glb_ds1[ds1_idx].tile_w / 10);
    dy0 = 4 + ((y - 2) * glb_ds1[ds1_idx].tile_h / 10) + ((x + 3) * glb_ds1[ds1_idx].tile_h / 10);
-
-   col_black = 0;   /* palette index for black */
-   col_white = 255; /* palette index for white */
 
    // body
    for (c = 0; c < cof->lay; c++)
@@ -2259,20 +2282,6 @@ void wpreview_draw_an_object(int ds1_idx, int o)
       // end
       if (new_frame < lay->bmp_num)
          lay->last_good_frame = f;
-   }
-
-   // if Object editing mode, no speed info
-   if (glb_ds1edit.mode == MOD_O)
-      return;
-
-   // speed info
-   if (glb_ds1[ds1_idx].objects_layer_mask == OL_SPEED)
-   {
-      char text[32];
-
-      snprintf(text, sizeof(text), "speed = %3li", cof->spd_mul);
-      wpreview_draw_map_text(dx0 - glb_ds1edit.win_preview.x0, dy0 - glb_ds1edit.win_preview.y0, 0,
-                             -8, ALLEGRO_ALIGN_CENTRE, col_white, text);
    }
 }
 

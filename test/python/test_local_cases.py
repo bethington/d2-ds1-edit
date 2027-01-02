@@ -238,8 +238,8 @@ class Palette(unittest.TestCase):
         self.ref["adapters"]["palette-nearest-113c"] = doc["adapter_digest"]
 
     def make(self, capture=None):
-        return L.palette_case(self.cand, capture or self.capture, self.probe, self.dir / "w",
-                              probe_prefix=[sys.executable])
+        return L.replay_case("palette-nearest-113c", self.cand, capture or self.capture,
+                             self.probe, self.dir / "w", probe_prefix=[sys.executable])
 
     def test_a_new_capture_qualifies_in_the_live_lane(self):
         case = self.make()

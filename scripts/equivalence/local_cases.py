@@ -7,13 +7,14 @@ that are bound to one candidate. This module makes those, and nothing else does:
     python -m scripts.equivalence.local_cases corpus --candidate candidate-windows-x86.json \
         --baseline B --sweep SWEEP_DIR --out DIR
     python -m scripts.equivalence.local_cases ds1 --candidate C --loader LOADER_DIR --out DIR
-    python -m scripts.equivalence.local_cases palette --candidate C --capture NEW_CAPTURE \
-        --probe test_palette_reference_probe.exe --out DIR
+    python -m scripts.equivalence.local_cases replay --candidate C --id ID \
+        --capture NEW_CAPTURE --probe PROBE.exe --out DIR
 
 ``corpus``  ``corpus.baseline.manifest``, ``corpus.ds1.read-all`` and
             ``corpus.ds1.assets-resolved``
 ``ds1``     ``ds1-113c`` (live) and its two controls, from a ``--build-matrix`` run
-``palette`` ``palette-nearest-113c`` (live), from a capture made for this candidate
+``replay``  ``palette-nearest-113c``, ``decoders-113c`` or ``visual-values-113c`` (live),
+            from a capture of the original made for this candidate
 
 It refuses (exit 2, nothing written) a run of an executable the candidate does not
 name, a checkout that is not the candidate's source, and incomplete input. The
@@ -36,6 +37,7 @@ from scripts.equivalence import baseline as B  # noqa: E402
 from scripts.equivalence import contracts as C  # noqa: E402
 from scripts.equivalence import ds1_reference as R  # noqa: E402
 from scripts.equivalence import ds1_sweep as S  # noqa: E402
+from scripts.equivalence import original_cases as O  # noqa: E402
 from scripts.equivalence import qualify as Q  # noqa: E402
 from scripts.equivalence import replay as RP  # noqa: E402
 
@@ -47,6 +49,10 @@ DS1_CONTRACT = EQ / "contracts" / "ds1-113c.json"
 PALETTE_CONTRACT = EQ / "contracts" / "palette-nearest-113c.json"
 IDENTITY_BASELINE = EQ / "fixtures" / "palette-nearest-baseline.json"
 PALETTE_CAPTURE = EQ / "fixtures" / "palette-nearest-capture.json"
+
+#: Gate entry -> the committed contract and recording CI replays.
+REPLAYED = {"palette-nearest-113c": (PALETTE_CONTRACT, PALETTE_CAPTURE)}
+REPLAYED.update({s.id: (s.contract_path, s.capture_path) for s in O.SPECS.values()})
 
 #: Every class ds1_sweep gives a key. Any other counts as unclassified.
 RESOLVED_CLASSES = ("resolved", "level_type_context_dependent", "no_lvlprest_reference")
@@ -317,17 +323,24 @@ def loader_cases(candidate: dict, loader_dir: Path, contract: dict) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Live: nearest palette colour
+# Live: what CI replays, asked again
 # ---------------------------------------------------------------------------
 
-def palette_case(candidate: dict, capture_path: Path, probe: Path, work: Path, *,
-                 probe_prefix=()) -> dict:
-    """``palette-nearest-113c`` (live): a new capture against the candidate's probe."""
-    if _json(capture_path).get("digest") == _json(PALETTE_CAPTURE).get("digest"):
+def replay_case(cid: str, candidate: dict, capture_path: Path, probe: Path, work: Path, *,
+                probe_prefix=()) -> dict:
+    """*cid* (live): a new capture against the candidate's probe."""
+    contract, committed = REPLAYED[cid]
+    if not (contract.is_file() and committed.is_file()):
+        raise LocalCaseError("%s has no committed recording" % cid)
+    if _json(capture_path).get("digest") == _json(committed).get("digest"):
         raise LocalCaseError("that is the committed capture; the live lane needs one made for "
                              "this candidate (CI already replays the committed one)")
-    exe = _bind(candidate, Q.sha256_file(probe), "the palette replay")
-    case = RP.replay(PALETTE_CONTRACT, IDENTITY_BASELINE, capture_path, probe, work,
+    if _json(capture_path).get("adapter_digest") != _json(committed).get("adapter_digest"):
+        print("note: the d2-fleet used here is not the one the committed recordings were made "
+              "with, so the gate will call this result stale. Use that d2-fleet, or run "
+              "`original_capture record` and commit the result", file=sys.stderr)
+    exe = _bind(candidate, Q.sha256_file(probe), "the %s replay" % cid)
+    case = RP.replay(contract, IDENTITY_BASELINE, capture_path, probe, work,
                      probe_prefix=probe_prefix, lane="live")
     case["platform"] = candidate["platform"]
     prov = case["provenance"]
@@ -351,7 +364,8 @@ def main(argv=None) -> int:
     d = sub.add_parser("ds1")
     d.add_argument("--loader", required=True, type=Path,
                    help="a ds1_reference --build-matrix --out-dir")
-    n = sub.add_parser("palette")
+    n = sub.add_parser("replay")
+    n.add_argument("--id", required=True, choices=sorted(REPLAYED))
     n.add_argument("--capture", required=True, type=Path)
     n.add_argument("--probe", required=True, type=Path)
     for x in (p, d, n):
@@ -368,7 +382,7 @@ def main(argv=None) -> int:
         elif a.cmd == "ds1":
             cases = loader_cases(cand, a.loader, C.load_contract(DS1_CONTRACT))
         else:
-            cases = [palette_case(cand, a.capture, a.probe, a.out / "palette-replay")]
+            cases = [replay_case(a.id, cand, a.capture, a.probe, a.out / (a.id + "-replay"))]
     except (LocalCaseError, C.ValidationError, OSError, KeyError) as exc:
         print("local_cases: refused: %s" % exc, file=sys.stderr)
         return 2

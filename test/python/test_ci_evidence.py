@@ -24,6 +24,7 @@ if str(REPO) not in sys.path:
 
 from scripts.equivalence import ci_evidence as CI  # noqa: E402
 from scripts.equivalence import contracts as C  # noqa: E402
+from scripts.equivalence import original_cases as O  # noqa: E402
 from scripts.equivalence import qualify as Q  # noqa: E402
 
 RELEASE_PROFILE = REPO / "test" / "equivalence" / "profiles" / "release-core.json"
@@ -119,6 +120,10 @@ def ctx(platform="windows-x86", **kw):
                 repo_root=REPO, replay_case=None)
     args.update(kw)
     return CI.Context(**args)
+
+
+#: Entries whose case is the replay's own.
+REPLAYED = {r["id"] for r in CI.RULES if r["type"] == "replay"}
 
 
 def build(platform="windows-x86", tests=None, **kw):
@@ -224,7 +229,8 @@ class Mapping(unittest.TestCase):
 
     def test_unproven_entries_exist_in_the_profile_and_say_why(self):
         ids = {e["id"] for e in self.entries}
-        self.assertEqual(sorted(CI.UNPROVEN), ["decoders-113c", "visual-values-113c"])
+        self.assertEqual(set(CI.UNPROVEN),
+                         {s.id for s in O.SPECS.values() if not s.recorded()})
         for cid, why in CI.UNPROVEN.items():
             self.assertIn(cid, ids)
             self.assertTrue(len(why) > 20, cid)
@@ -296,13 +302,13 @@ class BuildEvidence(unittest.TestCase):
                 want = sorted(r["id"] for r in CI.RULES
                               if r["job"] == "build" and platform in r["platforms"]
                               and r["type"] != "replay")
-                got = sorted(c["id"] for c in ev["cases"] if c["id"] != "palette-nearest-113c")
+                got = sorted(c["id"] for c in ev["cases"] if c["id"] not in REPLAYED)
                 self.assertEqual(got, want)
                 for c in ev["cases"]:
                     Q.validate_case(c)
                     self.assertEqual(c["platform"], platform)
                     self.assertTrue(c["required"])
-                    if c["id"] == "palette-nearest-113c":      # needs the replay case
+                    if c["id"] in REPLAYED:                    # needs the replay case
                         self.assertEqual(c["status"], "not_run")
                         continue
                     self.assertEqual(c["status"], "pass", (c["id"], c["failures"]))
@@ -635,7 +641,29 @@ class ReplayCase(unittest.TestCase):
 
     def test_a_replay_case_for_another_contract_is_refused(self):
         with self.assertRaises(C.ValidationError):
-            build("windows-x86", replay_case=self.replay(id="decoders-113c"))
+            build("windows-x86", replay_case=self.replay(id="ds1-113c"))
+        with self.assertRaisesRegex(C.ValidationError, "more than one"):
+            build("windows-x86", replay_case=[self.replay(), self.replay()])
+
+    def test_a_comparison_with_a_recording_is_proven_by_its_own_replay(self):
+        spec = O.SPECS["decoders-113c"]
+        rule = CI._rule(spec.id, CI.ALL, CI._ct(spec.ctest), type="replay", exe=spec.probe)
+        rules = tuple(r for r in CI.RULES if r["id"] != spec.id) + (rule,)
+        with mock.patch.object(CI, "RULES", rules):
+            mine = self.replay(id=spec.id)
+            mine["provenance"]["candidate"]["executable"] = {
+                "name": spec.probe, "sha256": manifest("windows-x86")["executables"][spec.probe]}
+            both = [self.replay(), mine]
+            got = by_id(build("windows-x86", replay_case=both))
+            self.assertEqual("pass", got[spec.id]["status"])
+            self.assertEqual("pass", got["palette-nearest-113c"]["status"])
+            tests = build_job_tests("windows-x86")
+            tests[spec.ctest]["status"] = "fail"
+            got = by_id(build("windows-x86", tests=tests, replay_case=both))
+            self.assertEqual("mismatch", got[spec.id]["status"])
+            self.assertEqual("pass", got["palette-nearest-113c"]["status"])
+            got = by_id(build("windows-x86", replay_case=self.replay()))
+            self.assertEqual("not_run", got[spec.id]["status"])
 
 
 # ---------------------------------------------------------------------------
@@ -774,11 +802,11 @@ class AgainstTheReleaseProfile(unittest.TestCase):
         by_status = {}
         for e in report["required"]:
             by_status.setdefault(e["qualifies"], []).append(e)
-        # palette-nearest-113c needs the replay case (covered separately)
+        # the replayed entries need their replay case (covered separately)
         emitted = {(r["id"], r["lane"], p) for r in CI.RULES for p in r["platforms"]}
         for e in report["required"]:
             k = (e["id"], e["lane"], e["platform"])
-            if k in emitted and e["id"] != "palette-nearest-113c":
+            if k in emitted and e["id"] not in REPLAYED:
                 self.assertTrue(e["qualifies"], (e["key"], e["reasons"]))
         never_in_ci = {e["key"] for e in report["required"] if not e["qualifies"]}
         for k in never_in_ci:
@@ -786,7 +814,7 @@ class AgainstTheReleaseProfile(unittest.TestCase):
             cid = k.split("@")[0]
             self.assertTrue(lane in ("corpus", "live", "native-package", "native-workflow",
                                      "performance")
-                            or cid in CI.UNPROVEN or cid == "palette-nearest-113c", k)
+                            or cid in CI.UNPROVEN or cid in REPLAYED, k)
 
     def test_the_report_is_not_ready_without_the_local_lanes(self):
         self.assertFalse(Q.qualify(self.profile, self.candidate, self.evidence())["ready"])

@@ -71,7 +71,7 @@ Waivers are per release and only cover entries that never ran
 | `perf.*` on Windows | 5 | Windows host |
 | `native.linux-x86_64.*`, `perf.*` on Linux | 9 | Needs a Linux desktop |
 | `native.macos-arm64.*`, `perf.*` on macOS | 10 | Needs a Mac |
-| `visual-values-113c`, `decoders-113c` (portable and live) | 8 | Nowhere yet: no replay adapter or capture exists; waive, or build them |
+| `visual-values-113c`, `decoders-113c` (portable and live) | 8 | CI (6) and the d2-fleet lane (2), once `original_capture record` has been run on a machine with a d2-fleet member and its files are committed |
 
 ## What was verified (2026-10-22)
 
