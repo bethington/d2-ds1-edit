@@ -86,6 +86,9 @@ Notable changes to DS1Edit. Releases before 2.1.1 are described on the
 
 ### Fixed
 
+- **Walls, roofs and other objects no longer cover the animation speeds** that
+  **F4** shows on the map. They are now drawn on top, like its other details (#66).
+
 - **Animations with an empty frame open.** A DCC file with a frame of zero width
   or height failed to decode. The editor now skips such a frame, as the game does.
 

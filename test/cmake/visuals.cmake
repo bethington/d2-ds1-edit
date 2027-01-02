@@ -87,6 +87,10 @@ ds1edit_visual_test(test_tile_properties ALLEGRO SOURCES test_tile_properties.c
     ${_core}/ds1.c test_tile_properties_stubs.c ${_vsup} ${_vglobals})
 ds1edit_visual_add_test(tile_properties test_tile_properties)
 
+ds1edit_visual_test(test_object_details ALLEGRO SOURCES test_object_details.c
+    ${CMAKE_SOURCE_DIR}/src/render/preview.c ${_vsup} ${_vglobals})
+ds1edit_visual_add_test(object_details test_object_details)
+
 # The probe the comparison with the original drives (see equivalence.cmake).
 ds1edit_visual_test(test_lookup_reference_probe ALLEGRO SOURCES
     test_lookup_reference_probe.c ${_core}/ds1.c ${_core}/animdata.c
