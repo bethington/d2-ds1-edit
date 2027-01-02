@@ -89,6 +89,9 @@ ds1edit_visual_add_test(tile_properties test_tile_properties)
 
 ds1edit_visual_test(test_object_details ALLEGRO SOURCES test_object_details.c
     ${CMAKE_SOURCE_DIR}/src/render/preview.c ${_vsup} ${_vglobals})
+if(NOT WIN32)
+    target_link_libraries(test_object_details PRIVATE m) # sqrt, in Debug builds
+endif()
 ds1edit_visual_add_test(object_details test_object_details)
 
 # The probe the comparison with the original drives (see equivalence.cmake).
